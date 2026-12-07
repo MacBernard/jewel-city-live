@@ -79,3 +79,15 @@
 ### 1.8 Announcements & Urgent Alerts
 - **Announcement Loops:** Timed auto-advancing slide groups (pre-service / post-service loops).
 - **Urgent Alert Broadcast:** One-click ticker/banner (e.g., *"Black Toyota Camry ABC-123-XY blocking the exit"*, *"Nursery parent #14 needed"*) pushed instantaneously over the event bus to **Main Output** and **Stage Display** simultaneously, with optional auto-clear timer.
+
+### 1.9 EasyWorship 7 Migration Importer (PRD v1.4)
+- **Offline, Read-Only Source Access:** Reads EasyWorship 7 (verified against build 7.4.0.7, active SQLite 3 database directory `v6.1\Databases\Data\`) from an editable folder path defaulting to `C:\Users\Public\Documents\Softouch\Easyworship\JCC`. Never modifies the live EasyWorship folder.
+- **EasyWorship Closed Guard:** Checks Windows process list (`EasyWorship*`, `EWHelper*`) via `ew_check_process` and blocks execution until EasyWorship is closed to prevent SQLite lock contention or partial reads.
+- **Dual-Dialect RTF Song Parser (`Songs.db` + `SongWords.db`):**
+  - Reads `song` (`rowid, title, author, copyright, tags`) and `word` (`song_id, words`) without SQL collation filtering (avoiding EW's custom `UTF8_U_CI` collation) and using 64-bit integer row IDs.
+  - Handles both EW2009-migrated songs (blank `\par` separators with `Verse 1` / `Chorus 1` headers) and EW7-native songs (`\sdslidemarker` slide breaks + ignorable destinations such as `{\*\sdfsreal 60}`, `{\*\sdfsdef 60}`, `{\*\sdasfactor 1}`), plus Windows-1252 `\'xx` and Unicode `\uNNNN?` escapes.
+  - Dry-run preview shows total songs, songs ready to import, sample parsed sections/sequences, and case-insensitive duplicate-title skips (against both existing Jewel City Live songs and duplicates inside EasyWorship).
+- **Media Copy & Thumbnail Re-Index (`Media.db` + `Resources\`):** Copies all images (`<images>` → `Resources\Images\`) and videos (`<videos>` → `Resources\Videos\`) into Jewel City Live's local `%APPDATA%\...\media\ew_import\` library, copies available EasyWorship posterframe thumbnails, serves them via Tauri's `asset://` protocol, and flags legacy `.wmv` videos for optional H.264 `.mp4` conversion.
+- **Presentations (`Presentations.db` + `PresentationLayouts.db`):** Where original `.pptx` files exist on disk, renders slides offline to 1080p `.png` images via Windows PowerPoint COM automation into the media library; any EasyWorship-internal conversion (`.ewpx` or database-only `file_based = 0` presentations) is placed on a downloadable Markdown **Manual Follow-Up Report**.
+- **Scripture Exclusion:** Intentionally never extracts Bible texts from EasyWorship's store; Jewel City Live uses its own 18-translation scripture store.
+

@@ -1,5 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { AuditLogEntry, DisplayInfo, RemoteServerInfo } from "../types/domain";
+import { EwDryRunReport, EwExecuteImportResult } from "./ewImporter";
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -126,4 +127,42 @@ export async function tauriBackupDatabase(destinationPath: string): Promise<stri
     throw new Error("SQLite .db backup is available inside the native Windows Tauri app.");
   }
   return invoke<string>("db_backup", { destinationPath });
+}
+
+export async function tauriEwCheckProcess(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke<boolean>("ew_check_process");
+}
+
+export async function tauriEwDryRun(
+  sourceDir: string,
+  existingSongTitles: string[]
+): Promise<EwDryRunReport> {
+  if (!isTauriRuntime()) {
+    throw new Error(
+      "Direct folder reading runs inside the native Windows Tauri .exe. In browser preview, click 'Import CLI Bundle (.json)' generated via scripts/import-easyworship.mjs."
+    );
+  }
+  return invoke<EwDryRunReport>("ew_dry_run", {
+    sourceDir,
+    existingSongTitles,
+  });
+}
+
+export async function tauriEwExecuteImport(params: {
+  sourceDir: string;
+  existingSongTitles: string[];
+  importSongs: boolean;
+  importMedia: boolean;
+  importPresentations: boolean;
+}): Promise<EwExecuteImportResult> {
+  if (!isTauriRuntime()) {
+    throw new Error("Direct EasyWorship execution runs inside the native Windows Tauri .exe.");
+  }
+  return invoke<EwExecuteImportResult>("ew_execute_import", params);
+}
+
+export function toAssetUrl(localPath: string): string {
+  if (!isTauriRuntime()) return localPath;
+  return convertFileSrc(localPath);
 }

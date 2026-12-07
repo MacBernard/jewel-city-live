@@ -2,6 +2,7 @@ mod audio_capture;
 mod db;
 mod displays;
 mod event_bus;
+mod ew_importer;
 mod pipeline;
 mod remote_server;
 mod stt_whisper;
@@ -12,6 +13,10 @@ use audio_capture::{
 use db::{AuditLogEntry, Database};
 use displays::{close_output_window, list_displays, open_output_window, DisplayInfo};
 use event_bus::{EventBus, DEFAULT_BUS_PORT};
+use ew_importer::{
+    execute_ew_import, is_easyworship_running, run_ew_dry_run, EwDryRunReport,
+    EwExecuteImportResult,
+};
 use pipeline::{PipelineCoordinator, PipelineStatus};
 use remote_server::{build_remote_info, spawn_mobile_remote_http, RemoteServerInfo};
 use serde_json::Value;
@@ -24,6 +29,7 @@ pub struct AppState {
     pub db: Database,
     pub bus: EventBus,
     pub pipeline: PipelineCoordinator,
+    pub app_data_dir: PathBuf,
     pub models_dir: PathBuf,
     pub active_capture: Mutex<Option<ActiveCaptureHandle>>,
 }
@@ -207,6 +213,38 @@ fn audio_set_gain(state: State<'_, AppState>, gain: f32) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn ew_check_process() -> bool {
+    is_easyworship_running()
+}
+
+#[tauri::command]
+fn ew_dry_run(
+    source_dir: String,
+    existing_song_titles: Vec<String>,
+) -> Result<EwDryRunReport, String> {
+    run_ew_dry_run(&source_dir, &existing_song_titles)
+}
+
+#[tauri::command]
+fn ew_execute_import(
+    state: State<'_, AppState>,
+    source_dir: String,
+    existing_song_titles: Vec<String>,
+    import_songs: bool,
+    import_media: bool,
+    import_presentations: bool,
+) -> Result<EwExecuteImportResult, String> {
+    execute_ew_import(
+        &source_dir,
+        &state.app_data_dir,
+        &existing_song_titles,
+        import_songs,
+        import_media,
+        import_presentations,
+    )
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -228,6 +266,7 @@ pub fn run() {
                 db,
                 bus,
                 pipeline: PipelineCoordinator::new(),
+                app_data_dir,
                 models_dir,
                 active_capture: Mutex::new(None),
             });
@@ -254,6 +293,9 @@ pub fn run() {
             audio_start_capture,
             audio_stop_capture,
             audio_set_gain,
+            ew_check_process,
+            ew_dry_run,
+            ew_execute_import,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Jewel City Live");

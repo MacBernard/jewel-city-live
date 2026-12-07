@@ -50,6 +50,7 @@ interface SettingsAndShipModalProps {
   onUpdateShortcutMap: (next: ShortcutMap) => void;
   onRestoreBackup: (bundle: ChurchBackupBundle) => void;
   onRemotePinChange: (pin: string) => void;
+  onOpenEasyWorshipImport: () => void;
 }
 
 const CHECKLIST_STORAGE = "jcl_v1_sunday_checklist";
@@ -75,6 +76,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
   onUpdateShortcutMap,
   onRestoreBackup,
   onRemotePinChange,
+  onOpenEasyWorshipImport,
 }) => {
   const [remoteInfo, setRemoteInfo] = useState<RemoteServerInfo | null>(null);
   const [pin, setPin] = useState(() => loadRemotePin());
@@ -309,6 +311,17 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                   className="hidden"
                 />
               </label>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenEasyWorshipImport();
+                }}
+                className="flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/50 bg-[#4A0E1E]/70 px-3 py-1.5 font-bold text-[#FBF7F0] hover:bg-[#4A0E1E]"
+              >
+                <Database className="h-3.5 w-3.5 text-[#D4AF37]" />
+                Import from EasyWorship 7
+              </button>
             </div>
 
             {isTauriRuntime() && (

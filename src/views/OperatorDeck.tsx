@@ -94,6 +94,7 @@ import { matchSungLyricSlide } from "../lib/agentic/lyricFollower";
 import { parseVoiceCommand } from "../lib/agentic/voiceCommands";
 import { SettingsAndShipModal } from "../components/SettingsAndShipModal";
 import { ScheduleItemEditorModal } from "../components/ScheduleItemEditorModal";
+import { EasyWorshipImportModal } from "../components/EasyWorshipImportModal";
 import {
   ChurchBackupBundle,
   loadRemotePin,
@@ -206,6 +207,7 @@ export const OperatorDeck: React.FC = () => {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [showNewSlideModal, setShowNewSlideModal] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [ewImportOpen, setEwImportOpen] = useState(false);
   const [remotePin, setRemotePin] = useState(() => loadRemotePin());
   const [newSlideHeading, setNewSlideHeading] = useState("");
   const [newSlideBody, setNewSlideBody] = useState("");
@@ -2186,6 +2188,7 @@ export const OperatorDeck: React.FC = () => {
           saveShortcutMap(next);
         }}
         onRemotePinChange={setRemotePin}
+        onOpenEasyWorshipImport={() => setEwImportOpen(true)}
         onRestoreBackup={(bundle: ChurchBackupBundle) => {
           setSongs(bundle.songs);
           setSchedules(bundle.schedules);
@@ -2203,6 +2206,25 @@ export const OperatorDeck: React.FC = () => {
           if (bundle.schedules[0]) {
             setActiveScheduleId(bundle.schedules[0].id);
             saveActiveScheduleId(bundle.schedules[0].id);
+          }
+        }}
+      />
+
+      {/* EASYWORSHIP 7 MIGRATION IMPORTER MODAL (PRD v1.4) */}
+      <EasyWorshipImportModal
+        open={ewImportOpen}
+        onClose={() => setEwImportOpen(false)}
+        existingSongs={songs}
+        onCommitImport={(importedSongs, importedMedia) => {
+          if (importedSongs.length > 0) {
+            const mergedSongs = [...importedSongs, ...songs];
+            setSongs(mergedSongs);
+            importedSongs.forEach((s) => void saveCollectionItem("songs", s, mergedSongs));
+          }
+          if (importedMedia.length > 0) {
+            const mergedMedia = [...importedMedia, ...media];
+            setMedia(mergedMedia);
+            importedMedia.forEach((m) => void saveCollectionItem("media_assets", m, mergedMedia));
           }
         }}
       />
