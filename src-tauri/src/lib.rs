@@ -20,8 +20,8 @@ use ew_importer::{
 };
 use library::{
     check_drive_location, get_library_info, move_library_safely, pick_folder_dialog,
-    resolve_and_initialize_library_dir, DriveCheckResult, LibraryInfo, LibraryMoveResult,
-    DB_FILENAME,
+    probe_library_folder, resolve_and_initialize_library_dir, select_library_folder,
+    DriveCheckResult, LibraryFolderProbe, LibraryInfo, LibraryMoveResult, DB_FILENAME,
 };
 use pipeline::{PipelineCoordinator, PipelineStatus};
 use remote_server::{build_remote_info, spawn_mobile_remote_http, RemoteServerInfo};
@@ -102,6 +102,33 @@ fn library_get_info(app: AppHandle, state: State<'_, AppState>) -> LibraryInfo {
 #[tauri::command]
 fn library_check_drive(path: String) -> DriveCheckResult {
     check_drive_location(&path)
+}
+
+#[tauri::command]
+fn library_probe_folder(path: String) -> LibraryFolderProbe {
+    probe_library_folder(&path)
+}
+
+#[tauri::command]
+fn library_select_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    folder_path: String,
+    allow_removable: bool,
+) -> Result<LibraryInfo, String> {
+    let mut lib_guard = state.library_dir.lock().map_err(|e| e.to_string())?;
+    let doc_dir = app.path().document_dir().ok();
+    let info = select_library_folder(
+        &state.app_data_dir,
+        &folder_path,
+        allow_removable,
+        &state.db,
+        doc_dir,
+    )?;
+    let new_dir = PathBuf::from(&info.library_path);
+    *lib_guard = new_dir.clone();
+    let _ = app.asset_protocol_scope().allow_directory(&new_dir, true);
+    Ok(info)
 }
 
 #[tauri::command]
@@ -328,7 +355,8 @@ pub fn run() {
             let doc_dir = app.path().document_dir().ok();
 
             // Keep ONLY configuration (config.json) in AppData; store DB, media, backups & models in Data Library
-            let library_dir = resolve_and_initialize_library_dir(&app_data_dir, doc_dir);
+            let (library_dir, _first_run_pending) =
+                resolve_and_initialize_library_dir(&app_data_dir, doc_dir);
             let _ = app
                 .asset_protocol_scope()
                 .allow_directory(&library_dir, true);
@@ -360,6 +388,8 @@ pub fn run() {
             db_backup,
             library_get_info,
             library_check_drive,
+            library_probe_folder,
+            library_select_folder,
             library_move,
             library_pick_folder,
             audit_append,

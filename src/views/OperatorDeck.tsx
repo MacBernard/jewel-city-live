@@ -75,9 +75,11 @@ import {
   saveCollectionItem,
 } from "../lib/storage";
 import {
+  tauriLibraryGetInfo,
   tauriListDisplays,
   tauriOpenDisplay,
 } from "../lib/tauriBridge";
+import { LibraryInfo } from "../lib/librarySettings";
 import { SlideCanvas } from "../components/SlideCanvas";
 import { QuickJumpModal } from "../components/QuickJumpModal";
 import { DockTab, LibraryDock } from "../components/LibraryDock";
@@ -95,6 +97,7 @@ import { parseVoiceCommand } from "../lib/agentic/voiceCommands";
 import { SettingsAndShipModal } from "../components/SettingsAndShipModal";
 import { ScheduleItemEditorModal } from "../components/ScheduleItemEditorModal";
 import { EasyWorshipImportModal } from "../components/EasyWorshipImportModal";
+import { FirstLaunchLibraryModal } from "../components/FirstLaunchLibraryModal";
 import {
   ChurchBackupBundle,
   loadRemotePin,
@@ -125,6 +128,8 @@ export const OperatorDeck: React.FC = () => {
   const [translation, setTranslation] = useState("KJV");
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
+  const [firstLaunchInfo, setFirstLaunchInfo] = useState<LibraryInfo | null>(null);
+  const [showFirstLaunchModal, setShowFirstLaunchModal] = useState(false);
 
   // Collections persisted to SQLite (Tauri) / localStorage (Browser)
   const [songs, setSongs] = useState<Song[]>(DEFAULT_SONGS);
@@ -250,6 +255,16 @@ export const OperatorDeck: React.FC = () => {
       setMedia(loadedMedia);
       setSermonArchives(loadedArchives);
       setDisplays(foundDisplays);
+
+      try {
+        const libInfo = await tauriLibraryGetInfo();
+        if (libInfo.firstRunPending) {
+          setFirstLaunchInfo(libInfo);
+          setShowFirstLaunchModal(true);
+        }
+      } catch {
+        // ignore in non-tauri environments
+      }
     })();
 
     const onOnline = () => setIsOnline(true);
@@ -2257,6 +2272,17 @@ export const OperatorDeck: React.FC = () => {
             setMedia(mergedMedia);
             importedMedia.forEach((m) => void saveCollectionItem("media_assets", m, mergedMedia));
           }
+        }}
+      />
+
+      {/* FIRST-LAUNCH DATA LIBRARY PICKER (PRD v1.5) */}
+      <FirstLaunchLibraryModal
+        open={showFirstLaunchModal}
+        initialInfo={firstLaunchInfo}
+        onComplete={() => {
+          setShowFirstLaunchModal(false);
+          setFirstLaunchInfo(null);
+          void hydrateCollectionsFromDb();
         }}
       />
 

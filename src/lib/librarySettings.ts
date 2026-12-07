@@ -23,6 +23,17 @@ export interface LibraryInfo {
   dbBytes: number;
   mediaFileCount: number;
   backupFileCount: number;
+  firstRunPending: boolean;
+  existingDbDetected: boolean;
+  drive: DriveCheckResult;
+}
+
+export interface LibraryFolderProbe {
+  path: string;
+  exists: boolean;
+  hasExistingDb: boolean;
+  mediaFileCount: number;
+  backupFileCount: number;
   drive: DriveCheckResult;
 }
 
@@ -149,6 +160,8 @@ export function loadBrowserPreviewLibraryInfo(): LibraryInfo {
     dbBytes: 0,
     mediaFileCount: 0,
     backupFileCount: 0,
+    firstRunPending: false,
+    existingDbDetected: false,
     drive: browserPreviewCheckDrive(base),
   };
 }

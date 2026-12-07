@@ -21,6 +21,12 @@ pub const FALLBACK_WINDOWS_LIBRARY_PATH: &str = r"C:\Users\bened\Documents\Jewel
 pub struct AppConfig {
     pub library_path: String,
     pub updated_at: String,
+    #[serde(default = "default_true")]
+    pub first_run_confirmed: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,6 +54,19 @@ pub struct LibraryInfo {
     pub total_bytes: u64,
     pub file_count: usize,
     pub db_bytes: u64,
+    pub media_file_count: usize,
+    pub backup_file_count: usize,
+    pub first_run_pending: bool,
+    pub existing_db_detected: bool,
+    pub drive: DriveCheckResult,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryFolderProbe {
+    pub path: String,
+    pub exists: bool,
+    pub has_existing_db: bool,
     pub media_file_count: usize,
     pub backup_file_count: usize,
     pub drive: DriveCheckResult,
@@ -92,12 +111,17 @@ pub fn load_app_config(app_data_dir: &Path) -> Option<AppConfig> {
 }
 
 /// Atomically writes only the lightweight configuration pointer inside AppData.
-pub fn save_app_config_atomic(app_data_dir: &Path, library_dir: &Path) -> Result<PathBuf, String> {
+pub fn save_app_config_atomic(
+    app_data_dir: &Path,
+    library_dir: &Path,
+    first_run_confirmed: bool,
+) -> Result<PathBuf, String> {
     fs::create_dir_all(app_data_dir)
         .map_err(|e| format!("Failed to create AppData config directory: {}", e))?;
     let cfg = AppConfig {
         library_path: library_dir.to_string_lossy().to_string(),
         updated_at: chrono::Utc::now().to_rfc3339(),
+        first_run_confirmed,
     };
     let json = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
     let target = config_file_path(app_data_dir);
@@ -121,19 +145,21 @@ pub fn ensure_library_subfolders(library_dir: &Path) -> Result<(), String> {
 }
 
 /// Resolves the active data library path at startup from AppData `config.json`.
-/// On first run after upgrading from an older build where data lived in AppData,
-/// safely copies legacy `jewel_city_live.db`, `media/`, and `models/` into the default Documents library.
+/// Returns `(library_dir, first_run_pending)`.
+/// On first run (when `config.json` does not exist yet), resolves the logged-in user's
+/// `Documents\Jewel City Live` folder without locking out the first-launch picker so the user
+/// can either use an existing copied library or pick another folder.
 pub fn resolve_and_initialize_library_dir(
     app_data_dir: &Path,
     document_dir: Option<PathBuf>,
-) -> PathBuf {
+) -> (PathBuf, bool) {
     let default_dir = default_library_dir(document_dir);
     if let Some(cfg) = load_app_config(app_data_dir) {
         let trimmed = cfg.library_path.trim();
         if !trimmed.is_empty() {
             let configured = PathBuf::from(trimmed);
             let _ = ensure_library_subfolders(&configured);
-            return configured;
+            return (configured, !cfg.first_run_confirmed);
         }
     }
 
@@ -161,8 +187,10 @@ pub fn resolve_and_initialize_library_dir(
         }
     }
 
-    let _ = save_app_config_atomic(app_data_dir, &default_dir);
-    default_dir
+    // Persist initial pointer with first_run_confirmed = false so the first-launch modal offers
+    // "Use existing library or pick one" on a fresh PC install.
+    let _ = save_app_config_atomic(app_data_dir, &default_dir, false);
+    (default_dir, true)
 }
 
 #[cfg(target_os = "windows")]
@@ -345,6 +373,10 @@ pub fn get_library_info(
 
     let lib_str = library_dir.to_string_lossy().to_string();
     let drive = check_drive_location(&lib_str);
+    let first_run_pending = load_app_config(app_data_dir)
+        .map(|c| !c.first_run_confirmed)
+        .unwrap_or(true);
+    let existing_db_detected = db_path.exists() && db_bytes > 0;
 
     LibraryInfo {
         library_path: lib_str,
@@ -359,8 +391,66 @@ pub fn get_library_info(
         db_bytes,
         media_file_count,
         backup_file_count,
+        first_run_pending,
+        existing_db_detected,
         drive,
     }
+}
+
+/// Inspects any candidate folder to report whether an existing Jewel City Live library (`jewel_city_live.db`)
+/// is already present (ideal for copy-and-launch onto a church booth PC) plus removable-drive status.
+pub fn probe_library_folder(path_str: &str) -> LibraryFolderProbe {
+    let trimmed = path_str.trim();
+    let dir = PathBuf::from(trimmed);
+    let exists = dir.is_dir();
+    let has_existing_db = dir.join(DB_FILENAME).is_file();
+    let (media_file_count, _) = dir_stats(&dir.join("media"));
+    let (backup_file_count, _) = dir_stats(&dir.join("backups"));
+    LibraryFolderProbe {
+        path: trimmed.to_string(),
+        exists,
+        has_existing_db,
+        media_file_count,
+        backup_file_count,
+        drive: check_drive_location(trimmed),
+    }
+}
+
+/// Switches the active library pointer directly to `target_str` (opening an existing copied library
+/// or initializing a fresh one without overwriting existing data) and marks first-run setup confirmed.
+pub fn select_library_folder(
+    app_data_dir: &Path,
+    target_str: &str,
+    allow_removable: bool,
+    db: &Database,
+    document_dir: Option<PathBuf>,
+) -> Result<LibraryInfo, String> {
+    let trimmed = target_str.trim();
+    if trimmed.is_empty() {
+        return Err("Please enter or pick a library folder path.".to_string());
+    }
+    let target_dir = PathBuf::from(trimmed);
+    if !target_dir.is_absolute() {
+        return Err("Library folder must be an absolute path (for example, C:\\Users\\bened\\Documents\\Jewel City Live).".to_string());
+    }
+    let drive = check_drive_location(trimmed);
+    if drive.is_removable && !allow_removable {
+        return Err(drive.warning.unwrap_or_else(|| {
+            "Chosen folder sits on a removable drive. Confirm explicitly to use it.".to_string()
+        }));
+    }
+
+    ensure_library_subfolders(&target_dir)?;
+    let probe = target_dir.join(".jcl_write_probe");
+    fs::write(&probe, b"ok")
+        .map_err(|e| format!("Selected folder is not writable ({}): {}", target_dir.display(), e))?;
+    let _ = fs::remove_file(&probe);
+
+    let target_db = target_dir.join(DB_FILENAME);
+    db.reopen_at(target_db)?;
+    save_app_config_atomic(app_data_dir, &target_dir, true)?;
+
+    Ok(get_library_info(app_data_dir, &target_dir, document_dir))
 }
 
 fn normalize_path_key(p: &Path) -> String {
@@ -579,7 +669,7 @@ pub fn move_library_safely(
         .unwrap_or(0);
 
     // Step 5: Atomically save AppData config.json pointing to the new location
-    save_app_config_atomic(app_data_dir, &dest_dir)?;
+    save_app_config_atomic(app_data_dir, &dest_dir, true)?;
 
     // Step 6: Clean up old location safely (old SQLite handle is already closed)
     let mut cleanup_errors = Vec::new();

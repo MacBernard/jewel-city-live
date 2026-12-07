@@ -56,6 +56,7 @@ import {
   tauriLibraryGetInfo,
   tauriLibraryMove,
   tauriLibraryPickFolder,
+  tauriLibrarySelectFolder,
 } from "../lib/tauriBridge";
 
 interface SettingsAndShipModalProps {
@@ -307,6 +308,39 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
     }
   };
 
+  const handleConnectExistingLibrary = async () => {
+    if (!libraryInfo) return;
+    const trimmed = targetLibraryPath.trim();
+    if (!trimmed) {
+      setMoveError("Enter or browse to an existing library folder.");
+      return;
+    }
+    if (destDriveCheck?.isRemovable && !confirmRemovableMove) {
+      setMoveError(
+        "Destination is on a removable drive. Tick the confirmation checkbox to acknowledge the risk before connecting."
+      );
+      return;
+    }
+    setMovingLibrary(true);
+    setMoveError(null);
+    try {
+      const updated = await tauriLibrarySelectFolder(trimmed, confirmRemovableMove);
+      setLibraryInfo(updated);
+      setTargetLibraryPath(updated.libraryPath);
+      setDestDriveCheck(updated.drive);
+      setConfirmRemovableMove(false);
+      setDbBackupPath(defaultBackupFileForLibrary(updated.libraryPath));
+      setStatusMsg(
+        `Connected Data Library folder: ${updated.libraryPath} (${updated.mediaFileCount} media • ${updated.backupFileCount} backups).`
+      );
+      onLibraryMoved?.();
+    } catch (err) {
+      setMoveError(err instanceof Error ? err.message : "Failed to connect library folder.");
+    } finally {
+      setMovingLibrary(false);
+    }
+  };
+
   const checkedCount = ACCEPTANCE_ITEMS.filter((i) => checks[i.id]).length;
 
   return (
@@ -471,7 +505,21 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                       className="flex items-center gap-1.5 rounded-lg bg-[#D4AF37] px-3 py-1.5 text-[11px] font-bold text-[#24060F] hover:bg-[#e5c351] disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <ArrowRightLeft className="h-3.5 w-3.5" />
-                      {movingLibrary ? "Moving & Verifying..." : "Move Library Safely"}
+                      {movingLibrary ? "Working..." : "Move Library Safely"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleConnectExistingLibrary()}
+                      disabled={
+                        movingLibrary ||
+                        isSameAsActive ||
+                        !targetLibraryPath.trim() ||
+                        (Boolean(destDriveCheck?.isRemovable) && !confirmRemovableMove)
+                      }
+                      title="Switch directly to a pre-copied church library folder without overwriting it"
+                      className="flex items-center gap-1 rounded-lg border border-[#D4AF37]/50 bg-[#4A0E1E]/70 px-3 py-1.5 text-[11px] font-semibold text-[#FBF7F0] hover:bg-[#4A0E1E] disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      Use Existing Folder
                     </button>
                   </div>
 

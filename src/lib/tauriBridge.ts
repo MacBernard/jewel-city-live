@@ -4,6 +4,7 @@ import { EwDryRunReport, EwExecuteImportResult } from "./ewImporter";
 import {
   browserPreviewCheckDrive,
   DriveCheckResult,
+  LibraryFolderProbe,
   LibraryInfo,
   LibraryMoveResult,
   loadBrowserPreviewLibraryInfo,
@@ -152,6 +153,38 @@ export async function tauriLibraryCheckDrive(path: string): Promise<DriveCheckRe
     return browserPreviewCheckDrive(path);
   }
   return invoke<DriveCheckResult>("library_check_drive", { path });
+}
+
+export async function tauriLibraryProbeFolder(path: string): Promise<LibraryFolderProbe> {
+  if (!isTauriRuntime()) {
+    return {
+      path: path.trim(),
+      exists: false,
+      hasExistingDb: false,
+      mediaFileCount: 0,
+      backupFileCount: 0,
+      drive: browserPreviewCheckDrive(path),
+    };
+  }
+  return invoke<LibraryFolderProbe>("library_probe_folder", { path });
+}
+
+export async function tauriLibrarySelectFolder(
+  folderPath: string,
+  allowRemovable: boolean
+): Promise<LibraryInfo> {
+  if (!isTauriRuntime()) {
+    const drive = browserPreviewCheckDrive(folderPath);
+    if (drive.isRemovable && !allowRemovable) {
+      throw new Error(drive.warning || "Removable drive confirmation required.");
+    }
+    saveBrowserPreviewLibraryPath(folderPath.trim().replace(/[\\/]+$/, ""));
+    return loadBrowserPreviewLibraryInfo();
+  }
+  return invoke<LibraryInfo>("library_select_folder", {
+    folderPath,
+    allowRemovable,
+  });
 }
 
 export async function tauriLibraryPickFolder(initialDir?: string): Promise<string | null> {

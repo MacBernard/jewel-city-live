@@ -1,10 +1,10 @@
-# Jewel City Live — Product Requirements Document (v1.4 · Migration Scoped)
+# Jewel City Live — Product Requirements Document (v1.5 · Next Steps Locked)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe`)
 **App Name:** Jewel City Live
 **Desktop Shell:** Tauri 2 (Rust backend + React/TypeScript frontend)
-**Status:** Architectural decisions, translations, Quick-Find, operator experience, and EasyWorship 7.4.0.7 migration scoped & verified (Dec 7, 2026)
+**Status:** Architectural decisions, translations, Quick-Find, operator experience, EasyWorship 7.4.0.7 migration, configurable Library Location, and v1.5 next steps locked (Dec 7, 2026)
 
 ---
 
@@ -18,6 +18,7 @@
 | **Livestream / OBS Output** | **Fast-follow** (post-v1 core) | Verse projection and booth reliability come first; OBS alpha/lower-thirds and NDI follow on the same output engine. |
 | **Booth Topology** | **Single booth PC, multi-monitor** | Operator console on Primary display, Fullscreen Main Output on Projector/LED display, Stage Display on Foldback display. Local WebSocket event bus already supports adding a second Stage PC over LAN later. |
 | **Phone Remote** | **Phase 4** | Local WebSocket event bus is built in Phase 1 so the mobile remote plugs straight in during Phase 4. |
+| **Library Location** | **User-configurable (`Documents\Jewel City Live` default)** | Resolved per logged-in Windows user at first run; holds SQLite DB, songs, media, backups, and models. Only `config.json` stays in AppData. First launch offers to use an existing library or pick a folder, plus safe Move-Library with removable-drive warning — making booth PC setup copy-and-launch. |
 
 ---
 
@@ -61,3 +62,12 @@ Permanent specs live in [`specs/`](./specs/):
 | **Phase 2: The Agent** | WASAPI mixer capture + gain/health meter, local `whisper-rs`/`faster-whisper` + cloud Deepgram/Gemini audio engines, Pass A spoken-reference matcher + Pass B Gemini uncited-verse detector, operator-confirm toast + auto-project mode, audit log. | Live verse projection on clean mixer feed (<3 s latency). |
 | **Phase 3: Agentic Depth** | Lyric following (confirm-before-turn), sermon-to-slides, sermon archive + notes/quizzes/devotionals, voice commands, OBS alpha/lower-thirds fast-follow. | Full Sunday + post-sermon devotional workflow. |
 | **Phase 4: Ship & Remote** | Windows `.exe`/MSI installer, auto-updater, LAN Phone/Tablet Remote deck, operator quick-reference card, 5-hour endurance verification. | Packaged release ready for booth volunteers. |
+
+---
+
+## 5. Locked Next Steps (v1.5 — Dec 7, 2026)
+
+1. **Prove the migration on the real library:** Run the EasyWorship 7.4.0.7 importer against `C:\Users\Public\Documents\Softouch\Easyworship\JCC` in dry-run first, spot-check verse/chorus order and media counts, execute the real import, and track EW-internal presentations on the Manual Follow-Up Report.
+2. **Light up the AI pipeline:** Add the church's Gemini API key in settings for Pass B uncited-verse detection and connect the direct mixing-desk feed into the booth PC for WASAPI audio capture.
+3. **Leave dev mode:** Install the GitHub Actions-built Windows `.exe` / `.msi` installer on the booth PC and copy-and-launch the portable `Documents\Jewel City Live` data library folder.
+4. **The live rehearsal:** Run a full service on dual displays (`Extend` mode) at Wednesday Revelation Hour as the dress rehearsal, then Sunday 8:30 AM.
