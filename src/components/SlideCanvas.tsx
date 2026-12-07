@@ -194,7 +194,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             justifyContent,
             textAlign,
             fontFamily: rule.fontFamily,
-            color: rule.textColor,
+            color: slide.textColorOverride || rule.textColor,
           }}
         >
           {slide.heading && (
@@ -202,7 +202,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               className="mb-[2.2%] font-semibold tracking-wider"
               style={{
                 fontSize: `${computedHeadingSize}px`,
-                color: rule.accentColor,
+                color: slide.accentColorOverride || rule.accentColor,
                 textTransform: rule.uppercaseTitle ? "uppercase" : undefined,
                 textShadow: rule.textShadow ? "0 2px 12px rgba(0,0,0,0.65)" : undefined,
               }}
@@ -227,7 +227,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               className="mt-[3.2%] font-medium tracking-wide opacity-90"
               style={{
                 fontSize: `${computedFooterSize}px`,
-                color: rule.accentColor,
+                color: slide.accentColorOverride || rule.accentColor,
                 textShadow: rule.textShadow ? "0 2px 10px rgba(0,0,0,0.65)" : undefined,
               }}
             >

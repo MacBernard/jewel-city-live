@@ -5,8 +5,10 @@ import {
   Database,
   Download,
   ExternalLink,
+  Keyboard,
   Lock,
   Printer,
+  RotateCcw,
   ShieldCheck,
   Smartphone,
   Upload,
@@ -27,6 +29,13 @@ import {
   parseChurchBackup,
   saveRemotePin,
 } from "../lib/backupAndRemote";
+import {
+  DEFAULT_SHORTCUTS,
+  eventToShortcutCombo,
+  SHORTCUT_META,
+  ShortcutActionId,
+  ShortcutMap,
+} from "../lib/shortcuts";
 import { isTauriRuntime, tauriBackupDatabase, tauriGetRemoteInfo } from "../lib/tauriBridge";
 
 interface SettingsAndShipModalProps {
@@ -37,6 +46,8 @@ interface SettingsAndShipModalProps {
   themes: ThemeConfig[];
   sermonArchives: SermonArchive[];
   auditLog: AuditLogEntry[];
+  shortcutMap: ShortcutMap;
+  onUpdateShortcutMap: (next: ShortcutMap) => void;
   onRestoreBackup: (bundle: ChurchBackupBundle) => void;
   onRemotePinChange: (pin: string) => void;
 }
@@ -60,12 +71,15 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
   themes,
   sermonArchives,
   auditLog,
+  shortcutMap,
+  onUpdateShortcutMap,
   onRestoreBackup,
   onRemotePinChange,
 }) => {
   const [remoteInfo, setRemoteInfo] = useState<RemoteServerInfo | null>(null);
   const [pin, setPin] = useState(() => loadRemotePin());
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [capturingAction, setCapturingAction] = useState<ShortcutActionId | null>(null);
   const [dbBackupPath, setDbBackupPath] = useState("C:\\JewelCityBackups\\jewel_city_live_backup.db");
   const [checks, setChecks] = useState<Record<string, boolean>>(() => {
     try {
@@ -82,6 +96,25 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
       setRemoteInfo(info);
     })();
   }, [open]);
+
+  useEffect(() => {
+    if (!capturingAction) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        setCapturingAction(null);
+        return;
+      }
+      const combo = eventToShortcutCombo(e);
+      if (!combo) return;
+      onUpdateShortcutMap({ ...shortcutMap, [capturingAction]: combo });
+      setStatusMsg(`Updated shortcut to "${combo}".`);
+      setCapturingAction(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [capturingAction, shortcutMap, onUpdateShortcutMap]);
 
   if (!open) return null;
 
@@ -294,6 +327,54 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                 </button>
               </div>
             )}
+          </section>
+
+          {/* 4. Editable Keyboard Shortcuts (PRD v1.3) */}
+          <section className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-2 font-bold text-[#F0D78C]">
+                <Keyboard className="h-4 w-4" />
+                Editable Keyboard Shortcuts (Synced to Printed Operator Card)
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdateShortcutMap({ ...DEFAULT_SHORTCUTS });
+                  setStatusMsg("Keyboard shortcuts reset to EasyWorship defaults.");
+                }}
+                className="flex items-center gap-1 rounded bg-neutral-800 px-2.5 py-1 text-[11px] text-neutral-200 hover:bg-neutral-700"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Reset Defaults
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {SHORTCUT_META.map((meta) => {
+                const isCapturing = capturingAction === meta.id;
+                return (
+                  <div
+                    key={meta.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-neutral-800/80 bg-neutral-900/50 px-2.5 py-1.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-neutral-200">{meta.label}</div>
+                      <div className="truncate text-[10px] text-neutral-500">{meta.description}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCapturingAction(isCapturing ? null : meta.id)}
+                      className={`shrink-0 rounded px-2.5 py-1 font-mono text-[11px] font-bold transition ${
+                        isCapturing
+                          ? "bg-[#D4AF37] text-[#24060F] animate-pulse"
+                          : "border border-neutral-700 bg-neutral-950 text-[#F0D78C] hover:border-[#D4AF37]"
+                      }`}
+                    >
+                      {isCapturing ? "Press key..." : shortcutMap[meta.id]}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </section>
 
           {/* 3. Printable Volunteer Operator Card + Sunday Readiness Checklist */}

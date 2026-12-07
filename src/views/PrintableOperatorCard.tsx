@@ -1,11 +1,13 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { Printer } from "lucide-react";
+import { loadShortcutMap, SHORTCUT_META, ShortcutMap } from "../lib/shortcuts";
 
 /**
  * Printable 1-Page Volunteer Operator Card (`?view=card`).
- * Designed to print cleanly on one A4/Letter sheet for the Jewel City Church Gombe media booth.
+ * Dynamically reflects the operator's saved shortcut map from Booth Settings (PRD v1.3).
  */
 export const PrintableOperatorCard: React.FC = () => {
+  const [shortcuts] = useState<ShortcutMap>(() => loadShortcutMap());
   useEffect(() => {
     document.title = "Jewel City Live — Volunteer Operator Card";
     document.documentElement.style.overflow = "auto";
@@ -46,32 +48,23 @@ export const PrintableOperatorCard: React.FC = () => {
         </ol>
       </section>
 
-      {/* 2. Core Keyboard Shortcuts */}
+      {/* 2. Core Keyboard Shortcuts (dynamically reflects Settings bindings) */}
       <section className="mb-4">
         <h2 className="mb-2 text-sm font-extrabold uppercase tracking-wider text-[#4A0E1E]">
-          2. Essential Keyboard Shortcuts
+          2. Essential Keyboard Shortcuts (EasyWorship Quick-Find + Booth Controls)
         </h2>
         <div className="grid grid-cols-2 gap-2 text-xs">
-          {[
-            ["→ / ↓ / Space", "Next slide (or Next Bible verse when live on Scripture)"],
-            ["← / ↑", "Previous slide (or Previous Bible verse)"],
-            ["Enter", "Send selected Preview slide directly to Live Output"],
-            ["Ctrl + K", "Instant Jump: type \"Rom 8 28\" or song title → Enter → Live"],
-            ["T / Shift + T", "Switch live Bible translation in one keystroke (KJV / ASV / BBE / etc.)"],
-            ["Y / N", "Approve (Y) or Dismiss (N) AI-detected scripture toast"],
-            ["F1 or B", "Toggle Black Screen"],
-            ["F2 or C", "Clear Text (keep maroon & gold background)"],
-            ["F3 or L", "Show Jewel City Church Logo screen"],
-            ["Esc", "Clear active Urgent Alert (or clear slide text)"],
-          ].map(([key, desc]) => (
+          {SHORTCUT_META.map((meta) => (
             <div
-              key={key}
+              key={meta.id}
               className="flex items-center gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-1.5"
             >
               <kbd className="min-w-[84px] rounded bg-[#4A0E1E] px-2 py-0.5 text-center font-mono text-[11px] font-bold text-[#F0D78C]">
-                {key}
+                {shortcuts[meta.id]}
               </kbd>
-              <span className="text-neutral-800">{desc}</span>
+              <span className="text-neutral-800">
+                <strong>{meta.label}:</strong> {meta.description}
+              </span>
             </div>
           ))}
         </div>

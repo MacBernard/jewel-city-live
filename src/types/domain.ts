@@ -77,11 +77,30 @@ export interface ScheduleItem {
   subtitle?: string;
   songId?: string;
   scriptureRef?: ScriptureRef;
+  /** Non-destructive wording override for a scripture placed on the schedule (never modifies master Bible). */
+  customScriptureText?: string;
+  /** Per-item text colour override (e.g. "#F0D78C", "#FFFFFF"). */
+  textColorOverride?: string;
+  /** Per-item accent/reference colour override. */
+  accentColorOverride?: string;
   customSlides?: { id: string; heading?: string; body: string; footer?: string }[];
   mediaId?: string;
   themeId?: string;
   autoLoopSeconds?: number;
 }
+
+export interface ThemeAssignments {
+  song: string;
+  scripture: string;
+  slide: string;
+  announcement: string;
+}
+
+export type DragItemPayload =
+  | { source: "library"; kind: "song"; songId: string }
+  | { source: "library"; kind: "scripture"; scriptureRef: ScriptureRef }
+  | { source: "library"; kind: "media"; mediaId: string }
+  | { source: "schedule"; index: number };
 
 export type ServiceType =
   | "Sunday 8:30 AM"
@@ -112,6 +131,8 @@ export interface RenderedSlide {
   mediaKind?: "image" | "video";
   theme: ThemeConfig;
   scriptureRef?: ScriptureRef;
+  textColorOverride?: string;
+  accentColorOverride?: string;
 }
 
 export interface AlertBanner {

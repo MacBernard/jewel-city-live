@@ -3,21 +3,98 @@ import {
   RenderedSlide,
   ScheduleItem,
   ScriptureRef,
+  SlideKind,
   Song,
+  ThemeAssignments,
   ThemeConfig,
 } from "../types/domain";
 import { bibleStore } from "./bibleStore";
 import { formatReferenceLabel } from "./bibleParser";
 import { JEWEL_CITY_ROYAL_THEME } from "./storage";
 
+export const DEFAULT_THEME_ASSIGNMENTS: ThemeAssignments = {
+  song: JEWEL_CITY_ROYAL_THEME.id,
+  scripture: JEWEL_CITY_ROYAL_THEME.id,
+  slide: JEWEL_CITY_ROYAL_THEME.id,
+  announcement: JEWEL_CITY_ROYAL_THEME.id,
+};
+
+const THEME_ASSIGNMENTS_KEY = "jcl_v1_theme_assignments";
+
+export function loadThemeAssignments(): ThemeAssignments {
+  try {
+    const raw = localStorage.getItem(THEME_ASSIGNMENTS_KEY);
+    if (!raw) return { ...DEFAULT_THEME_ASSIGNMENTS };
+    return { ...DEFAULT_THEME_ASSIGNMENTS, ...(JSON.parse(raw) as Partial<ThemeAssignments>) };
+  } catch {
+    return { ...DEFAULT_THEME_ASSIGNMENTS };
+  }
+}
+
+export function saveThemeAssignments(assignments: ThemeAssignments): void {
+  try {
+    localStorage.setItem(THEME_ASSIGNMENTS_KEY, JSON.stringify(assignments));
+  } catch {
+    // ignore
+  }
+}
+
+export function resolveThemeForKind(
+  kind: SlideKind,
+  themes: ThemeConfig[],
+  assignments: ThemeAssignments,
+  itemThemeId?: string,
+  fallback: ThemeConfig = JEWEL_CITY_ROYAL_THEME
+): ThemeConfig {
+  if (itemThemeId) {
+    const direct = themes.find((t) => t.id === itemThemeId);
+    if (direct) return direct;
+  }
+  const assignedId =
+    kind === "song"
+      ? assignments.song
+      : kind === "scripture"
+      ? assignments.scripture
+      : kind === "announcement"
+      ? assignments.announcement
+      : assignments.slide;
+  return themes.find((t) => t.id === assignedId) ?? themes[0] ?? fallback;
+}
+
 /**
- * Splits a multi-verse scripture range into clean readable slides,
- * ensuring every slide stays legible from the back row of the sanctuary.
+ * Splits a multi-verse scripture range (or a non-destructive schedule-item custom wording override)
+ * into clean readable slides, preserving per-item text colour overrides without touching master Bible text.
  */
 export function buildScriptureSlides(
   ref: ScriptureRef,
-  theme: ThemeConfig
+  theme: ThemeConfig,
+  overrides?: {
+    customScriptureText?: string;
+    textColorOverride?: string;
+    accentColorOverride?: string;
+  }
 ): RenderedSlide[] {
+  // Non-destructive custom wording override placed directly on a schedule item (PRD v1.3)
+  if (overrides?.customScriptureText && overrides.customScriptureText.trim()) {
+    const refLabel = formatReferenceLabel(ref.book, ref.chapter, ref.verseStart, ref.verseEnd);
+    const blocks = overrides.customScriptureText
+      .split(/\n\s*\n/)
+      .map((b) => b.trim())
+      .filter(Boolean);
+    return blocks.map((body, idx) => ({
+      id: `scr-custom-${ref.translation}-${ref.book}-${ref.chapter}-${ref.verseStart}-${idx}`,
+      kind: "scripture",
+      label: `${refLabel} (${ref.translation}) • Edited`,
+      heading: refLabel,
+      body,
+      footer: `${refLabel} (${ref.translation})`,
+      theme,
+      scriptureRef: ref,
+      textColorOverride: overrides.textColorOverride,
+      accentColorOverride: overrides.accentColorOverride,
+    }));
+  }
+
   const verses = bibleStore.getVerseRange(ref);
   if (verses.length === 0) {
     return [
@@ -30,11 +107,12 @@ export function buildScriptureSlides(
         footer: `${formatReferenceLabel(ref.book, ref.chapter, ref.verseStart, ref.verseEnd)} • ${ref.translation}`,
         theme,
         scriptureRef: ref,
+        textColorOverride: overrides?.textColorOverride,
+        accentColorOverride: overrides?.accentColorOverride,
       },
     ];
   }
 
-  // Group short consecutive verses up to ~260 chars per slide, or 1 verse per slide when long
   const slides: RenderedSlide[] = [];
   let bucket: { verse: number; text: string }[] = [];
   let bucketChars = 0;
@@ -62,6 +140,8 @@ export function buildScriptureSlides(
         verseStart: firstV,
         verseEnd: lastV,
       },
+      textColorOverride: overrides?.textColorOverride,
+      accentColorOverride: overrides?.accentColorOverride,
     });
     bucket = [];
     bucketChars = 0;
@@ -82,7 +162,11 @@ export function buildScriptureSlides(
   return slides;
 }
 
-export function buildSongSlides(song: Song, theme: ThemeConfig): RenderedSlide[] {
+export function buildSongSlides(
+  song: Song,
+  theme: ThemeConfig,
+  overrides?: { textColorOverride?: string; accentColorOverride?: string }
+): RenderedSlide[] {
   return song.sections.map((section, idx) => ({
     id: `${song.id}-${section.id}-${idx}`,
     kind: "song",
@@ -91,6 +175,8 @@ export function buildSongSlides(song: Song, theme: ThemeConfig): RenderedSlide[]
     body: section.lines,
     footer: idx === 0 ? `${song.title}${song.author ? ` — ${song.author}` : ""}` : song.title,
     theme,
+    textColorOverride: overrides?.textColorOverride,
+    accentColorOverride: overrides?.accentColorOverride,
   }));
 }
 
@@ -99,26 +185,46 @@ export function renderScheduleItemSlides(
   songs: Song[],
   media: MediaAsset[],
   themes: ThemeConfig[],
-  defaultTheme: ThemeConfig = JEWEL_CITY_ROYAL_THEME
+  defaultThemeOrAssignments: ThemeConfig | ThemeAssignments = JEWEL_CITY_ROYAL_THEME
 ): RenderedSlide[] {
-  const resolveTheme = (themeId?: string) =>
-    themes.find((t) => t.id === themeId) ?? defaultTheme;
+  const isAssignments =
+    "song" in defaultThemeOrAssignments &&
+    typeof defaultThemeOrAssignments.song === "string";
+
+  const pickTheme = (kind: SlideKind, itemThemeId?: string) => {
+    if (isAssignments) {
+      return resolveThemeForKind(
+        kind,
+        themes,
+        defaultThemeOrAssignments as ThemeAssignments,
+        itemThemeId
+      );
+    }
+    return themes.find((t) => t.id === itemThemeId) ?? (defaultThemeOrAssignments as ThemeConfig);
+  };
 
   if (item.kind === "song" && item.songId) {
     const song = songs.find((s) => s.id === item.songId);
     if (!song) return [];
-    const theme = resolveTheme(item.themeId ?? song.themeId);
-    return buildSongSlides(song, theme);
+    const theme = pickTheme("song", item.themeId ?? song.themeId);
+    return buildSongSlides(song, theme, {
+      textColorOverride: item.textColorOverride,
+      accentColorOverride: item.accentColorOverride,
+    });
   }
 
   if (item.kind === "scripture" && item.scriptureRef) {
-    const theme = resolveTheme(item.themeId);
-    return buildScriptureSlides(item.scriptureRef, theme);
+    const theme = pickTheme("scripture", item.themeId);
+    return buildScriptureSlides(item.scriptureRef, theme, {
+      customScriptureText: item.customScriptureText,
+      textColorOverride: item.textColorOverride,
+      accentColorOverride: item.accentColorOverride,
+    });
   }
 
   if (item.kind === "media" && item.mediaId) {
     const asset = media.find((m) => m.id === item.mediaId);
-    const theme = resolveTheme(item.themeId);
+    const theme = pickTheme("media", item.themeId);
     return [
       {
         id: `media-${item.id}`,
@@ -132,7 +238,7 @@ export function renderScheduleItemSlides(
     ];
   }
 
-  const theme = resolveTheme(item.themeId);
+  const theme = pickTheme(item.kind, item.themeId);
   return (item.customSlides ?? []).map((s, idx) => ({
     id: s.id || `${item.id}-slide-${idx}`,
     kind: item.kind,
@@ -141,5 +247,7 @@ export function renderScheduleItemSlides(
     body: s.body,
     footer: s.footer,
     theme,
+    textColorOverride: item.textColorOverride,
+    accentColorOverride: item.accentColorOverride,
   }));
 }

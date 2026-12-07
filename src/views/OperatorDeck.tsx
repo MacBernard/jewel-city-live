@@ -11,12 +11,15 @@ import {
   GripVertical,
   Image as ImageIcon,
   Layers,
+  LayoutGrid,
   Mic,
   MicOff,
   Monitor,
   Music,
+  Pencil,
   Plus,
   Radio,
+  RotateCcw,
   Search,
   Settings,
   Sparkles,
@@ -29,6 +32,7 @@ import {
   AlertBanner,
   AuditLogEntry,
   DisplayInfo,
+  DragItemPayload,
   LivePresentationState,
   LyricFollowSuggestion,
   MediaAsset,
@@ -41,6 +45,7 @@ import {
   Song,
   StageNote,
   StageTimer,
+  ThemeAssignments,
   ThemeConfig,
   VerseDetectionEvent,
 } from "../types/domain";
@@ -50,7 +55,10 @@ import { presentationBus } from "../lib/eventBus";
 import {
   buildScriptureSlides,
   buildSongSlides,
+  loadThemeAssignments,
   renderScheduleItemSlides,
+  resolveThemeForKind,
+  saveThemeAssignments,
 } from "../lib/slideRenderer";
 import {
   DEFAULT_SCHEDULES,
@@ -85,11 +93,31 @@ import { LyricFollowMode } from "../components/AgenticPanel";
 import { matchSungLyricSlide } from "../lib/agentic/lyricFollower";
 import { parseVoiceCommand } from "../lib/agentic/voiceCommands";
 import { SettingsAndShipModal } from "../components/SettingsAndShipModal";
+import { ScheduleItemEditorModal } from "../components/ScheduleItemEditorModal";
 import {
   ChurchBackupBundle,
   loadRemotePin,
   verifyRemoteCommandPin,
 } from "../lib/backupAndRemote";
+import {
+  loadShortcutMap,
+  matchesShortcut,
+  saveShortcutMap,
+  ShortcutMap,
+} from "../lib/shortcuts";
+import {
+  BUILTIN_LAYOUT_PRESETS,
+  clampLayout,
+  DEFAULT_OPERATOR_LAYOUT,
+  deleteCustomLayoutPreset,
+  loadOperatorLayout,
+  loadSavedLayoutPresets,
+  OperatorLayoutConfig,
+  PanelColumnId,
+  saveCustomLayoutPreset,
+  SavedLayoutPreset,
+  saveOperatorLayout,
+} from "../lib/operatorLayout";
 
 export const OperatorDeck: React.FC = () => {
   const [kjvReady, setKjvReady] = useState(false);
@@ -101,13 +129,32 @@ export const OperatorDeck: React.FC = () => {
   const [songs, setSongs] = useState<Song[]>(DEFAULT_SONGS);
   const [themes, setThemes] = useState<ThemeConfig[]>(DEFAULT_THEMES);
   const [activeThemeId, setActiveThemeId] = useState<string>(JEWEL_CITY_ROYAL_THEME.id);
+  const [themeAssignments, setThemeAssignments] = useState<ThemeAssignments>(() =>
+    loadThemeAssignments()
+  );
   const [media, setMedia] = useState<MediaAsset[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>(DEFAULT_SCHEDULES);
   const [activeScheduleId, setActiveScheduleId] = useState<string>(DEFAULT_SCHEDULES[0].id);
 
-  // Preview selection
+  // Preview selection (strict two-buffer Preview vs Live — PRD v1.3)
   const [selectedItemIndex, setSelectedItemIndex] = useState<number>(0);
   const [previewSlideIndex, setPreviewSlideIndex] = useState<number>(0);
+  const [previewOverrideItem, setPreviewOverrideItem] = useState<ScheduleItem | null>(null);
+  const [editingScheduleIndex, setEditingScheduleIndex] = useState<number | null>(null);
+  const [isDraggingOverSchedule, setIsDraggingOverSchedule] = useState(false);
+  const [isDraggingOverPreview, setIsDraggingOverPreview] = useState(false);
+
+  // Flexible resizable/dockable layout & editable shortcut map (PRD v1.3)
+  const [layout, setLayout] = useState<OperatorLayoutConfig>(() => loadOperatorLayout());
+  const [savedLayouts, setSavedLayouts] = useState<SavedLayoutPreset[]>(() =>
+    loadSavedLayoutPresets()
+  );
+  const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
+  const [newLayoutName, setNewLayoutName] = useState("");
+  const [shortcutMap, setShortcutMap] = useState<ShortcutMap>(() => loadShortcutMap());
+  const [quickFindFocusTrigger, setQuickFindFocusTrigger] = useState(0);
+  const workspaceRowRef = useRef<HTMLDivElement | null>(null);
+  const centerColRef = useRef<HTMLDivElement | null>(null);
 
   // Live output state
   const [outputMode, setOutputMode] = useState<OutputMode>("logo");
@@ -213,24 +260,19 @@ export const OperatorDeck: React.FC = () => {
     };
   }, []);
 
-  const activeTheme = useMemo(
-    () => themes.find((t) => t.id === activeThemeId) ?? JEWEL_CITY_ROYAL_THEME,
-    [themes, activeThemeId]
-  );
-
   const activeSchedule = useMemo(
     () => schedules.find((s) => s.id === activeScheduleId) ?? schedules[0],
     [schedules, activeScheduleId]
   );
 
-  const selectedItem = activeSchedule?.items[selectedItemIndex] ?? null;
+  const selectedItem = previewOverrideItem ?? activeSchedule?.items[selectedItemIndex] ?? null;
 
   const previewSlides = useMemo(() => {
     if (!selectedItem) return [];
     // Re-evaluate once KJV finishes loading
     void kjvReady;
-    return renderScheduleItemSlides(selectedItem, songs, media, themes, activeTheme);
-  }, [selectedItem, songs, media, themes, activeTheme, kjvReady]);
+    return renderScheduleItemSlides(selectedItem, songs, media, themes, themeAssignments);
+  }, [selectedItem, songs, media, themes, themeAssignments, kjvReady]);
 
   const previewSlide = previewSlides[previewSlideIndex] ?? previewSlides[0] ?? null;
   const liveSlide = liveSlides[liveSlideIndex] ?? null;
@@ -372,12 +414,13 @@ export const OperatorDeck: React.FC = () => {
 
   const handleGoLiveScripture = useCallback(
     (ref: ScriptureRef) => {
-      const slides = buildScriptureSlides(ref, activeTheme);
+      const theme = resolveThemeForKind("scripture", themes, themeAssignments);
+      const slides = buildScriptureSlides(ref, theme);
       const label = `${formatReferenceLabel(ref.book, ref.chapter, ref.verseStart, ref.verseEnd)} (${ref.translation})`;
       setSessionProjectedRefs((prev) => (prev.includes(label) ? prev : [...prev, label]));
       pushLive(slides, 0, label, null);
     },
-    [activeTheme, pushLive]
+    [themes, themeAssignments, pushLive]
   );
 
   /**
@@ -411,14 +454,16 @@ export const OperatorDeck: React.FC = () => {
 
   const handleGoLiveSong = useCallback(
     (song: Song) => {
-      const slides = buildSongSlides(song, activeTheme);
+      const theme = resolveThemeForKind("song", themes, themeAssignments, song.themeId);
+      const slides = buildSongSlides(song, theme);
       pushLive(slides, 0, song.title, null);
     },
-    [activeTheme, pushLive]
+    [themes, themeAssignments, pushLive]
   );
 
   const handleGoLiveMedia = useCallback(
     (asset: MediaAsset) => {
+      const theme = resolveThemeForKind("media", themes, themeAssignments);
       const slide: RenderedSlide = {
         id: `media-live-${asset.id}`,
         kind: "media",
@@ -426,11 +471,11 @@ export const OperatorDeck: React.FC = () => {
         body: "",
         mediaSrc: asset.src,
         mediaKind: asset.kind,
-        theme: activeTheme,
+        theme,
       };
       pushLive([slide], 0, asset.name, null);
     },
-    [activeTheme, pushLive]
+    [themes, themeAssignments, pushLive]
   );
 
   // Step slide or step verse when live on Scripture
@@ -677,7 +722,7 @@ export const OperatorDeck: React.FC = () => {
     [pendingDetection, handleGoLiveScripture, translation]
   );
 
-  // Keyboard-first Booth Shortcuts (Spec 02 §1.7)
+  // Editable Keyboard-first Booth Shortcuts (PRD v1.3)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -688,49 +733,67 @@ export const OperatorDeck: React.FC = () => {
           target.tagName === "SELECT" ||
           target.isContentEditable);
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      if (matchesShortcut(e, shortcutMap.quickJump)) {
         e.preventDefault();
         setQuickJumpOpen((v) => !v);
         return;
       }
 
-      if (inInput || quickJumpOpen || showNewSlideModal) return;
+      if (inInput || quickJumpOpen || showNewSlideModal || editingScheduleIndex !== null || settingsOpen) {
+        return;
+      }
+
+      // Shift+T (or custom binding): focus EasyWorship Scripture Quick-Find bar
+      if (matchesShortcut(e, shortcutMap.scriptureQuickFind)) {
+        e.preventDefault();
+        setDockTab("scripture");
+        setQuickFindFocusTrigger((n) => n + 1);
+        return;
+      }
 
       // Operator-Confirm toast quick keys (Y / N)
       if (pendingDetection) {
-        if (e.key.toLowerCase() === "y") {
+        if (matchesShortcut(e, shortcutMap.approveDetection)) {
           e.preventDefault();
           resolvePendingDetection("accepted");
           return;
         }
-        if (e.key.toLowerCase() === "n") {
+        if (matchesShortcut(e, shortcutMap.dismissDetection)) {
           e.preventDefault();
           resolvePendingDetection("dismissed");
           return;
         }
       }
 
-      if (e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === " ") {
+      if (
+        e.key === "ArrowRight" ||
+        e.key === "ArrowDown" ||
+        matchesShortcut(e, shortcutMap.nextSlide)
+      ) {
         e.preventDefault();
         stepLive(1);
-      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+      } else if (
+        e.key === "ArrowLeft" ||
+        e.key === "ArrowUp" ||
+        matchesShortcut(e, shortcutMap.prevSlide)
+      ) {
         e.preventDefault();
         stepLive(-1);
-      } else if (e.key === "Enter") {
+      } else if (matchesShortcut(e, shortcutMap.goLive)) {
         e.preventDefault();
         handleGoLivePreview();
-      } else if (e.key === "F1" || e.key.toLowerCase() === "b") {
+      } else if (matchesShortcut(e, shortcutMap.blackScreen) || e.key.toLowerCase() === "b") {
         e.preventDefault();
         setOutputMode((m) => (m === "black" ? "live" : "black"));
-      } else if (e.key === "F2" || e.key.toLowerCase() === "c") {
+      } else if (matchesShortcut(e, shortcutMap.clearText) || e.key.toLowerCase() === "c") {
         e.preventDefault();
         setOutputMode((m) => (m === "clear" ? "live" : "clear"));
-      } else if (e.key === "F3" || e.key.toLowerCase() === "l") {
+      } else if (matchesShortcut(e, shortcutMap.logoScreen) || e.key.toLowerCase() === "l") {
         e.preventDefault();
         setOutputMode((m) => (m === "logo" ? "live" : "logo"));
-      } else if (e.key.toLowerCase() === "t") {
+      } else if (matchesShortcut(e, shortcutMap.switchTranslation)) {
         e.preventDefault();
-        handleCycleTranslation(e.shiftKey ? -1 : 1);
+        handleCycleTranslation(1);
       } else if (e.key === "Escape") {
         e.preventDefault();
         if (congregationAlert) {
@@ -738,10 +801,10 @@ export const OperatorDeck: React.FC = () => {
         } else {
           setOutputMode("clear");
         }
-      } else if (e.key === "F5") {
+      } else if (matchesShortcut(e, shortcutMap.mainOutput)) {
         e.preventDefault();
         void tauriOpenDisplay("output", displays.length > 1 ? 1 : 0, displays.length > 1);
-      } else if (e.key === "F6") {
+      } else if (matchesShortcut(e, shortcutMap.stageOutput)) {
         e.preventDefault();
         void tauriOpenDisplay("stage", displays.length > 2 ? 2 : 0, displays.length > 2);
       }
@@ -750,8 +813,11 @@ export const OperatorDeck: React.FC = () => {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    shortcutMap,
     quickJumpOpen,
     showNewSlideModal,
+    editingScheduleIndex,
+    settingsOpen,
     pendingDetection,
     resolvePendingDetection,
     stepLive,
@@ -760,6 +826,161 @@ export const OperatorDeck: React.FC = () => {
     displays.length,
     handleCycleTranslation,
   ]);
+
+  // Universal Drag-and-Drop helpers (Library -> Schedule / Library -> Preview / Reorder)
+  const buildScheduleItemFromLibraryDrag = (payload: DragItemPayload): ScheduleItem | null => {
+    if (payload.source !== "library") return null;
+    if (payload.kind === "song") {
+      const song = songs.find((s) => s.id === payload.songId);
+      if (!song) return null;
+      return {
+        id: `item-${crypto.randomUUID()}`,
+        kind: "song",
+        title: song.title,
+        subtitle: song.author,
+        songId: song.id,
+      };
+    }
+    if (payload.kind === "scripture") {
+      const r = payload.scriptureRef;
+      return {
+        id: `item-${crypto.randomUUID()}`,
+        kind: "scripture",
+        title: `${formatReferenceLabel(r.book, r.chapter, r.verseStart, r.verseEnd)} (${r.translation})`,
+        scriptureRef: r,
+      };
+    }
+    if (payload.kind === "media") {
+      const asset = media.find((m) => m.id === payload.mediaId);
+      if (!asset) return null;
+      return {
+        id: `item-${crypto.randomUUID()}`,
+        kind: "media",
+        title: asset.name,
+        subtitle: asset.folder,
+        mediaId: asset.id,
+      };
+    }
+    return null;
+  };
+
+  const parseDragEvent = (e: React.DragEvent): DragItemPayload | null => {
+    try {
+      const raw = e.dataTransfer.getData("application/x-jcl-drag");
+      if (!raw) return null;
+      return JSON.parse(raw) as DragItemPayload;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleDropOnSchedule = (e: React.DragEvent, targetIndex?: number) => {
+    e.preventDefault();
+    setIsDraggingOverSchedule(false);
+    const payload = parseDragEvent(e);
+    if (!payload) {
+      if (dragIndex !== null && targetIndex !== undefined && dragIndex !== targetIndex) {
+        moveScheduleItem(dragIndex, targetIndex);
+      }
+      setDragIndex(null);
+      return;
+    }
+
+    if (payload.source === "schedule") {
+      if (targetIndex !== undefined && payload.index !== targetIndex) {
+        moveScheduleItem(payload.index, targetIndex);
+      }
+      setDragIndex(null);
+      return;
+    }
+
+    const newItem = buildScheduleItemFromLibraryDrag(payload);
+    if (!newItem || !activeSchedule) return;
+    const copy = [...activeSchedule.items];
+    const insertAt = targetIndex !== undefined ? targetIndex : copy.length;
+    copy.splice(insertAt, 0, newItem);
+    persistSchedule({
+      ...activeSchedule,
+      items: copy,
+      updatedAt: new Date().toISOString(),
+    });
+    setPreviewOverrideItem(null);
+    setSelectedItemIndex(insertAt);
+    setPreviewSlideIndex(0);
+  };
+
+  const handleDropOnPreview = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDraggingOverPreview(false);
+    const payload = parseDragEvent(e);
+    if (!payload) {
+      if (dragIndex !== null && activeSchedule?.items[dragIndex]) {
+        setPreviewOverrideItem(null);
+        setSelectedItemIndex(dragIndex);
+        setPreviewSlideIndex(0);
+      }
+      setDragIndex(null);
+      return;
+    }
+    if (payload.source === "schedule") {
+      setPreviewOverrideItem(null);
+      setSelectedItemIndex(payload.index);
+      setPreviewSlideIndex(0);
+      setDragIndex(null);
+      return;
+    }
+    const previewItem = buildScheduleItemFromLibraryDrag(payload);
+    if (previewItem) {
+      setPreviewOverrideItem(previewItem);
+      setPreviewSlideIndex(0);
+    }
+  };
+
+  // Smooth layout resize handlers (persisted automatically)
+  const updateLayout = (next: OperatorLayoutConfig) => {
+    const clamped = clampLayout(next);
+    setLayout(clamped);
+    saveOperatorLayout(clamped);
+  };
+
+  const startHorizontalResize = (side: "left" | "right", startEvent: React.MouseEvent) => {
+    startEvent.preventDefault();
+    const container = workspaceRowRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const onMove = (ev: MouseEvent) => {
+      const pctFromLeft = ((ev.clientX - rect.left) / rect.width) * 100;
+      if (side === "left") {
+        updateLayout({ ...layout, leftWidthPct: pctFromLeft });
+      } else {
+        updateLayout({ ...layout, rightWidthPct: 100 - pctFromLeft });
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  const startVerticalResize = (startEvent: React.MouseEvent) => {
+    startEvent.preventDefault();
+    const container = centerColRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const onMove = (ev: MouseEvent) => {
+      const pctFromTop = ((ev.clientY - rect.top) / rect.height) * 100;
+      const slidePct = layout.libraryPosition === "bottom" ? pctFromTop : 100 - pctFromTop;
+      updateLayout({ ...layout, slideGridHeightPct: slidePct });
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
 
   // Schedule mutations
   const appendItemToSchedule = (item: ScheduleItem) => {
@@ -1004,8 +1225,21 @@ export const OperatorDeck: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => setLayoutMenuOpen((v) => !v)}
+            title="Rearrange, Save, or Reset Panel Layout"
+            className={`rounded-lg border p-1.5 transition ${
+              layoutMenuOpen
+                ? "border-[#D4AF37] bg-[#4A0E1E] text-[#F0D78C]"
+                : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-[#D4AF37]/50 hover:text-white"
+            }`}
+          >
+            <LayoutGrid className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
             onClick={() => setSettingsOpen(true)}
-            title="Booth Settings, Phone Remote, Church Backup & Operator Card"
+            title="Booth Settings, Shortcuts, Phone Remote, Backup & Operator Card"
             className="rounded-lg border border-neutral-800 bg-neutral-900 p-1.5 text-neutral-300 hover:border-[#D4AF37]/50 hover:text-white"
           >
             <Settings className="h-3.5 w-3.5" />
@@ -1029,587 +1263,915 @@ export const OperatorDeck: React.FC = () => {
         </div>
       </header>
 
-      {/* === MAIN 3-COLUMN BOOTH WORKSPACE === */}
-      <div className="grid flex-1 grid-cols-12 overflow-hidden">
-        {/* LEFT COLUMN: SCHEDULE BUILDER (3 cols) */}
-        <aside className="col-span-3 flex flex-col border-r border-neutral-800 bg-neutral-950 overflow-hidden">
-          <div className="flex items-center justify-between border-b border-neutral-800 px-3 py-2">
-            <div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-[#F0D78C]">
-                Service Schedule
-              </div>
-              <div className="text-[10px] text-neutral-500">
-                {activeSchedule?.items.length ?? 0} items • auto-saved
-              </div>
-            </div>
+      {/* === LAYOUT DOCK POPOVER (REARRANGE / SAVE / RESET IN ONE CLICK — PRD v1.3) === */}
+      {layoutMenuOpen && (
+        <div className="fixed right-4 top-13 z-40 w-80 rounded-xl border border-[#D4AF37]/50 bg-neutral-900 p-3 shadow-2xl text-xs space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-[#F0D78C]">Flexible Panel Layout</span>
             <button
               type="button"
-              onClick={() => setShowNewSlideModal(true)}
-              className="flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-[11px] text-neutral-200 hover:border-[#D4AF37]/50"
+              onClick={() => {
+                updateLayout({ ...DEFAULT_OPERATOR_LAYOUT });
+              }}
+              className="flex items-center gap-1 rounded bg-neutral-800 px-2 py-0.5 text-[10px] text-neutral-200 hover:bg-neutral-700"
             >
-              <Plus className="h-3 w-3 text-[#D4AF37]" />
-              Slide
+              <RotateCcw className="h-3 w-3" />
+              Reset Default
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
-            {activeSchedule?.items.map((item, idx) => {
-              const isSelected = idx === selectedItemIndex;
-              const isLive = item.id === liveItemId && outputMode === "live";
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                const flipped: [PanelColumnId, PanelColumnId, PanelColumnId] =
+                  layout.columnOrder[0] === "schedule"
+                    ? ["monitors", "workspace", "schedule"]
+                    : ["schedule", "workspace", "monitors"];
+                updateLayout({ ...layout, columnOrder: flipped });
+              }}
+              className="rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-[11px] text-neutral-200 hover:border-[#D4AF37]/50"
+            >
+              Swap Schedule ↔ Monitors
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                updateLayout({
+                  ...layout,
+                  libraryPosition: layout.libraryPosition === "bottom" ? "top" : "bottom",
+                })
+              }
+              className="rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-[11px] text-neutral-200 hover:border-[#D4AF37]/50"
+            >
+              Library: {layout.libraryPosition === "bottom" ? "Bottom ↑" : "Top ↓"}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                updateLayout({
+                  ...layout,
+                  monitorOrder: layout.monitorOrder === "live_top" ? "preview_top" : "live_top",
+                })
+              }
+              className="col-span-2 rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-[11px] text-neutral-200 hover:border-[#D4AF37]/50"
+            >
+              Monitors Order: {layout.monitorOrder === "live_top" ? "Live Top / Preview Bottom" : "Preview Top / Live Bottom"}
+            </button>
+          </div>
+
+          {/* Save custom operator layout */}
+          <div className="flex gap-1.5 border-t border-neutral-800 pt-2">
+            <input
+              value={newLayoutName}
+              onChange={(e) => setNewLayoutName(e.target.value)}
+              placeholder="Save layout name (e.g. Sunday Booth)"
+              className="flex-1 rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-[11px] text-white"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const next = saveCustomLayoutPreset(newLayoutName, layout);
+                setSavedLayouts(next);
+                setNewLayoutName("");
+              }}
+              className="rounded bg-[#D4AF37] px-2.5 py-1 text-[11px] font-bold text-[#24060F]"
+            >
+              Save
+            </button>
+          </div>
+
+          <div className="space-y-1 max-h-36 overflow-y-auto">
+            {[...BUILTIN_LAYOUT_PRESETS, ...savedLayouts].map((preset) => {
+              const isCustom = savedLayouts.some((s) => s.id === preset.id);
               return (
                 <div
-                  key={item.id}
-                  draggable
-                  onDragStart={() => setDragIndex(idx)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => {
-                    if (dragIndex !== null && dragIndex !== idx) {
-                      moveScheduleItem(dragIndex, idx);
-                    }
-                    setDragIndex(null);
-                  }}
-                  onClick={() => {
-                    setSelectedItemIndex(idx);
-                    setPreviewSlideIndex(0);
-                  }}
-                  onDoubleClick={() => {
-                    setSelectedItemIndex(idx);
-                    setPreviewSlideIndex(0);
-                    const slides = renderScheduleItemSlides(item, songs, media, themes, activeTheme);
-                    pushLive(slides, 0, item.title, item.id);
-                  }}
-                  className={`group flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-2 transition ${
-                    isLive
-                      ? "border-emerald-500/60 bg-emerald-950/30"
-                      : isSelected
-                      ? "border-[#D4AF37]/60 bg-[#4A0E1E]/40"
-                      : "border-transparent bg-neutral-900/50 hover:border-neutral-800 hover:bg-neutral-900"
-                  }`}
+                  key={preset.id}
+                  className="flex items-center justify-between rounded bg-neutral-950 px-2 py-1 border border-neutral-800"
                 >
-                  <GripVertical className="h-3.5 w-3.5 shrink-0 text-neutral-600 group-hover:text-neutral-400" />
-                  <div className="shrink-0">{itemIcon(item.kind)}</div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-xs font-medium text-neutral-100">
-                        {item.title}
-                      </span>
-                      {isLive && (
-                        <span className="rounded bg-emerald-600 px-1 py-0.2 text-[9px] font-bold text-white">
-                          LIVE
-                        </span>
-                      )}
-                    </div>
-                    {item.subtitle && (
-                      <div className="truncate text-[10px] text-neutral-500">{item.subtitle}</div>
-                    )}
-                  </div>
-                  <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateLayout(preset.config);
+                      setLayoutMenuOpen(false);
+                    }}
+                    className="flex-1 truncate text-left text-[11px] text-neutral-200 hover:text-[#F0D78C]"
+                  >
+                    {preset.name}
+                  </button>
+                  {isCustom && (
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        moveScheduleItem(idx, idx - 1);
-                      }}
-                      className="rounded p-0.5 text-neutral-400 hover:bg-neutral-800 hover:text-white"
-                    >
-                      <ChevronUp className="h-3 w-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        moveScheduleItem(idx, idx + 1);
-                      }}
-                      className="rounded p-0.5 text-neutral-400 hover:bg-neutral-800 hover:text-white"
-                    >
-                      <ChevronDown className="h-3 w-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeScheduleItem(idx);
-                      }}
-                      className="rounded p-0.5 text-neutral-500 hover:bg-red-950 hover:text-red-400"
+                      onClick={() => setSavedLayouts(deleteCustomLayoutPreset(preset.id))}
+                      className="text-neutral-500 hover:text-red-400 ml-2"
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
-                  </div>
+                  )}
                 </div>
               );
             })}
           </div>
-        </aside>
+          <div className="text-[10px] text-neutral-500">
+            Tip: Drag the vertical/horizontal dividers between panels to resize freely.
+          </div>
+        </div>
+      )}
 
-        {/* CENTER COLUMN: SLIDE GRID (Top) + LIBRARY DOCK (Bottom) (6 cols) */}
-        <main className="col-span-6 flex flex-col overflow-hidden border-r border-neutral-800">
-          {/* Slide Grid for Selected Schedule Item */}
-          <section className="flex h-[48%] flex-col overflow-hidden bg-neutral-950/80">
-            <div className="flex items-center justify-between border-b border-neutral-800 px-3 py-2">
-              <div className="min-w-0">
-                <div className="truncate text-xs font-semibold text-neutral-100">
-                  {selectedItem ? selectedItem.title : "Select a Schedule Item"}
-                </div>
-                <div className="text-[10px] text-neutral-500">
-                  Click slide to preview • Double-click or press Enter to project Live
-                </div>
-              </div>
-              {selectedItem && previewSlides.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => handleGoLivePreview()}
-                  className="rounded-lg bg-[#D4AF37] px-3 py-1 text-xs font-bold text-[#24060F] hover:bg-[#e5c14d]"
-                >
-                  Go Live (Enter)
-                </button>
-              )}
-            </div>
+      {/* === MAIN FLEXIBLE RESIZABLE & DOCKABLE 3-PANEL BOOTH WORKSPACE (PRD v1.3) === */}
+      <div ref={workspaceRowRef} className="flex flex-1 overflow-hidden">
+        {layout.columnOrder.map((colId, colIdx) => {
+          const widthStyle: React.CSSProperties =
+            colIdx === 0
+              ? { width: `${layout.leftWidthPct}%`, flexShrink: 0 }
+              : colIdx === 2
+              ? { width: `${layout.rightWidthPct}%`, flexShrink: 0 }
+              : { flex: 1, minWidth: 0 };
 
-            <div className="flex-1 overflow-y-auto p-3">
-              {previewSlides.length === 0 ? (
-                <div className="flex h-full items-center justify-center text-xs text-neutral-500">
-                  No slides in this item.
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {previewSlides.map((slide, idx) => {
-                    const isPreviewed = idx === previewSlideIndex;
-                    const isThisSlideLive =
-                      liveSlide?.id === slide.id && outputMode === "live";
-                    return (
-                      <button
-                        key={slide.id}
-                        type="button"
-                        onClick={() => setPreviewSlideIndex(idx)}
-                        onDoubleClick={() => {
-                          setPreviewSlideIndex(idx);
-                          handleGoLivePreview(idx);
-                        }}
-                        className={`group flex flex-col overflow-hidden rounded-lg border text-left transition ${
-                          isThisSlideLive
-                            ? "border-emerald-500 ring-2 ring-emerald-500/40"
-                            : isPreviewed
-                            ? "border-[#D4AF37] ring-2 ring-[#D4AF37]/30"
-                            : "border-neutral-800 hover:border-neutral-600"
-                        }`}
-                      >
-                        <SlideCanvas slide={slide} mode="live" scale="thumbnail" />
-                        <div className="flex items-center justify-between bg-neutral-900 px-2 py-1 text-[10px]">
-                          <span className="truncate font-medium text-neutral-200">
-                            {idx + 1}. {slide.label}
-                          </span>
-                          {isThisSlideLive && (
-                            <span className="font-bold text-emerald-400">LIVE</span>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </section>
-
-          {/* Bottom Library Dock */}
-          <section className="h-[52%] overflow-hidden">
-            <LibraryDock
-              activeTab={dockTab}
-              onTabChange={setDockTab}
-              kjvReady={kjvReady}
-              translation={translation}
-              onTranslationChange={handleSwitchTranslation}
-              songs={songs}
-              media={media}
-              themes={themes}
-              activeThemeId={activeThemeId}
-              congregationAlert={congregationAlert}
-              stageNote={stageNote}
-              stageTimer={stageTimer}
-              auditLog={auditLog}
-              pipelineSettings={pipelineSettings}
-              onUpdatePipelineSettings={handleUpdatePipelineSettings}
-              isListening={isListening}
-              pipelineStatusMsg={pipelineStatusMsg}
-              activeEngineLabel={activeEngineLabel}
-              telemetry={telemetry}
-              transcripts={transcripts}
-              onToggleListening={() => void handleToggleListening()}
-              onSimulateTranscript={handleSimulateTranscript}
-              onGoLiveScripture={handleGoLiveScripture}
-              onAddScriptureToSchedule={(ref) =>
-                appendItemToSchedule({
-                  id: `item-${crypto.randomUUID()}`,
-                  kind: "scripture",
-                  title: `${formatReferenceLabel(ref.book, ref.chapter, ref.verseStart, ref.verseEnd)} (${ref.translation})`,
-                  scriptureRef: ref,
-                })
-              }
-              onGoLiveSong={handleGoLiveSong}
-              onAddSongToSchedule={(song) =>
-                appendItemToSchedule({
-                  id: `item-${crypto.randomUUID()}`,
-                  kind: "song",
-                  title: song.title,
-                  subtitle: song.author,
-                  songId: song.id,
-                })
-              }
-              onSaveSong={(song) => {
-                const exists = songs.some((s) => s.id === song.id);
-                const next = exists
-                  ? songs.map((s) => (s.id === song.id ? song : s))
-                  : [song, ...songs];
-                setSongs(next);
-                void saveCollectionItem("songs", song, next);
-              }}
-              onDeleteSong={(id) => {
-                const next = songs.filter((s) => s.id !== id);
-                setSongs(next);
-                void deleteCollectionItem("songs", id, next);
-              }}
-              onAddMedia={(asset) => {
-                const next = [asset, ...media];
-                setMedia(next);
-                void saveCollectionItem("media_assets", asset, next);
-              }}
-              onDeleteMedia={(id) => {
-                const next = media.filter((m) => m.id !== id);
-                setMedia(next);
-                void deleteCollectionItem("media_assets", id, next);
-              }}
-              onGoLiveMedia={handleGoLiveMedia}
-              onAddMediaToSchedule={(asset) =>
-                appendItemToSchedule({
-                  id: `item-${crypto.randomUUID()}`,
-                  kind: "media",
-                  title: asset.name,
-                  subtitle: asset.folder,
-                  mediaId: asset.id,
-                })
-              }
-              onSelectDefaultTheme={(id) => {
-                const next = themes.map((t) => ({ ...t, isDefault: t.id === id }));
-                setThemes(next);
-                setActiveThemeId(id);
-                const chosen = next.find((t) => t.id === id);
-                if (chosen) void saveCollectionItem("themes", chosen, next);
-              }}
-              onUpdateTheme={(updated) => {
-                const next = themes.map((t) => (t.id === updated.id ? updated : t));
-                setThemes(next);
-                void saveCollectionItem("themes", updated, next);
-              }}
-              onSetCongregationAlert={setCongregationAlert}
-              onSetStageNote={setStageNote}
-              onSetStageTimer={setStageTimer}
-              activeServiceType={activeSchedule?.serviceType ?? "Sunday 8:30 AM"}
-              lyricFollowMode={lyricFollowMode}
-              onLyricFollowModeChange={setLyricFollowMode}
-              voiceCommandsEnabled={voiceCommandsEnabled}
-              onVoiceCommandsEnabledChange={setVoiceCommandsEnabled}
-              voiceRequireWake={voiceRequireWake}
-              onVoiceRequireWakeChange={setVoiceRequireWake}
-              voiceCommandLog={voiceCommandLog}
-              sessionTranscriptText={sessionTranscriptLines.join("\n")}
-              sessionProjectedRefs={sessionProjectedRefs}
-              sermonArchives={sermonArchives}
-              onSaveArchive={(archive) => {
-                const exists = sermonArchives.some((a) => a.id === archive.id);
-                const next = exists
-                  ? sermonArchives.map((a) => (a.id === archive.id ? archive : a))
-                  : [archive, ...sermonArchives];
-                setSermonArchives(next);
-                void saveCollectionItem("sermon_archives", archive, next);
-              }}
-              onDeleteArchive={(id) => {
-                const next = sermonArchives.filter((a) => a.id !== id);
-                setSermonArchives(next);
-                void deleteCollectionItem("sermon_archives", id, next);
-              }}
-              onAddItemsToSchedule={(newItems) => {
-                if (!activeSchedule || newItems.length === 0) return;
-                const updated: Schedule = {
-                  ...activeSchedule,
-                  items: [...activeSchedule.items, ...newItems],
-                  updatedAt: new Date().toISOString(),
-                };
-                persistSchedule(updated);
-                setSelectedItemIndex(activeSchedule.items.length);
-                setPreviewSlideIndex(0);
-              }}
-            />
-          </section>
-        </main>
-
-        {/* RIGHT COLUMN: LIVE MONITOR, PREVIEW MONITOR & DETECTION TOAST (3 cols) */}
-        <aside className="col-span-3 flex flex-col gap-3 bg-[#0C0A0C] p-3 overflow-y-auto">
-          {/* LIVE OUTPUT MONITOR */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    outputMode === "live" ? "bg-emerald-400 animate-pulse" : "bg-neutral-600"
-                  }`}
-                />
-                Live Output ({outputMode.toUpperCase()})
-              </span>
-              <span className="text-[10px] text-neutral-400">
-                {liveSlides.length > 0 ? `${liveSlideIndex + 1} / ${liveSlides.length}` : "Standby"}
-              </span>
-            </div>
-            <div className="overflow-hidden rounded-xl border-2 border-emerald-500/50 shadow-lg">
-              <SlideCanvas
-                slide={liveSlide}
-                mode={outputMode}
-                alert={congregationAlert}
-                scale="monitor"
+          const splitterAfter =
+            colIdx === 0 ? (
+              <div
+                key={`split-left`}
+                onMouseDown={(e) => startHorizontalResize("left", e)}
+                title="Drag to resize column"
+                className="w-1 shrink-0 cursor-col-resize bg-neutral-800 hover:bg-[#D4AF37]/70 transition"
               />
-            </div>
+            ) : colIdx === 1 ? (
+              <div
+                key={`split-right`}
+                onMouseDown={(e) => startHorizontalResize("right", e)}
+                title="Drag to resize column"
+                className="w-1 shrink-0 cursor-col-resize bg-neutral-800 hover:bg-[#D4AF37]/70 transition"
+              />
+            ) : null;
 
-            {/* Slide / Verse Stepping Bar */}
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => stepLive(-1)}
-                className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-neutral-800 bg-neutral-900 py-1.5 text-xs font-medium text-neutral-200 hover:bg-neutral-800"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                {liveSlide?.kind === "scripture" && liveSlideIndex === 0 ? "Prev Verse" : "Prev"}
-              </button>
-              <button
-                type="button"
-                onClick={() => stepLive(1)}
-                className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#D4AF37] py-1.5 text-xs font-bold text-[#24060F] hover:bg-[#e5c14d]"
-              >
-                {liveSlide?.kind === "scripture" && liveSlideIndex >= liveSlides.length - 1
-                  ? "Next Verse"
-                  : "Next"}
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            {/* One-Keystroke Live Translation Bar (T key) */}
-            {kjvReady && (
-              <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 mr-1">
-                  Bible (T):
-                </span>
-                {bibleStore.listInstalledTranslations().map((t) => (
-                  <button
-                    key={t.code}
-                    type="button"
-                    onClick={() => handleSwitchTranslation(t.code)}
-                    className={`rounded px-1.5 py-0.5 text-[10px] font-bold transition ${
-                      translation === t.code
-                        ? "bg-[#D4AF37] text-[#24060F]"
-                        : "bg-neutral-900 text-neutral-400 border border-neutral-800 hover:text-white"
-                    }`}
-                  >
-                    {t.code}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* PREVIEW MONITOR */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37]">
-                Preview
-              </span>
-              <span className="truncate max-w-[140px] text-[10px] text-neutral-400">
-                {previewSlide?.label ?? "None"}
-              </span>
-            </div>
-            <div className="overflow-hidden rounded-xl border border-neutral-800">
-              <SlideCanvas slide={previewSlide} mode="live" scale="monitor" />
-            </div>
-          </div>
-
-          {/* LYRIC FOLLOWING SUGGESTION TOAST (Module 3) */}
-          {lyricSuggestion && (
-            <div className="rounded-xl border border-sky-500/60 bg-sky-950/50 p-2.5 shadow-lg space-y-1.5">
-              <div className="flex items-center justify-between text-[10px]">
-                <span className="flex items-center gap-1 font-bold uppercase tracking-wider text-sky-300">
-                  <Music className="h-3 w-3" />
-                  Lyric Follow
-                </span>
-                <span className="font-mono text-sky-200">
-                  {Math.round(lyricSuggestion.confidence * 100)}%
-                </span>
-              </div>
-              <div className="text-xs font-semibold text-white">
-                Turn to Slide {lyricSuggestion.targetSlideIndex + 1}: {lyricSuggestion.targetSlideLabel}
-              </div>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLiveSlideIndex(lyricSuggestion.targetSlideIndex);
-                    setLyricSuggestion(null);
+          if (colId === "schedule") {
+            return (
+              <React.Fragment key="col-schedule">
+                <aside
+                  style={widthStyle}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDraggingOverSchedule(true);
                   }}
-                  className="flex-1 rounded bg-sky-500 py-1 text-[11px] font-bold text-slate-950"
+                  onDragLeave={() => setIsDraggingOverSchedule(false)}
+                  onDrop={(e) => handleDropOnSchedule(e)}
+                  className={`flex flex-col bg-neutral-950 overflow-hidden transition ${
+                    isDraggingOverSchedule ? "ring-2 ring-inset ring-[#D4AF37]/70 bg-[#4A0E1E]/15" : ""
+                  }`}
                 >
-                  Advance Slide
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLyricSuggestion(null)}
-                  className="rounded bg-neutral-900 px-2.5 py-1 text-[11px] text-neutral-300"
-                >
-                  Dismiss
-                </button>
-              </div>
-            </div>
-          )}
+                  <div className="flex items-center justify-between border-b border-neutral-800 px-3 py-2">
+                    <div>
+                      <div className="text-xs font-semibold uppercase tracking-wider text-[#F0D78C]">
+                        Service Schedule
+                      </div>
+                      <div className="text-[10px] text-neutral-500">
+                        {activeSchedule?.items.length ?? 0} items • drag from libraries or reorder
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowNewSlideModal(true)}
+                      className="flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-[11px] text-neutral-200 hover:border-[#D4AF37]/50"
+                    >
+                      <Plus className="h-3 w-3 text-[#D4AF37]" />
+                      Slide
+                    </button>
+                  </div>
 
-          {/* FIRST-CLASS ALWAYS-VISIBLE LIVE TRANSCRIPTION & DETECTIONS CONSOLE (PRD v1.2) */}
-          <div className="rounded-xl border border-neutral-800 bg-neutral-950/90 p-2.5 space-y-2">
-            <div className="flex items-center justify-between gap-1.5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#F0D78C]">
+                  <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
+                    {activeSchedule?.items.map((item, idx) => {
+                      const isSelected = !previewOverrideItem && idx === selectedItemIndex;
+                      const isLive = item.id === liveItemId && outputMode === "live";
+                      const hasOverrides = Boolean(
+                        item.customScriptureText || item.textColorOverride || item.themeId
+                      );
+                      return (
+                        <div
+                          key={item.id}
+                          draggable
+                          onDragStart={(e) => {
+                            setDragIndex(idx);
+                            e.dataTransfer.setData(
+                              "application/x-jcl-drag",
+                              JSON.stringify({ source: "schedule", index: idx })
+                            );
+                          }}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={(e) => {
+                            e.stopPropagation();
+                            handleDropOnSchedule(e, idx);
+                          }}
+                          onClick={() => {
+                            setPreviewOverrideItem(null);
+                            setSelectedItemIndex(idx);
+                            setPreviewSlideIndex(0);
+                          }}
+                          onDoubleClick={() => {
+                            setPreviewOverrideItem(null);
+                            setSelectedItemIndex(idx);
+                            setPreviewSlideIndex(0);
+                            const slides = renderScheduleItemSlides(
+                              item,
+                              songs,
+                              media,
+                              themes,
+                              themeAssignments
+                            );
+                            pushLive(slides, 0, item.title, item.id);
+                          }}
+                          className={`group flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-2 transition ${
+                            isLive
+                              ? "border-emerald-500/60 bg-emerald-950/30"
+                              : isSelected
+                              ? "border-[#D4AF37]/60 bg-[#4A0E1E]/40"
+                              : "border-transparent bg-neutral-900/50 hover:border-neutral-800 hover:bg-neutral-900"
+                          }`}
+                        >
+                          <GripVertical className="h-3.5 w-3.5 shrink-0 text-neutral-600 group-hover:text-neutral-400" />
+                          <div className="shrink-0">{itemIcon(item.kind)}</div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-xs font-medium text-neutral-100">
+                                {item.title}
+                              </span>
+                              {item.textColorOverride && (
+                                <span
+                                  className="h-2 w-2 shrink-0 rounded-full border border-white/40"
+                                  style={{ backgroundColor: item.textColorOverride }}
+                                  title={`Custom text colour: ${item.textColorOverride}`}
+                                />
+                              )}
+                              {hasOverrides && !item.textColorOverride && (
+                                <span
+                                  className="rounded bg-[#D4AF37]/20 px-1 text-[9px] text-[#F0D78C]"
+                                  title="Edited on schedule item"
+                                >
+                                  ED
+                                </span>
+                              )}
+                              {isLive && (
+                                <span className="rounded bg-emerald-600 px-1 py-0.2 text-[9px] font-bold text-white">
+                                  LIVE
+                                </span>
+                              )}
+                            </div>
+                            {item.subtitle && (
+                              <div className="truncate text-[10px] text-neutral-500">
+                                {item.subtitle}
+                              </div>
+                            )}
+                          </div>
+                          <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              title="Edit item wording, verse range & text colour"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditingScheduleIndex(idx);
+                              }}
+                              className="rounded p-0.5 text-[#D4AF37] hover:bg-neutral-800"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                moveScheduleItem(idx, idx - 1);
+                              }}
+                              className="rounded p-0.5 text-neutral-400 hover:bg-neutral-800 hover:text-white"
+                            >
+                              <ChevronUp className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                moveScheduleItem(idx, idx + 1);
+                              }}
+                              className="rounded p-0.5 text-neutral-400 hover:bg-neutral-800 hover:text-white"
+                            >
+                              <ChevronDown className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                removeScheduleItem(idx);
+                              }}
+                              className="rounded p-0.5 text-neutral-500 hover:bg-red-950 hover:text-red-400"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </aside>
+                {splitterAfter}
+              </React.Fragment>
+            );
+          }
+
+          if (colId === "workspace") {
+            const slideGridSection = (
+              <section
+                style={{ height: `${layout.slideGridHeightPct}%` }}
+                className="flex flex-col overflow-hidden bg-neutral-950/80 shrink-0"
+              >
+                <div className="flex items-center justify-between border-b border-neutral-800 px-3 py-2 gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold text-neutral-100">
+                      {selectedItem ? selectedItem.title : "Select a Schedule Item"}
+                      {previewOverrideItem && (
+                        <span className="ml-2 rounded bg-[#D4AF37]/20 px-1.5 py-0.5 text-[9px] text-[#F0D78C]">
+                          PREVIEW BUFFER
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-neutral-500">
+                      Click slide to preview • Double-click or press {shortcutMap.goLive} to go Live
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {!previewOverrideItem && selectedItem && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingScheduleIndex(selectedItemIndex)}
+                        className="flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1 text-xs text-neutral-200 hover:border-[#D4AF37]/50"
+                      >
+                        <Pencil className="h-3 w-3 text-[#D4AF37]" />
+                        Edit
+                      </button>
+                    )}
+                    {selectedItem && previewSlides.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleGoLivePreview()}
+                        className="rounded-lg bg-[#D4AF37] px-3 py-1 text-xs font-bold text-[#24060F] hover:bg-[#e5c14d]"
+                      >
+                        Go Live ({shortcutMap.goLive})
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-3">
+                  {previewSlides.length === 0 ? (
+                    <div className="flex h-full items-center justify-center text-xs text-neutral-500">
+                      No slides in this item.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {previewSlides.map((slide, idx) => {
+                        const isPreviewed = idx === previewSlideIndex;
+                        const isThisSlideLive =
+                          liveSlide?.id === slide.id && outputMode === "live";
+                        return (
+                          <button
+                            key={slide.id}
+                            type="button"
+                            onClick={() => setPreviewSlideIndex(idx)}
+                            onDoubleClick={() => {
+                              setPreviewSlideIndex(idx);
+                              handleGoLivePreview(idx);
+                            }}
+                            className={`group flex flex-col overflow-hidden rounded-lg border text-left transition ${
+                              isThisSlideLive
+                                ? "border-emerald-500 ring-2 ring-emerald-500/40"
+                                : isPreviewed
+                                ? "border-[#D4AF37] ring-2 ring-[#D4AF37]/30"
+                                : "border-neutral-800 hover:border-neutral-600"
+                            }`}
+                          >
+                            <SlideCanvas slide={slide} mode="live" scale="thumbnail" />
+                            <div className="flex items-center justify-between bg-neutral-900 px-2 py-1 text-[10px]">
+                              <span className="truncate font-medium text-neutral-200">
+                                {idx + 1}. {slide.label}
+                              </span>
+                              {isThisSlideLive && (
+                                <span className="font-bold text-emerald-400">LIVE</span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </section>
+            );
+
+            const librarySection = (
+              <section className="flex-1 overflow-hidden min-h-0">
+                <LibraryDock
+                  activeTab={dockTab}
+                  onTabChange={setDockTab}
+                  kjvReady={kjvReady}
+                  translation={translation}
+                  onTranslationChange={handleSwitchTranslation}
+                  songs={songs}
+                  media={media}
+                  themes={themes}
+                  activeThemeId={activeThemeId}
+                  themeAssignments={themeAssignments}
+                  onUpdateThemeAssignments={(next) => {
+                    setThemeAssignments(next);
+                    saveThemeAssignments(next);
+                  }}
+                  quickFindFocusTrigger={quickFindFocusTrigger}
+                  congregationAlert={congregationAlert}
+                  stageNote={stageNote}
+                  stageTimer={stageTimer}
+                  auditLog={auditLog}
+                  pipelineSettings={pipelineSettings}
+                  onUpdatePipelineSettings={handleUpdatePipelineSettings}
+                  isListening={isListening}
+                  pipelineStatusMsg={pipelineStatusMsg}
+                  activeEngineLabel={activeEngineLabel}
+                  telemetry={telemetry}
+                  transcripts={transcripts}
+                  onToggleListening={() => void handleToggleListening()}
+                  onSimulateTranscript={handleSimulateTranscript}
+                  onGoLiveScripture={handleGoLiveScripture}
+                  onAddScriptureToSchedule={(ref) =>
+                    appendItemToSchedule({
+                      id: `item-${crypto.randomUUID()}`,
+                      kind: "scripture",
+                      title: `${formatReferenceLabel(ref.book, ref.chapter, ref.verseStart, ref.verseEnd)} (${ref.translation})`,
+                      scriptureRef: ref,
+                    })
+                  }
+                  onGoLiveSong={handleGoLiveSong}
+                  onAddSongToSchedule={(song) =>
+                    appendItemToSchedule({
+                      id: `item-${crypto.randomUUID()}`,
+                      kind: "song",
+                      title: song.title,
+                      subtitle: song.author,
+                      songId: song.id,
+                    })
+                  }
+                  onSaveSong={(song) => {
+                    const exists = songs.some((s) => s.id === song.id);
+                    const next = exists
+                      ? songs.map((s) => (s.id === song.id ? song : s))
+                      : [song, ...songs];
+                    setSongs(next);
+                    void saveCollectionItem("songs", song, next);
+                  }}
+                  onDeleteSong={(id) => {
+                    const next = songs.filter((s) => s.id !== id);
+                    setSongs(next);
+                    void deleteCollectionItem("songs", id, next);
+                  }}
+                  onAddMedia={(asset) => {
+                    const next = [asset, ...media];
+                    setMedia(next);
+                    void saveCollectionItem("media_assets", asset, next);
+                  }}
+                  onDeleteMedia={(id) => {
+                    const next = media.filter((m) => m.id !== id);
+                    setMedia(next);
+                    void deleteCollectionItem("media_assets", id, next);
+                  }}
+                  onGoLiveMedia={handleGoLiveMedia}
+                  onAddMediaToSchedule={(asset) =>
+                    appendItemToSchedule({
+                      id: `item-${crypto.randomUUID()}`,
+                      kind: "media",
+                      title: asset.name,
+                      subtitle: asset.folder,
+                      mediaId: asset.id,
+                    })
+                  }
+                  onSelectDefaultTheme={(id) => {
+                    const next = themes.map((t) => ({ ...t, isDefault: t.id === id }));
+                    setThemes(next);
+                    setActiveThemeId(id);
+                    const chosen = next.find((t) => t.id === id);
+                    if (chosen) void saveCollectionItem("themes", chosen, next);
+                  }}
+                  onUpdateTheme={(updated) => {
+                    const next = themes.map((t) => (t.id === updated.id ? updated : t));
+                    setThemes(next);
+                    void saveCollectionItem("themes", updated, next);
+                  }}
+                  onSetCongregationAlert={setCongregationAlert}
+                  onSetStageNote={setStageNote}
+                  onSetStageTimer={setStageTimer}
+                  activeServiceType={activeSchedule?.serviceType ?? "Sunday 8:30 AM"}
+                  lyricFollowMode={lyricFollowMode}
+                  onLyricFollowModeChange={setLyricFollowMode}
+                  voiceCommandsEnabled={voiceCommandsEnabled}
+                  onVoiceCommandsEnabledChange={setVoiceCommandsEnabled}
+                  voiceRequireWake={voiceRequireWake}
+                  onVoiceRequireWakeChange={setVoiceRequireWake}
+                  voiceCommandLog={voiceCommandLog}
+                  sessionTranscriptText={sessionTranscriptLines.join("\n")}
+                  sessionProjectedRefs={sessionProjectedRefs}
+                  sermonArchives={sermonArchives}
+                  onSaveArchive={(archive) => {
+                    const exists = sermonArchives.some((a) => a.id === archive.id);
+                    const next = exists
+                      ? sermonArchives.map((a) => (a.id === archive.id ? archive : a))
+                      : [archive, ...sermonArchives];
+                    setSermonArchives(next);
+                    void saveCollectionItem("sermon_archives", archive, next);
+                  }}
+                  onDeleteArchive={(id) => {
+                    const next = sermonArchives.filter((a) => a.id !== id);
+                    setSermonArchives(next);
+                    void deleteCollectionItem("sermon_archives", id, next);
+                  }}
+                  onAddItemsToSchedule={(newItems) => {
+                    if (!activeSchedule || newItems.length === 0) return;
+                    const updated: Schedule = {
+                      ...activeSchedule,
+                      items: [...activeSchedule.items, ...newItems],
+                      updatedAt: new Date().toISOString(),
+                    };
+                    persistSchedule(updated);
+                    setPreviewOverrideItem(null);
+                    setSelectedItemIndex(activeSchedule.items.length);
+                    setPreviewSlideIndex(0);
+                  }}
+                />
+              </section>
+            );
+
+            const vSplitter = (
+              <div
+                onMouseDown={startVerticalResize}
+                title="Drag to resize Slide Grid & Library Dock"
+                className="h-1 shrink-0 cursor-row-resize bg-neutral-800 hover:bg-[#D4AF37]/70 transition"
+              />
+            );
+
+            return (
+              <React.Fragment key="col-workspace">
+                <main ref={centerColRef} style={widthStyle} className="flex flex-col overflow-hidden">
+                  {layout.libraryPosition === "bottom" ? (
+                    <>
+                      {slideGridSection}
+                      {vSplitter}
+                      {librarySection}
+                    </>
+                  ) : (
+                    <>
+                      {librarySection}
+                      {vSplitter}
+                      {slideGridSection}
+                    </>
+                  )}
+                </main>
+                {splitterAfter}
+              </React.Fragment>
+            );
+          }
+
+          // colId === "monitors"
+          const liveMonitorBlock = (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
                   <span
                     className={`h-2 w-2 rounded-full ${
-                      isListening
-                        ? telemetry.speechActive
-                          ? "bg-emerald-400 animate-pulse"
-                          : "bg-red-500 animate-pulse"
-                        : "bg-neutral-600"
+                      outputMode === "live" ? "bg-emerald-400 animate-pulse" : "bg-neutral-600"
                     }`}
                   />
-                  <span>Live Transcription</span>
-                </div>
-                <div className="truncate text-[10px] text-neutral-400">
-                  {pipelineSettings.sttMode === "offline_whisper"
-                    ? `Whisper (${pipelineSettings.whisperModel}) • Offline-Ready`
-                    : isOnline
-                    ? `${activeEngineLabel !== "Idle" ? activeEngineLabel : pipelineSettings.sttMode === "online_deepgram" ? "Deepgram Nova-3" : "Gemini Audio"} • Online`
-                    : "Offline Failover • Offline-Ready"}
-                </div>
+                  Live Output ({outputMode.toUpperCase()})
+                </span>
+                <span className="text-[10px] text-neutral-400">
+                  {liveSlides.length > 0 ? `${liveSlideIndex + 1} / ${liveSlides.length}` : "Standby"}
+                </span>
+              </div>
+              <div className="overflow-hidden rounded-xl border-2 border-emerald-500/50 shadow-lg">
+                <SlideCanvas
+                  slide={liveSlide}
+                  mode={outputMode}
+                  alert={congregationAlert}
+                  scale="monitor"
+                />
               </div>
 
-              <button
-                type="button"
-                onClick={() => void handleToggleListening()}
-                className={`flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold transition ${
-                  isListening
-                    ? "bg-red-600 text-white hover:bg-red-500"
-                    : "bg-[#D4AF37] text-[#24060F] hover:bg-[#e5c14d]"
-                }`}
-              >
-                {isListening ? <MicOff className="h-3 w-3" /> : <Mic className="h-3 w-3" />}
-                {isListening ? "Stop" : "Listen"}
-              </button>
-            </div>
-
-            {/* Incoming Detection with One-Key Approve (Y) / Dismiss (N) */}
-            {pendingDetection && (
-              <div className="rounded-lg border-2 border-[#D4AF37] bg-[#4A0E1E]/85 p-2.5 shadow-xl space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">
-                    <Sparkles className="h-3 w-3" />
-                    {pendingDetection.event.pass === "pass_b_gemini"
-                      ? "Uncited (Pass B)"
-                      : "Detected (Pass A)"}
-                  </span>
-                  <span className="rounded bg-black/40 px-1.5 py-0.5 text-[10px] font-mono text-[#F0D78C]">
-                    {Math.round(pendingDetection.event.confidence * 100)}% • {pendingDetection.latencyMs}ms
-                  </span>
-                </div>
-                <div className="text-xs font-bold text-[#FBF7F0]">
-                  {pendingDetection.event.referenceLabel} ({translation})
-                </div>
-                <div className="line-clamp-2 text-[11px] text-neutral-300">
-                  {bibleStore
-                    .getVerseRange({
-                      book: pendingDetection.event.book,
-                      chapter: pendingDetection.event.chapter,
-                      verseStart: pendingDetection.event.verseStart,
-                      verseEnd: pendingDetection.event.verseEnd,
-                      translation,
-                    })
-                    .map((v) => v.text)
-                    .join(" ")}
-                </div>
-                <div className="flex items-center gap-1.5 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => resolvePendingDetection("accepted")}
-                    className="flex flex-1 items-center justify-center gap-1 rounded-md bg-[#D4AF37] py-1 text-[11px] font-bold text-[#24060F]"
-                  >
-                    <Check className="h-3 w-3" />
-                    Approve (Y)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => resolvePendingDetection("dismissed")}
-                    className="flex items-center justify-center gap-1 rounded-md bg-neutral-900/90 px-2.5 py-1 text-[11px] text-neutral-300 hover:bg-neutral-800"
-                  >
-                    <X className="h-3 w-3" />
-                    Dismiss (N)
-                  </button>
-                </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => stepLive(-1)}
+                  className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-neutral-800 bg-neutral-900 py-1.5 text-xs font-medium text-neutral-200 hover:bg-neutral-800"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  {liveSlide?.kind === "scripture" && liveSlideIndex === 0 ? "Prev Verse" : "Prev"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepLive(1)}
+                  className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#D4AF37] py-1.5 text-xs font-bold text-[#24060F] hover:bg-[#e5c14d]"
+                >
+                  {liveSlide?.kind === "scripture" && liveSlideIndex >= liveSlides.length - 1
+                    ? "Next Verse"
+                    : "Next"}
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
               </div>
-            )}
 
-            {/* Always-Visible Scrolling Live Transcript Feed */}
-            <div className="max-h-24 overflow-y-auto rounded-lg border border-neutral-800/80 bg-black/60 px-2 py-1.5 text-[11px] space-y-1">
-              {transcripts.length === 0 ? (
-                <div className="flex items-center justify-between text-[10px] text-neutral-500">
-                  <span>
-                    {isListening
-                      ? "Listening for sermon speech..."
-                      : "Click Listen or use AI Pipeline tab to test."}
+              {kjvReady && (
+                <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 mr-1">
+                    Bible ({shortcutMap.switchTranslation}):
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setDockTab("pipeline")}
-                    className="text-[#D4AF37] hover:underline ml-2 shrink-0"
-                  >
-                    Configure
-                  </button>
+                  {bibleStore.listInstalledTranslations().map((t) => (
+                    <button
+                      key={t.code}
+                      type="button"
+                      onClick={() => handleSwitchTranslation(t.code)}
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold transition ${
+                        translation === t.code
+                          ? "bg-[#D4AF37] text-[#24060F]"
+                          : "bg-neutral-900 text-neutral-400 border border-neutral-800 hover:text-white"
+                      }`}
+                    >
+                      {t.code}
+                    </button>
+                  ))}
                 </div>
-              ) : (
-                transcripts.slice(0, 5).map((seg, i) => (
-                  <div
-                    key={seg.id}
-                    className={`leading-snug ${
-                      i === 0
-                        ? seg.isFinal
-                          ? "text-[#FBF7F0] font-medium"
-                          : "text-[#F0D78C] italic"
-                        : "text-neutral-400"
-                    }`}
-                  >
-                    {seg.text}
-                  </div>
-                ))
               )}
             </div>
-          </div>
+          );
 
-          {/* BOOTH KEYBOARD CHEAT CARD */}
-          <div className="mt-auto rounded-xl border border-neutral-800/80 bg-neutral-900/40 p-2.5 text-[10px] text-neutral-400 space-y-1">
-            <div className="font-semibold uppercase tracking-wider text-neutral-300">
-              Booth Shortcuts
+          const previewMonitorBlock = (
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDraggingOverPreview(true);
+              }}
+              onDragLeave={() => setIsDraggingOverPreview(false)}
+              onDrop={handleDropOnPreview}
+              className={`space-y-1.5 rounded-xl transition ${
+                isDraggingOverPreview ? "ring-2 ring-[#D4AF37] p-1 bg-[#4A0E1E]/25" : ""
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37]">
+                  Preview {isDraggingOverPreview ? "(Drop Here)" : ""}
+                </span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="truncate max-w-[110px] text-[10px] text-neutral-400">
+                    {previewSlide?.label ?? "Drop item here"}
+                  </span>
+                  {previewSlide && (
+                    <button
+                      type="button"
+                      onClick={() => handleGoLivePreview()}
+                      className="rounded bg-[#D4AF37] px-1.5 py-0.5 text-[10px] font-bold text-[#24060F]"
+                    >
+                      Go Live
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="overflow-hidden rounded-xl border border-neutral-800">
+                <SlideCanvas slide={previewSlide} mode="live" scale="monitor" />
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
-              <span><kbd className="text-neutral-200">← / → / Space</kbd> Slide/Verse</span>
-              <span><kbd className="text-neutral-200">Enter</kbd> Preview → Live</span>
-              <span><kbd className="text-neutral-200">T / Shift+T</kbd> Switch Bible</span>
-              <span><kbd className="text-neutral-200">Ctrl+K</kbd> Instant Jump</span>
-              <span><kbd className="text-neutral-200">F1 / B</kbd> Black Screen</span>
-              <span><kbd className="text-neutral-200">F2 / C</kbd> Clear Text</span>
-              <span><kbd className="text-neutral-200">F3 / L</kbd> Church Logo</span>
-              <span><kbd className="text-neutral-200">F5 / F6</kbd> Main / Stage</span>
-            </div>
-          </div>
-        </aside>
+          );
+
+          return (
+            <React.Fragment key="col-monitors">
+              <aside
+                style={widthStyle}
+                className="flex flex-col gap-3 bg-[#0C0A0C] p-3 overflow-y-auto"
+              >
+                {layout.monitorOrder === "live_top" ? (
+                  <>
+                    {liveMonitorBlock}
+                    {previewMonitorBlock}
+                  </>
+                ) : (
+                  <>
+                    {previewMonitorBlock}
+                    {liveMonitorBlock}
+                  </>
+                )}
+
+                {/* LYRIC FOLLOWING SUGGESTION TOAST (Module 3) */}
+                {lyricSuggestion && (
+                  <div className="rounded-xl border border-sky-500/60 bg-sky-950/50 p-2.5 shadow-lg space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="flex items-center gap-1 font-bold uppercase tracking-wider text-sky-300">
+                        <Music className="h-3 w-3" />
+                        Lyric Follow
+                      </span>
+                      <span className="font-mono text-sky-200">
+                        {Math.round(lyricSuggestion.confidence * 100)}%
+                      </span>
+                    </div>
+                    <div className="text-xs font-semibold text-white">
+                      Turn to Slide {lyricSuggestion.targetSlideIndex + 1}: {lyricSuggestion.targetSlideLabel}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLiveSlideIndex(lyricSuggestion.targetSlideIndex);
+                          setLyricSuggestion(null);
+                        }}
+                        className="flex-1 rounded bg-sky-500 py-1 text-[11px] font-bold text-slate-950"
+                      >
+                        Advance Slide
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLyricSuggestion(null)}
+                        className="rounded bg-neutral-900 px-2.5 py-1 text-[11px] text-neutral-300"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* FIRST-CLASS ALWAYS-VISIBLE LIVE TRANSCRIPTION & DETECTIONS CONSOLE (PRD v1.2) */}
+                <div className="rounded-xl border border-neutral-800 bg-neutral-950/90 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#F0D78C]">
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            isListening
+                              ? telemetry.speechActive
+                                ? "bg-emerald-400 animate-pulse"
+                                : "bg-red-500 animate-pulse"
+                              : "bg-neutral-600"
+                          }`}
+                        />
+                        <span>Live Transcription</span>
+                      </div>
+                      <div className="truncate text-[10px] text-neutral-400">
+                        {pipelineSettings.sttMode === "offline_whisper"
+                          ? `Whisper (${pipelineSettings.whisperModel}) • Offline-Ready`
+                          : isOnline
+                          ? `${activeEngineLabel !== "Idle" ? activeEngineLabel : pipelineSettings.sttMode === "online_deepgram" ? "Deepgram Nova-3" : "Gemini Audio"} • Online`
+                          : "Offline Failover • Offline-Ready"}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleListening()}
+                      className={`flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold transition ${
+                        isListening
+                          ? "bg-red-600 text-white hover:bg-red-500"
+                          : "bg-[#D4AF37] text-[#24060F] hover:bg-[#e5c14d]"
+                      }`}
+                    >
+                      {isListening ? <MicOff className="h-3 w-3" /> : <Mic className="h-3 w-3" />}
+                      {isListening ? "Stop" : "Listen"}
+                    </button>
+                  </div>
+
+                  {pendingDetection && (
+                    <div className="rounded-lg border-2 border-[#D4AF37] bg-[#4A0E1E]/85 p-2.5 shadow-xl space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">
+                          <Sparkles className="h-3 w-3" />
+                          {pendingDetection.event.pass === "pass_b_gemini"
+                            ? "Uncited (Pass B)"
+                            : "Detected (Pass A)"}
+                        </span>
+                        <span className="rounded bg-black/40 px-1.5 py-0.5 text-[10px] font-mono text-[#F0D78C]">
+                          {Math.round(pendingDetection.event.confidence * 100)}% • {pendingDetection.latencyMs}ms
+                        </span>
+                      </div>
+                      <div className="text-xs font-bold text-[#FBF7F0]">
+                        {pendingDetection.event.referenceLabel} ({translation})
+                      </div>
+                      <div className="line-clamp-2 text-[11px] text-neutral-300">
+                        {bibleStore
+                          .getVerseRange({
+                            book: pendingDetection.event.book,
+                            chapter: pendingDetection.event.chapter,
+                            verseStart: pendingDetection.event.verseStart,
+                            verseEnd: pendingDetection.event.verseEnd,
+                            translation,
+                          })
+                          .map((v) => v.text)
+                          .join(" ")}
+                      </div>
+                      <div className="flex items-center gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => resolvePendingDetection("accepted")}
+                          className="flex flex-1 items-center justify-center gap-1 rounded-md bg-[#D4AF37] py-1 text-[11px] font-bold text-[#24060F]"
+                        >
+                          <Check className="h-3 w-3" />
+                          Approve ({shortcutMap.approveDetection})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => resolvePendingDetection("dismissed")}
+                          className="flex items-center justify-center gap-1 rounded-md bg-neutral-900/90 px-2.5 py-1 text-[11px] text-neutral-300 hover:bg-neutral-800"
+                        >
+                          <X className="h-3 w-3" />
+                          Dismiss ({shortcutMap.dismissDetection})
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="max-h-24 overflow-y-auto rounded-lg border border-neutral-800/80 bg-black/60 px-2 py-1.5 text-[11px] space-y-1">
+                    {transcripts.length === 0 ? (
+                      <div className="flex items-center justify-between text-[10px] text-neutral-500">
+                        <span>
+                          {isListening
+                            ? "Listening for sermon speech..."
+                            : "Click Listen or use AI Pipeline tab to test."}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setDockTab("pipeline")}
+                          className="text-[#D4AF37] hover:underline ml-2 shrink-0"
+                        >
+                          Configure
+                        </button>
+                      </div>
+                    ) : (
+                      transcripts.slice(0, 5).map((seg, i) => (
+                        <div
+                          key={seg.id}
+                          className={`leading-snug ${
+                            i === 0
+                              ? seg.isFinal
+                                ? "text-[#FBF7F0] font-medium"
+                                : "text-[#F0D78C] italic"
+                              : "text-neutral-400"
+                          }`}
+                        >
+                          {seg.text}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {/* DYNAMIC BOOTH SHORTCUTS CARD */}
+                <div className="mt-auto rounded-xl border border-neutral-800/80 bg-neutral-900/40 p-2.5 text-[10px] text-neutral-400 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold uppercase tracking-wider text-neutral-300">
+                      Booth Shortcuts
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSettingsOpen(true)}
+                      className="text-[#D4AF37] hover:underline"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
+                    <span><kbd className="text-neutral-200">{shortcutMap.nextSlide}</kbd> Next Slide</span>
+                    <span><kbd className="text-neutral-200">{shortcutMap.goLive}</kbd> Preview → Live</span>
+                    <span><kbd className="text-neutral-200">{shortcutMap.scriptureQuickFind}</kbd> Quick-Find</span>
+                    <span><kbd className="text-neutral-200">{shortcutMap.quickJump}</kbd> Quick Jump</span>
+                    <span><kbd className="text-neutral-200">{shortcutMap.blackScreen}</kbd> Black Screen</span>
+                    <span><kbd className="text-neutral-200">{shortcutMap.clearText}</kbd> Clear Text</span>
+                    <span><kbd className="text-neutral-200">{shortcutMap.logoScreen}</kbd> Church Logo</span>
+                    <span><kbd className="text-neutral-200">{shortcutMap.mainOutput}/{shortcutMap.stageOutput}</kbd> Outputs</span>
+                  </div>
+                </div>
+              </aside>
+              {splitterAfter}
+            </React.Fragment>
+          );
+        })}
       </div>
 
-      {/* SETTINGS, PHONE REMOTE, BACKUP & SUNDAY CHECKLIST MODAL */}
+      {/* PER-SCHEDULE-ITEM NON-DESTRUCTIVE EDITOR MODAL (PRD v1.3) */}
+      <ScheduleItemEditorModal
+        item={
+          editingScheduleIndex !== null && activeSchedule
+            ? activeSchedule.items[editingScheduleIndex] ?? null
+            : null
+        }
+        themes={themes}
+        onClose={() => setEditingScheduleIndex(null)}
+        onSave={(updatedItem) => {
+          if (!activeSchedule || editingScheduleIndex === null) return;
+          const nextItems = activeSchedule.items.map((it, idx) =>
+            idx === editingScheduleIndex ? updatedItem : it
+          );
+          persistSchedule({
+            ...activeSchedule,
+            items: nextItems,
+            updatedAt: new Date().toISOString(),
+          });
+        }}
+      />
+
+      {/* SETTINGS, SHORTCUTS, PHONE REMOTE, BACKUP & SUNDAY CHECKLIST MODAL */}
       <SettingsAndShipModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
@@ -1618,6 +2180,11 @@ export const OperatorDeck: React.FC = () => {
         themes={themes}
         sermonArchives={sermonArchives}
         auditLog={auditLog}
+        shortcutMap={shortcutMap}
+        onUpdateShortcutMap={(next) => {
+          setShortcutMap(next);
+          saveShortcutMap(next);
+        }}
         onRemotePinChange={setRemotePin}
         onRestoreBackup={(bundle: ChurchBackupBundle) => {
           setSongs(bundle.songs);

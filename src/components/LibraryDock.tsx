@@ -19,6 +19,7 @@ import {
 import {
   AlertBanner,
   AuditLogEntry,
+  DragItemPayload,
   MediaAsset,
   RawBibleBook,
   ScheduleItem,
@@ -28,6 +29,7 @@ import {
   Song,
   StageNote,
   StageTimer,
+  ThemeAssignments,
   ThemeConfig,
 } from "../types/domain";
 import { bibleStore } from "../lib/bibleStore";
@@ -57,6 +59,9 @@ interface LibraryDockProps {
   media: MediaAsset[];
   themes: ThemeConfig[];
   activeThemeId: string;
+  themeAssignments: ThemeAssignments;
+  onUpdateThemeAssignments: (next: ThemeAssignments) => void;
+  quickFindFocusTrigger: number;
   congregationAlert: AlertBanner | null;
   stageNote: StageNote | null;
   stageTimer: StageTimer | null;
@@ -112,6 +117,9 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   media,
   themes,
   activeThemeId,
+  themeAssignments,
+  onUpdateThemeAssignments,
+  quickFindFocusTrigger,
   congregationAlert,
   stageNote,
   stageTimer,
@@ -162,6 +170,12 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   const [verseEnd, setVerseEnd] = useState(16);
   const [quickFind, setQuickFind] = useState<QuickFindState>({ ...INITIAL_QUICK_FIND_STATE });
   const [searchAllTranslations, setSearchAllTranslations] = useState(false);
+  const [themeEditKind, setThemeEditKind] = useState<"scripture" | "song" | "slide" | "announcement">("scripture");
+
+  const startLibraryDrag = (e: React.DragEvent, payload: DragItemPayload) => {
+    e.dataTransfer.setData("application/x-jcl-drag", JSON.stringify(payload));
+    e.dataTransfer.effectAllowed = "copy";
+  };
   const [showTranslationManager, setShowTranslationManager] = useState(false);
   const [apiBibleKey, setApiBibleKey] = useState(() => loadApiBibleKey());
   const [apiStatusMsg, setApiStatusMsg] = useState<string | null>(null);
@@ -402,6 +416,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   onStateChange={setQuickFind}
                   translation={translation}
                   kjvReady={kjvReady}
+                  focusTrigger={quickFindFocusTrigger}
                   compact
                   placeholder='Quick-Find: "gen" ␣ "1" ␣ "26" ↵  •  or keyword search'
                   onSelectionSync={(ref) => {
@@ -735,8 +750,25 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                 {/* Verses */}
                 <div className="col-span-7 flex flex-col overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/50">
                   <div className="flex items-center justify-between border-b border-neutral-800 px-2.5 py-1.5 text-xs">
-                    <span className="font-semibold text-[#F0D78C]">
-                      {formatReferenceLabel(selectedBook, selectedChapter, verseStart, verseEnd)} (
+                    <span
+                      draggable
+                      onDragStart={(e) =>
+                        startLibraryDrag(e, {
+                          source: "library",
+                          kind: "scripture",
+                          scriptureRef: {
+                            book: selectedBook,
+                            chapter: selectedChapter,
+                            verseStart,
+                            verseEnd,
+                            translation,
+                          },
+                        })
+                      }
+                      title="Drag onto Schedule or Preview Monitor"
+                      className="cursor-grab font-semibold text-[#F0D78C] hover:underline active:cursor-grabbing"
+                    >
+                      ⋮⋮ {formatReferenceLabel(selectedBook, selectedChapter, verseStart, verseEnd)} (
                       {translation})
                     </span>
                     <div className="flex items-center gap-1.5">
@@ -782,6 +814,20 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         <button
                           key={v.verse}
                           type="button"
+                          draggable
+                          onDragStart={(e) =>
+                            startLibraryDrag(e, {
+                              source: "library",
+                              kind: "scripture",
+                              scriptureRef: {
+                                book: selectedBook,
+                                chapter: selectedChapter,
+                                verseStart: inRange ? verseStart : v.verse,
+                                verseEnd: inRange ? verseEnd : v.verse,
+                                translation,
+                              },
+                            })
+                          }
                           onClick={(e) => {
                             if (e.shiftKey) {
                               const lo = Math.min(verseStart, v.verse);
@@ -910,7 +956,12 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   {filteredSongs.map((song) => (
                     <div
                       key={song.id}
-                      className="flex items-center justify-between rounded-lg border border-neutral-800/80 bg-neutral-900/60 px-3 py-2 hover:border-[#D4AF37]/40"
+                      draggable
+                      onDragStart={(e) =>
+                        startLibraryDrag(e, { source: "library", kind: "song", songId: song.id })
+                      }
+                      title="Drag into Schedule or onto Preview Monitor"
+                      className="flex cursor-grab items-center justify-between rounded-lg border border-neutral-800/80 bg-neutral-900/60 px-3 py-2 hover:border-[#D4AF37]/40 active:cursor-grabbing"
                     >
                       <div className="min-w-0">
                         <div className="truncate text-xs font-semibold text-neutral-100">
@@ -998,7 +1049,12 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                 {media.map((asset) => (
                   <div
                     key={asset.id}
-                    className="group relative flex flex-col overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900"
+                    draggable
+                    onDragStart={(e) =>
+                      startLibraryDrag(e, { source: "library", kind: "media", mediaId: asset.id })
+                    }
+                    title="Drag into Schedule or onto Preview Monitor"
+                    className="group relative flex cursor-grab flex-col overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900 active:cursor-grabbing"
                   >
                     <div className="aspect-video w-full bg-black overflow-hidden">
                       {asset.kind === "video" ? (
@@ -1040,44 +1096,106 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
           </div>
         )}
 
-        {/* === THEMES TAB === */}
+        {/* === THEMES TAB (SEPARATE THEME SETS PER ITEM TYPE — PRD v1.3) === */}
         {activeTab === "themes" && activeTheme && (
           <div className="grid h-full grid-cols-12 gap-3 overflow-hidden">
-            <div className="col-span-4 space-y-1.5 overflow-y-auto pr-1">
-              {themes.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => onSelectDefaultTheme(t.id)}
-                  className={`flex w-full items-center gap-2.5 rounded-lg border p-2 text-left transition ${
-                    t.id === activeThemeId
-                      ? "border-[#D4AF37] bg-[#4A0E1E]/40"
-                      : "border-neutral-800 bg-neutral-900/60 hover:border-neutral-700"
-                  }`}
-                >
-                  <div
-                    className="h-8 w-12 shrink-0 rounded border border-white/15"
-                    style={{
-                      background: `linear-gradient(${t.background.angleDeg ?? 145}deg, ${t.background.colorStart}, ${t.background.colorEnd ?? t.background.colorStart})`,
-                    }}
-                  />
-                  <div className="min-w-0">
-                    <div className="truncate text-xs font-semibold text-neutral-100">{t.name}</div>
-                    <div className="text-[10px] text-neutral-400">
-                      {t.id === activeThemeId ? "Active Factory Theme" : "Click to activate"}
+            {/* Left: Per-Item-Type Theme Assignment + Theme Presets */}
+            <div className="col-span-5 flex flex-col gap-2 overflow-y-auto pr-1">
+              <div className="rounded-lg border border-neutral-800 bg-neutral-900/70 p-2 space-y-1.5">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#F0D78C]">
+                  Default Theme Per Item Type
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                  {(
+                    [
+                      ["scripture", "Scriptures"],
+                      ["song", "Songs"],
+                      ["slide", "Slides"],
+                      ["announcement", "Announcements"],
+                    ] as const
+                  ).map(([kindKey, label]) => (
+                    <label key={kindKey} className="flex flex-col gap-0.5">
+                      <span className="text-[10px] text-neutral-400">{label}</span>
+                      <select
+                        value={themeAssignments[kindKey]}
+                        onChange={(e) =>
+                          onUpdateThemeAssignments({
+                            ...themeAssignments,
+                            [kindKey]: e.target.value,
+                          })
+                        }
+                        className="rounded border border-neutral-800 bg-neutral-950 px-1.5 py-1 text-[11px] text-neutral-200"
+                      >
+                        {themes.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 px-0.5">
+                  Theme Presets (click to edit)
+                </div>
+                {themes.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => onSelectDefaultTheme(t.id)}
+                    className={`flex w-full items-center gap-2 rounded-lg border p-1.5 text-left transition ${
+                      t.id === activeThemeId
+                        ? "border-[#D4AF37] bg-[#4A0E1E]/40"
+                        : "border-neutral-800 bg-neutral-900/60 hover:border-neutral-700"
+                    }`}
+                  >
+                    <div
+                      className="h-7 w-10 shrink-0 rounded border border-white/15"
+                      style={{
+                        background: `linear-gradient(${t.background.angleDeg ?? 145}deg, ${t.background.colorStart}, ${t.background.colorEnd ?? t.background.colorStart})`,
+                      }}
+                    />
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-semibold text-neutral-100">{t.name}</div>
+                      <div className="text-[10px] text-neutral-400">
+                        {t.id === activeThemeId ? "Editing Now" : "Click to edit"}
+                      </div>
                     </div>
-                  </div>
-                </button>
-              ))}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div className="col-span-8 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/50 p-3 space-y-3 text-xs">
-              <div className="font-semibold text-[#F0D78C]">
-                Customize Active Theme: {activeTheme.name}
+            {/* Right: Per-Item-Type Typography, Colour, Alignment & Background Editor */}
+            <div className="col-span-7 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/50 p-3 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-[#F0D78C]">
+                  Edit: {activeTheme.name}
+                </span>
+                <div className="flex items-center gap-0.5 rounded-md bg-neutral-950 p-0.5 border border-neutral-800">
+                  {(["scripture", "song", "slide", "announcement"] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setThemeEditKind(k)}
+                      className={`rounded px-2 py-0.5 text-[10px] font-bold capitalize ${
+                        themeEditKind === k
+                          ? "bg-[#D4AF37] text-[#24060F]"
+                          : "text-neutral-400 hover:text-white"
+                      }`}
+                    >
+                      {k}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11px] text-neutral-400">BG Start</span>
+
+              <div className="grid grid-cols-4 gap-2">
+                <label className="flex flex-col gap-0.5">
+                  <span className="text-[10px] text-neutral-400">BG Start</span>
                   <input
                     type="color"
                     value={activeTheme.background.colorStart}
@@ -1088,11 +1206,11 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         updatedAt: new Date().toISOString(),
                       })
                     }
-                    className="h-8 w-full cursor-pointer rounded bg-transparent"
+                    className="h-7 w-full cursor-pointer rounded bg-transparent"
                   />
                 </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11px] text-neutral-400">BG End</span>
+                <label className="flex flex-col gap-0.5">
+                  <span className="text-[10px] text-neutral-400">BG End</span>
                   <input
                     type="color"
                     value={activeTheme.background.colorEnd ?? "#1B050B"}
@@ -1103,79 +1221,106 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         updatedAt: new Date().toISOString(),
                       })
                     }
-                    className="h-8 w-full cursor-pointer rounded bg-transparent"
+                    className="h-7 w-full cursor-pointer rounded bg-transparent"
                   />
                 </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11px] text-neutral-400">Text Color</span>
+                <label className="flex flex-col gap-0.5">
+                  <span className="text-[10px] text-neutral-400 capitalize">{themeEditKind} Text</span>
                   <input
                     type="color"
-                    value={activeTheme.scripture.textColor}
+                    value={activeTheme[themeEditKind].textColor}
                     onChange={(e) =>
                       onUpdateTheme({
                         ...activeTheme,
-                        song: { ...activeTheme.song, textColor: e.target.value },
-                        scripture: { ...activeTheme.scripture, textColor: e.target.value },
-                        slide: { ...activeTheme.slide, textColor: e.target.value },
-                        updatedAt: new Date().toISOString(),
-                      })
-                    }
-                    className="h-8 w-full cursor-pointer rounded bg-transparent"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11px] text-neutral-400">Accent Gold</span>
-                  <input
-                    type="color"
-                    value={activeTheme.scripture.accentColor}
-                    onChange={(e) =>
-                      onUpdateTheme({
-                        ...activeTheme,
-                        song: { ...activeTheme.song, accentColor: e.target.value },
-                        scripture: { ...activeTheme.scripture, accentColor: e.target.value },
-                        slide: { ...activeTheme.slide, accentColor: e.target.value },
-                        updatedAt: new Date().toISOString(),
-                      })
-                    }
-                    className="h-8 w-full cursor-pointer rounded bg-transparent"
-                  />
-                </label>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11px] text-neutral-400">
-                    Scripture Font Size ({activeTheme.scripture.fontSizePx}px)
-                  </span>
-                  <input
-                    type="range"
-                    min={32}
-                    max={68}
-                    value={activeTheme.scripture.fontSizePx}
-                    onChange={(e) =>
-                      onUpdateTheme({
-                        ...activeTheme,
-                        scripture: {
-                          ...activeTheme.scripture,
-                          fontSizePx: Number(e.target.value),
+                        [themeEditKind]: {
+                          ...activeTheme[themeEditKind],
+                          textColor: e.target.value,
                         },
                         updatedAt: new Date().toISOString(),
                       })
                     }
+                    className="h-7 w-full cursor-pointer rounded bg-transparent"
                   />
                 </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11px] text-neutral-400">
-                    Song Font Size ({activeTheme.song.fontSizePx}px)
-                  </span>
+                <label className="flex flex-col gap-0.5">
+                  <span className="text-[10px] text-neutral-400 capitalize">{themeEditKind} Accent</span>
                   <input
-                    type="range"
-                    min={36}
-                    max={72}
-                    value={activeTheme.song.fontSizePx}
+                    type="color"
+                    value={activeTheme[themeEditKind].accentColor}
                     onChange={(e) =>
                       onUpdateTheme({
                         ...activeTheme,
-                        song: { ...activeTheme.song, fontSizePx: Number(e.target.value) },
+                        [themeEditKind]: {
+                          ...activeTheme[themeEditKind],
+                          accentColor: e.target.value,
+                        },
+                        updatedAt: new Date().toISOString(),
+                      })
+                    }
+                    className="h-7 w-full cursor-pointer rounded bg-transparent"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <label className="flex flex-col gap-0.5">
+                  <span className="text-[10px] text-neutral-400">Font Family</span>
+                  <select
+                    value={activeTheme[themeEditKind].fontFamily}
+                    onChange={(e) =>
+                      onUpdateTheme({
+                        ...activeTheme,
+                        [themeEditKind]: {
+                          ...activeTheme[themeEditKind],
+                          fontFamily: e.target.value,
+                        },
+                        updatedAt: new Date().toISOString(),
+                      })
+                    }
+                    className="rounded border border-neutral-800 bg-neutral-950 px-1.5 py-1 text-[11px] text-neutral-200"
+                  >
+                    <option value="'Segoe UI', Inter, system-ui, sans-serif">Modern Sans</option>
+                    <option value="Georgia, 'Times New Roman', serif">Classic Serif</option>
+                    <option value="'Trebuchet MS', Verdana, sans-serif">Clean Sanctuary</option>
+                  </select>
+                </label>
+                <label className="flex flex-col gap-0.5">
+                  <span className="text-[10px] text-neutral-400">Align</span>
+                  <select
+                    value={activeTheme[themeEditKind].align}
+                    onChange={(e) =>
+                      onUpdateTheme({
+                        ...activeTheme,
+                        [themeEditKind]: {
+                          ...activeTheme[themeEditKind],
+                          align: e.target.value as "left" | "center" | "right",
+                        },
+                        updatedAt: new Date().toISOString(),
+                      })
+                    }
+                    className="rounded border border-neutral-800 bg-neutral-950 px-1.5 py-1 text-[11px] text-neutral-200"
+                  >
+                    <option value="center">Center</option>
+                    <option value="left">Left</option>
+                    <option value="right">Right</option>
+                  </select>
+                </label>
+                <label className="flex flex-col gap-0.5">
+                  <span className="text-[10px] text-neutral-400">
+                    Size ({activeTheme[themeEditKind].fontSizePx}px)
+                  </span>
+                  <input
+                    type="range"
+                    min={28}
+                    max={72}
+                    value={activeTheme[themeEditKind].fontSizePx}
+                    onChange={(e) =>
+                      onUpdateTheme({
+                        ...activeTheme,
+                        [themeEditKind]: {
+                          ...activeTheme[themeEditKind],
+                          fontSizePx: Number(e.target.value),
+                        },
                         updatedAt: new Date().toISOString(),
                       })
                     }

@@ -14,14 +14,10 @@
   - Plain-text / `.txt` / `.usr` / OpenLyrics bulk import so Jewel City's existing EasyWorship song catalog migrates smoothly.
   - One-click add to Schedule or direct Go Live.
 
-### 1.2 Schedule Builder
-- **Ordered Service Queue:** Mixed list of `song`, `scripture`, `slide` (custom text/announcement), and `media` items.
-- **Operations:** Drag-and-drop reorder, duplicate item, remove, live highlight indicator, preview-before-live.
-- **Templates:** Save, load, and duplicate weekly templates:
-  - *Sunday 8:30 AM Service*
-  - *Monday School of the Spirit*
-  - *Wednesday Revelation Hour*
-  - *Friday Prayer Meeting*
+### 1.2 Schedule Builder & Drag-and-Drop Everywhere (v1.3)
+- **Drag-and-Drop Everywhere:** Drag songs, scriptures, slides, and media straight from their libraries into the Schedule (at any position), reorder inside the Schedule by dragging, or drop straight onto the **Preview** monitor.
+- **Non-Destructive Schedule Item Editing:** A scripture placed on the schedule is editable on that schedule item (wording, verse range, and text colour override) without touching the master Bible library text.
+- **Templates:** Save, load, duplicate, and reuse weekly templates (*Sunday 8:30 AM*, *Monday School of the Spirit*, *Wednesday Revelation Hour*, *Friday Prayer Meeting*).
 - **Crash & Power-Flicker Recovery:** Every schedule edit and active-item pointer persists immediately to SQLite so a sudden power cut restarts straight into the exact service schedule.
 
 ### 1.3 Scripture Browser & EasyWorship Quick-Find (Locked Dec 6, 2026)

@@ -18,6 +18,7 @@ interface QuickFindBarProps {
   translation: string;
   kjvReady: boolean;
   autoFocus?: boolean;
+  focusTrigger?: number;
   placeholder?: string;
   onGoLive: (ref: QuickFindResolvedRef) => void;
   onSelectionSync?: (ref: QuickFindResolvedRef) => void;
@@ -38,6 +39,7 @@ export const QuickFindBar: React.FC<QuickFindBarProps> = ({
   translation,
   kjvReady,
   autoFocus = false,
+  focusTrigger = 0,
   placeholder = 'Quick-Find: type "gen" ␣ "1" ␣ "26" ↵ (or keyword)',
   onGoLive,
   onSelectionSync,
@@ -48,10 +50,10 @@ export const QuickFindBar: React.FC<QuickFindBarProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (autoFocus) {
+    if (autoFocus || focusTrigger > 0) {
       window.setTimeout(() => inputRef.current?.focus(), 20);
     }
-  }, [autoFocus]);
+  }, [autoFocus, focusTrigger]);
 
   const getChCount = (book: string) =>
     kjvReady ? bibleStore.getChapterCount(book, translation) : 150;
