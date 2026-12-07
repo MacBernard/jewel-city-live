@@ -3,6 +3,7 @@ import { detectScripturePassA } from "../bibleParser";
 import { bibleStore } from "../bibleStore";
 import { isTauriRuntime, tauriAudioSetGain } from "../tauriBridge";
 import { AudioSignalTelemetry, IDLE_TELEMETRY, MixerAudioCapture } from "./audioCapture";
+import { detectScripturePassB2, PassB2Options } from "./passB2Semantic";
 import { detectScripturePassBGemini, PassBOptions } from "./passBGemini";
 import { PipelineSettings } from "./pipelineSettings";
 import {
@@ -26,6 +27,7 @@ export interface PipelineRunnerCallbacks {
 }
 
 export interface PipelineRunnerDeps {
+  passB2Detector?: (options: PassB2Options) => Promise<VerseDetectionEvent | null>;
   passBDetector?: (options: PassBOptions) => Promise<VerseDetectionEvent | null>;
   isOnline?: () => boolean;
 }
@@ -177,8 +179,10 @@ export class PipelineRunner {
 
   /**
    * Unified entry point used by BOTH live audio transcription and the Booth Transcript Simulator.
-   * Runs Pass A immediately (<50ms offline), and if no explicit citation is found on a finalized
-   * chunk, triggers Pass B (online Gemini translation-aware uncited scripture detection).
+   * Runs three passes behind a clean detection boundary:
+   * 1. Pass A: Offline sub-second citation matcher (interim + final)
+   * 2. Pass B2: Offline local semantic/paraphrase vector search over every installed translation
+   * 3. Pass B: Online Gemini deep paraphrase reasoning (only if Pass A & B2 stay silent)
    */
   async evaluateTranscript(segment: TranscriptSegment): Promise<DetectionResultWithLatency | null> {
     const t0 = performance.now();
@@ -191,7 +195,7 @@ export class PipelineRunner {
       return null;
     }
 
-    // 2. Maintain rolling window of finalized sermon speech for Pass B
+    // 2. Maintain rolling window of finalized sermon speech for Pass B2 & Pass B
     if (!segment.isFinal) return null;
 
     this.rollingFinalSegments.push(segment.text.trim());
@@ -199,6 +203,29 @@ export class PipelineRunner {
       this.rollingFinalSegments.shift();
     }
 
+    const windowText = this.rollingFinalSegments.join(" ").trim();
+    if (windowText.split(/\s+/).length < 4) return null;
+
+    // 3. Pass B2: Offline local semantic & paraphrase search (survives a dead router, <30ms)
+    if (this.settings.passB2Enabled) {
+      const passB2Detector = this.deps.passB2Detector ?? detectScripturePassB2;
+      const passB2 = await passB2Detector({
+        transcriptWindow: windowText,
+        recentSegment: segment.text.trim(),
+        confidenceThreshold: this.settings.passB2ConfidenceThreshold,
+      });
+      if (passB2) {
+        const emitted = this.tryEmitDetection(
+          passB2,
+          Math.max(1, Math.round(performance.now() - t0))
+        );
+        if (emitted) return emitted;
+        // Dedupe suppressed a very recent duplicate of the same verse — don't escalate to Gemini
+        return null;
+      }
+    }
+
+    // 4. Pass B: Online Gemini deeper paraphrase reasoning (optional online tier)
     const online = this.deps.isOnline
       ? this.deps.isOnline()
       : typeof navigator !== "undefined"
@@ -214,7 +241,6 @@ export class PipelineRunner {
       return null;
     }
 
-    const windowText = this.rollingFinalSegments.join(" ").trim();
     if (windowText.split(/\s+/).length < 5) return null;
 
     this.passBInFlight = true;

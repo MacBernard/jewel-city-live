@@ -50,6 +50,20 @@ class BibleStore {
   private loaded = new Map<string, LoadedTranslation>();
   private loadingMap = new Map<string, Promise<boolean>>();
   private cachedLoaded = false;
+  private listeners = new Set<(code: string) => void>();
+
+  /** Subscribe to newly loaded or downloaded translations (used by Pass B2 vector index). */
+  onTranslationLoaded(listener: (code: string) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  /** Returns loaded translation snapshots for local indexing (read-only). */
+  getLoadedTranslationsSnapshot(): LoadedTranslation[] {
+    return Array.from(this.loaded.values());
+  }
 
   constructor() {
     for (const meta of JEWEL_CITY_TRANSLATION_CATALOG) {
@@ -241,6 +255,13 @@ class BibleStore {
       books: normalizedBooks,
       byName,
     });
+    for (const listener of this.listeners) {
+      try {
+        listener(code);
+      } catch {
+        // never break translation registration on observer errors
+      }
+    }
   }
 
   /**

@@ -162,9 +162,10 @@ export interface VerseDetectionEvent {
   verseStart: number;
   verseEnd: number;
   referenceLabel: string;
-  pass: "pass_a_offline" | "pass_b_gemini";
+  pass: "pass_a_offline" | "pass_b2_semantic" | "pass_b_gemini";
   confidence: number;
   transcriptSnippet: string;
+  matchedTranslation?: string;
   detectedAt: string;
 }
 

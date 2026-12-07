@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   Activity,
+  Cpu,
   Download,
   KeyRound,
   Play,
@@ -14,6 +15,10 @@ import {
   AudioSignalTelemetry,
   listBrowserAudioInputs,
 } from "../lib/pipeline/audioCapture";
+import {
+  PassB2IndexStats,
+  passB2SemanticIndex,
+} from "../lib/pipeline/passB2Semantic";
 import {
   isTauriRuntime,
   tauriListAudioDevices,
@@ -56,8 +61,9 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
   const [whisperModels, setWhisperModels] = useState<WhisperModelStatus[]>([]);
   const [downloadingModel, setDownloadingModel] = useState<string | null>(null);
   const [modelNotice, setModelNotice] = useState<string | null>(null);
+  const [b2Stats, setB2Stats] = useState<PassB2IndexStats>(() => passB2SemanticIndex.getStats());
   const [simInput, setSimInput] = useState(
-    "Open your Bibles with me to Romans chapter eight verse twenty eight"
+    "The Lord is my shepherd I shall not want he makes me lie down in green pastures"
   );
 
   const refreshDevices = async () => {
@@ -85,6 +91,10 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
   useEffect(() => {
     void refreshDevices();
     void refreshWhisperModels();
+    setB2Stats(passB2SemanticIndex.getStats());
+    const unsub = passB2SemanticIndex.onStatsChange(setB2Stats);
+    void passB2SemanticIndex.ensureIndexed();
+    return unsub;
   }, []);
 
   const selectedModelInfo = whisperModels.find((m) => m.id === settings.whisperModel);
@@ -302,7 +312,74 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
           </div>
         )}
 
-        {/* Pass B Feature Flag + Thresholds */}
+        {/* Pass B2 Offline Semantic Vector Index (PRD v1.7) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-800/50 bg-cyan-950/20 px-2.5 py-1.5 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <label className="flex items-center gap-1.5 text-neutral-100 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settings.passB2Enabled}
+                onChange={(e) =>
+                  onUpdateSettings({ ...settings, passB2Enabled: e.target.checked })
+                }
+                className="accent-cyan-400"
+              />
+              <Cpu className="h-3 w-3 text-cyan-300" />
+              <span className="font-medium">Pass B2 Offline Semantic</span>
+            </label>
+            <span
+              className={`rounded px-1.5 py-0.2 text-[9px] font-semibold ${
+                !settings.passB2Enabled
+                  ? "bg-neutral-800 text-neutral-400"
+                  : b2Stats.status === "ready"
+                  ? "bg-cyan-950 text-cyan-300 border border-cyan-700/60"
+                  : "bg-amber-950 text-amber-300 border border-amber-700/50"
+              }`}
+              title={`Indexed translations: ${b2Stats.indexedTranslations.join(", ") || "none"} (${b2Stats.indexBuildMs}ms)`}
+            >
+              {!settings.passB2Enabled
+                ? "OFF"
+                : b2Stats.status === "ready"
+                ? `READY • ${b2Stats.totalVersesIndexed.toLocaleString()} verses (${b2Stats.indexedTranslations.length} tr)`
+                : b2Stats.status === "indexing"
+                ? "INDEXING..."
+                : "LOADING..."}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-1 text-[10px] text-neutral-400">
+              <span>Min Conf:</span>
+              <input
+                type="range"
+                min={0.6}
+                max={0.95}
+                step={0.01}
+                value={settings.passB2ConfidenceThreshold}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    ...settings,
+                    passB2ConfidenceThreshold: Number(e.target.value),
+                  })
+                }
+                className="w-14 accent-cyan-400"
+              />
+              <span className="font-mono text-neutral-200">
+                {Math.round(settings.passB2ConfidenceThreshold * 100)}%
+              </span>
+            </label>
+            <button
+              type="button"
+              onClick={() => void passB2SemanticIndex.ensureIndexed(true)}
+              title="Rebuild local semantic vector index across all installed translations"
+              className="rounded border border-cyan-800/60 bg-neutral-900 px-1.5 py-0.5 text-[10px] text-cyan-200 hover:bg-cyan-950/60"
+            >
+              Re-index
+            </button>
+          </div>
+        </div>
+
+        {/* Pass B Online Gemini Feature Flag + Thresholds */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-800 bg-neutral-950/60 px-2.5 py-1.5 text-[11px]">
           <label className="flex items-center gap-1.5 text-neutral-200 cursor-pointer">
             <input
@@ -312,7 +389,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
               className="accent-[#D4AF37]"
             />
             <Sparkles className="h-3 w-3 text-[#D4AF37]" />
-            <span>Pass B Uncited</span>
+            <span>Pass B Online Gemini</span>
             <span
               className={`rounded px-1.5 py-0.2 text-[9px] font-semibold ${
                 !settings.passBEnabled
@@ -394,7 +471,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
                 onSimulateTranscript(simInput.trim());
               }
             }}
-            placeholder='Test Pass A ("Rom 8:28") or Pass B uncited...'
+            placeholder='Test Pass A ("Rom 8:28"), Pass B2 offline paraphrase, or Pass B...'
             className="flex-1 rounded border border-neutral-800 bg-neutral-950 px-2.5 py-1 text-xs text-white"
           />
           <button
@@ -428,7 +505,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
           <div className="flex-1 overflow-y-auto space-y-1 pr-1 text-[11px]">
             {auditLog.length === 0 ? (
               <div className="text-neutral-500">
-                Every Pass A &amp; Pass B detection is logged here with timestamp, confidence, latency, and decision.
+                Every Pass A, Pass B2 (offline semantic), &amp; Pass B detection is logged here with timestamp, confidence, latency, and decision.
               </div>
             ) : (
               auditLog.map((entry) => (
@@ -438,8 +515,20 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
                 >
                   <div className="min-w-0">
                     <span className="font-semibold text-[#F0D78C]">{entry.reference}</span>
-                    <span className="ml-1.5 rounded bg-neutral-800 px-1 text-[9px] uppercase text-neutral-300">
-                      {entry.pass === "pass_b_gemini" ? "Pass B" : "Pass A"}
+                    <span
+                      className={`ml-1.5 rounded px-1 text-[9px] uppercase ${
+                        entry.pass === "pass_b2_semantic"
+                          ? "bg-cyan-950 text-cyan-300 border border-cyan-800/60"
+                          : entry.pass === "pass_b_gemini"
+                          ? "bg-amber-950 text-amber-300 border border-amber-800/60"
+                          : "bg-neutral-800 text-neutral-300"
+                      }`}
+                    >
+                      {entry.pass === "pass_b2_semantic"
+                        ? "Pass B2"
+                        : entry.pass === "pass_b_gemini"
+                        ? "Pass B"
+                        : "Pass A"}
                     </span>
                     <span className="ml-1.5 text-[10px] text-neutral-400">
                       {Math.round(entry.confidence * 100)}% • {entry.latencyMs}ms

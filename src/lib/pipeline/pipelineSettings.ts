@@ -6,6 +6,8 @@ export interface PipelineSettings {
   sttMode: SttEngineId;
   confirmMode: ConfirmMode;
   whisperModel: WhisperModelId;
+  passB2Enabled: boolean; // Offline local semantic & paraphrase search (PRD v1.7)
+  passB2ConfidenceThreshold: number; // default 0.76 ("silence discipline")
   passBEnabled: boolean;
   passBConfidenceThreshold: number; // default 0.78 ("silence discipline")
   autoProjectThreshold: number; // default 0.90
@@ -21,6 +23,8 @@ export const DEFAULT_PIPELINE_SETTINGS: PipelineSettings = {
   sttMode: "offline_whisper",
   confirmMode: "operator_confirm",
   whisperModel: "base.en",
+  passB2Enabled: true,
+  passB2ConfidenceThreshold: 0.76,
   passBEnabled: true,
   passBConfidenceThreshold: 0.78,
   autoProjectThreshold: 0.9,

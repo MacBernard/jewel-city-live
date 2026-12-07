@@ -92,6 +92,7 @@ import {
   savePipelineSettings,
 } from "../lib/pipeline/pipelineSettings";
 import { PipelineRunner } from "../lib/pipeline/pipelineRunner";
+import { passB2SemanticIndex } from "../lib/pipeline/passB2Semantic";
 import { TranscriptSegment } from "../lib/pipeline/transcriptionEngines";
 import { LyricFollowMode } from "../components/AgenticPanel";
 import { matchSungLyricSlide } from "../lib/agentic/lyricFollower";
@@ -228,6 +229,7 @@ export const OperatorDeck: React.FC = () => {
       try {
         await bibleStore.ensureBundledLoaded();
         setKjvReady(true);
+        void passB2SemanticIndex.ensureIndexed();
       } catch (err) {
         console.error("Failed to load bundled Bibles:", err);
       }
@@ -2377,6 +2379,7 @@ export const OperatorDeck: React.FC = () => {
                           : isOnline
                           ? `${activeEngineLabel !== "Idle" ? activeEngineLabel : pipelineSettings.sttMode === "online_deepgram" ? "Deepgram Nova-3" : "Gemini Audio"} • Online`
                           : "Offline Failover • Offline-Ready"}
+                        {pipelineSettings.passB2Enabled ? " • Pass B2 Local" : ""}
                       </div>
                     </div>
 
@@ -2414,7 +2417,13 @@ export const OperatorDeck: React.FC = () => {
                       <div className="flex items-center justify-between">
                         <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">
                           <Sparkles className="h-3 w-3" />
-                          {pendingDetection.event.pass === "pass_b_gemini"
+                          {pendingDetection.event.pass === "pass_b2_semantic"
+                            ? `Offline Semantic (Pass B2${
+                                pendingDetection.event.matchedTranslation
+                                  ? ` • ${pendingDetection.event.matchedTranslation}`
+                                  : ""
+                              })`
+                            : pendingDetection.event.pass === "pass_b_gemini"
                             ? "Uncited (Pass B)"
                             : "Detected (Pass A)"}
                         </span>
