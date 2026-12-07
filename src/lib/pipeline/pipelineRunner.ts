@@ -31,6 +31,7 @@ export interface PipelineRunnerCallbacks {
   onStatus: (message: string, isRunning: boolean, activeEngineLabel: string) => void;
   onDiagnostics?: (diag: WorkerDiagnostics) => void;
   onTranscriptError?: (err: NativeTranscriptError) => void;
+  onWindowChange?: (windowText: string) => void;
 }
 
 export interface PipelineRunnerDeps {
@@ -88,9 +89,20 @@ export class PipelineRunner {
     this.settings = settings;
     this.running = true;
     this.rollingFinalSegments = [];
+    this.callbacks.onWindowChange?.("");
 
     const chosenEngine = createSttEngine(settings.sttMode);
     await this.startWithEngine(chosenEngine);
+  }
+
+  getEvaluationWindowText(): string {
+    return this.rollingFinalSegments.join(" ").trim();
+  }
+
+  clearEvaluationWindow(): void {
+    this.rollingFinalSegments = [];
+    this.recentDetections.clear();
+    this.callbacks.onWindowChange?.("");
   }
 
   private async startWithEngine(engine: TranscriptionEnginePlugin): Promise<void> {
@@ -211,14 +223,32 @@ export class PipelineRunner {
    * 1. Pass A: Offline sub-second citation matcher (interim + final)
    * 2. Pass B2: Offline local semantic/paraphrase vector search over every installed translation
    * 3. Pass B: Online Gemini deep paraphrase reasoning (only if Pass A & B2 stay silent)
+   *
+   * Simulator isolation: when `segment.engine === "Simulator"` or `options.isolated === true`,
+   * resets the rolling window to ONLY the typed phrase (zero cross-test contamination) and
+   * bypasses the live 4-word minimum gate so single ultra-rare words like "schoolmaster" reach Pass B2.
    */
-  async evaluateTranscript(segment: TranscriptSegment): Promise<DetectionResultWithLatency | null> {
+  async evaluateTranscript(
+    segment: TranscriptSegment,
+    options?: { isolated?: boolean }
+  ): Promise<DetectionResultWithLatency | null> {
     const t0 = performance.now();
+    const isSimulator = Boolean(options?.isolated) || segment.engine === "Simulator";
+    const cleanText = segment.text.trim();
+
+    if (isSimulator) {
+      this.rollingFinalSegments = cleanText ? [cleanText] : [];
+      this.callbacks.onWindowChange?.(cleanText);
+    }
 
     // 1. Pass A: Offline sub-second reference matcher (runs on both interim and final segments)
-    const passA = detectScripturePassA(segment.text);
+    const passA = detectScripturePassA(cleanText);
     if (passA) {
-      const emitted = this.tryEmitDetection(passA, Math.max(1, Math.round(performance.now() - t0)));
+      const emitted = this.tryEmitDetection(
+        passA,
+        Math.max(1, Math.round(performance.now() - t0)),
+        isSimulator
+      );
       if (emitted) return emitted;
       return null;
     }
@@ -226,26 +256,34 @@ export class PipelineRunner {
     // 2. Maintain rolling window of finalized sermon speech for Pass B2 & Pass B
     if (!segment.isFinal) return null;
 
-    this.rollingFinalSegments.push(segment.text.trim());
-    if (this.rollingFinalSegments.length > ROLLING_WINDOW_MAX_SEGMENTS) {
-      this.rollingFinalSegments.shift();
+    if (!isSimulator) {
+      if (cleanText) {
+        this.rollingFinalSegments.push(cleanText);
+        if (this.rollingFinalSegments.length > ROLLING_WINDOW_MAX_SEGMENTS) {
+          this.rollingFinalSegments.shift();
+        }
+      }
+      this.callbacks.onWindowChange?.(this.rollingFinalSegments.join(" ").trim());
     }
 
-    const windowText = this.rollingFinalSegments.join(" ").trim();
-    if (windowText.split(/\s+/).length < 4) return null;
+    const windowText = isSimulator ? cleanText : this.rollingFinalSegments.join(" ").trim();
+    if (!windowText) return null;
+    // Keep the 4-word minimum strictly for live rolling windows; simulator input reaches Pass B2 directly
+    if (!isSimulator && windowText.split(/\s+/).length < 4) return null;
 
     // 3. Pass B2: Offline local semantic & paraphrase search (survives a dead router, <30ms)
     if (this.settings.passB2Enabled) {
       const passB2Detector = this.deps.passB2Detector ?? detectScripturePassB2;
       const passB2 = await passB2Detector({
         transcriptWindow: windowText,
-        recentSegment: segment.text.trim(),
+        recentSegment: cleanText,
         confidenceThreshold: this.settings.passB2ConfidenceThreshold,
       });
       if (passB2) {
         const emitted = this.tryEmitDetection(
           passB2,
-          Math.max(1, Math.round(performance.now() - t0))
+          Math.max(1, Math.round(performance.now() - t0)),
+          isSimulator
         );
         if (emitted) return emitted;
         // Dedupe suppressed a very recent duplicate of the same verse — don't escalate to Gemini
@@ -269,7 +307,7 @@ export class PipelineRunner {
       return null;
     }
 
-    if (windowText.split(/\s+/).length < 5) return null;
+    if (!isSimulator && windowText.split(/\s+/).length < 5) return null;
 
     this.passBInFlight = true;
     try {
@@ -284,7 +322,11 @@ export class PipelineRunner {
       });
 
       if (passB) {
-        return this.tryEmitDetection(passB, Math.max(1, Math.round(performance.now() - t0)));
+        return this.tryEmitDetection(
+          passB,
+          Math.max(1, Math.round(performance.now() - t0)),
+          isSimulator
+        );
       }
       return null;
     } finally {
@@ -294,15 +336,18 @@ export class PipelineRunner {
 
   private tryEmitDetection(
     detection: VerseDetectionEvent,
-    latencyMs: number
+    latencyMs: number,
+    skipDedupe = false
   ): DetectionResultWithLatency | null {
     const key = `${detection.book}:${detection.chapter}:${detection.verseStart}-${detection.verseEnd}`;
     const now = Date.now();
-    const lastSeen = this.recentDetections.get(key);
-    if (lastSeen && now - lastSeen < DEDUPE_COOLDOWN_MS) {
-      return null;
+    if (!skipDedupe) {
+      const lastSeen = this.recentDetections.get(key);
+      if (lastSeen && now - lastSeen < DEDUPE_COOLDOWN_MS) {
+        return null;
+      }
+      this.recentDetections.set(key, now);
     }
-    this.recentDetections.set(key, now);
 
     // Prune stale keys periodically
     if (this.recentDetections.size > 50) {

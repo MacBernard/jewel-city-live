@@ -91,6 +91,8 @@ interface LibraryDockProps {
   activeEngineLabel: string;
   telemetry: AudioSignalTelemetry;
   onSimulateTranscript: (text: string) => void;
+  evaluationWindowText: string;
+  onClearEvaluationWindow: () => void;
   whisperModels: WhisperModelStatus[];
   downloadingModelId: WhisperModelId | null;
   whisperDownloadProgress: ModelDownloadProgress | null;
@@ -163,6 +165,8 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   activeEngineLabel,
   telemetry,
   onSimulateTranscript,
+  evaluationWindowText,
+  onClearEvaluationWindow,
   whisperModels,
   downloadingModelId,
   whisperDownloadProgress,
@@ -1847,6 +1851,8 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             telemetry={telemetry}
             auditLog={auditLog}
             onSimulateTranscript={onSimulateTranscript}
+            evaluationWindowText={evaluationWindowText}
+            onClearEvaluationWindow={onClearEvaluationWindow}
             whisperModels={whisperModels}
             downloadingModelId={downloadingModelId}
             downloadProgress={whisperDownloadProgress}

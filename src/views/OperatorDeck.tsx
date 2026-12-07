@@ -256,6 +256,7 @@ export const OperatorDeck: React.FC = () => {
   const [activeEngineLabel, setActiveEngineLabel] = useState("Idle");
   const [telemetry, setTelemetry] = useState<AudioSignalTelemetry>(IDLE_TELEMETRY);
   const [transcripts, setTranscripts] = useState<TranscriptSegment[]>([]);
+  const [evaluationWindowText, setEvaluationWindowText] = useState("");
   const [workerDiagnostics, setWorkerDiagnostics] = useState<WorkerDiagnostics | null>(null);
   const [transcriptError, setTranscriptError] = useState<NativeTranscriptError | null>(null);
   const [whisperModels, setWhisperModels] = useState<WhisperModelStatus[]>([]);
@@ -1091,6 +1092,9 @@ export const OperatorDeck: React.FC = () => {
       onTranscriptError: (err) => {
         setTranscriptError(err);
       },
+      onWindowChange: (winText) => {
+        setEvaluationWindowText(winText);
+      },
     });
     runnerRef.current = runner;
     return () => {
@@ -1245,16 +1249,23 @@ export const OperatorDeck: React.FC = () => {
   }, [pipelineSettings]);
 
   const handleSimulateTranscript = useCallback((text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
     const seg: TranscriptSegment = {
       id: crypto.randomUUID(),
-      text,
+      text: clean,
       isFinal: true,
       timestampMs: Date.now(),
       engine: "Simulator",
     };
     setTranscripts((prev) => [seg, ...prev].slice(0, 40));
     module3TranscriptRef.current(seg);
-    void runnerRef.current?.evaluateTranscript(seg);
+    void runnerRef.current?.evaluateTranscript(seg, { isolated: true });
+  }, []);
+
+  const handleClearEvaluationWindow = useCallback(() => {
+    runnerRef.current?.clearEvaluationWindow();
+    setEvaluationWindowText("");
   }, []);
 
   const resolvePendingDetection = useCallback(
@@ -2575,6 +2586,8 @@ export const OperatorDeck: React.FC = () => {
                   activeEngineLabel={activeEngineLabel}
                   telemetry={telemetry}
                   onSimulateTranscript={handleSimulateTranscript}
+                  evaluationWindowText={evaluationWindowText}
+                  onClearEvaluationWindow={handleClearEvaluationWindow}
                   whisperModels={whisperModels}
                   downloadingModelId={downloadingModelId}
                   whisperDownloadProgress={downloadProgress}

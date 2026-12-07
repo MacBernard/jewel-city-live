@@ -391,4 +391,80 @@ describe("Pass B2 Offline Semantic & Paraphrase Detection (Full 4-Bible Vector I
     expect(johnShepherd[0].inPreferredBook).toBe(true);
     expect(johnShepherd.some((h) => h.book === "Psalms" && !h.inPreferredBook)).toBe(true);
   });
+
+  it("Simulator regression: 'schoolmaster' alone detects Galatians 3:24, and consecutive tests never contaminate each other", async () => {
+    const emitted: DetectionResultWithLatency[] = [];
+    const windowUpdates: string[] = [];
+
+    const runner = new PipelineRunner(
+      {
+        ...DEFAULT_PIPELINE_SETTINGS,
+        passB2Enabled: true,
+        passBEnabled: false,
+      },
+      {
+        onTelemetry: () => {},
+        onTranscript: () => {},
+        onDetection: (r) => emitted.push(r),
+        onStatus: () => {},
+        onWindowChange: (w) => windowUpdates.push(w),
+      },
+      { isOnline: () => false }
+    );
+
+    // 1. Single ultra-rare word 'schoolmaster' alone in Simulator bypasses the live 4-word gate -> Galatians 3:24
+    const sim1 = await runner.evaluateTranscript({
+      id: "sim-1",
+      text: "schoolmaster",
+      isFinal: true,
+      timestampMs: Date.now(),
+      engine: "Simulator",
+    });
+    expect(sim1, "Simulator 'schoolmaster' alone must detect Galatians 3:24").not.toBeNull();
+    expect(sim1!.detection.book).toBe("Galatians");
+    expect(sim1!.detection.chapter).toBe(3);
+    expect(sim1!.detection.verseStart).toBe(24);
+    expect(runner.getEvaluationWindowText()).toBe("schoolmaster");
+
+    // 2. Consecutive different test phrase evaluates cleanly in isolation (no 'schoolmaster' contamination)
+    const sim2 = await runner.evaluateTranscript({
+      id: "sim-2",
+      text: "The Lord is my shepherd I shall not want",
+      isFinal: true,
+      timestampMs: Date.now(),
+      engine: "Simulator",
+    });
+    expect(sim2).not.toBeNull();
+    expect(sim2!.detection.book).toBe("Psalms");
+    expect(sim2!.detection.chapter).toBe(23);
+    expect(sim2!.detection.verseStart).toBe(1);
+    expect(runner.getEvaluationWindowText()).toBe("The Lord is my shepherd I shall not want");
+
+    // 3. Immediately testing an ordinary negative after a real scripture must stay silent (no Psalm 23 carryover!)
+    const sim3 = await runner.evaluateTranscript({
+      id: "sim-3",
+      text: "good morning church",
+      isFinal: true,
+      timestampMs: Date.now(),
+      engine: "Simulator",
+    });
+    expect(sim3).toBeNull();
+    expect(runner.getEvaluationWindowText()).toBe("good morning church");
+
+    // 4. Clear button empties the evaluation window cleanly
+    runner.clearEvaluationWindow();
+    expect(runner.getEvaluationWindowText()).toBe("");
+    expect(windowUpdates[windowUpdates.length - 1]).toBe("");
+
+    // 5. Live rolling window (non-simulator) still enforces the 4-word minimum gate
+    const liveShort = await runner.evaluateTranscript({
+      id: "live-1",
+      text: "schoolmaster",
+      isFinal: true,
+      timestampMs: Date.now(),
+      engine: "Whisper",
+    });
+    expect(liveShort).toBeNull();
+    expect(emitted.length).toBe(2);
+  });
 });

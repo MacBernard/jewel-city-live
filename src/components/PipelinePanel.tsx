@@ -53,6 +53,8 @@ interface PipelinePanelProps {
   telemetry: AudioSignalTelemetry;
   auditLog: AuditLogEntry[];
   onSimulateTranscript: (text: string) => void;
+  evaluationWindowText?: string;
+  onClearEvaluationWindow?: () => void;
   whisperModels?: WhisperModelStatus[];
   downloadingModelId?: WhisperModelId | null;
   downloadProgress?: ModelDownloadProgress | null;
@@ -77,6 +79,8 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
   telemetry,
   auditLog,
   onSimulateTranscript,
+  evaluationWindowText = "",
+  onClearEvaluationWindow,
   whisperModels: sharedWhisperModels,
   downloadingModelId: sharedDownloadingModelId,
   downloadProgress: sharedDownloadProgress,
@@ -675,6 +679,28 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
           >
             <Play className="h-3 w-3" />
             Test
+          </button>
+        </div>
+
+        {/* Active Evaluation Window preview + Clear button (zero hidden rolling-window contamination) */}
+        <div className="flex items-center justify-between gap-2 rounded border border-neutral-800 bg-neutral-950/80 px-2 py-1 text-[10px]">
+          <div className="min-w-0 flex-1 truncate text-neutral-400" title={evaluationWindowText || "Evaluation window is empty"}>
+            <span className="font-semibold uppercase tracking-wider text-neutral-500 mr-1.5">
+              Window:
+            </span>
+            {evaluationWindowText ? (
+              <span className="text-neutral-200">"{evaluationWindowText}"</span>
+            ) : (
+              <span className="italic text-neutral-500">Empty — each Test evaluates in isolation</span>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={!evaluationWindowText}
+            onClick={() => onClearEvaluationWindow?.()}
+            className="shrink-0 rounded border border-neutral-700 bg-neutral-900 px-1.5 py-0.5 text-[9.5px] font-semibold text-neutral-300 hover:border-blue-500/50 hover:text-white disabled:opacity-40"
+          >
+            Clear
           </button>
         </div>
 
