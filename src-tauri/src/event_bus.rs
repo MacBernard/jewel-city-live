@@ -67,11 +67,10 @@ impl EventBus {
                     };
                     let (mut write, mut read) = ws_stream.split();
 
-                    // Immediately sync newly connected displays / LAN clients
-                    if let Ok(guard) = latest.read() {
-                        if let Some(snapshot) = guard.as_ref() {
-                            let _ = write.send(Message::Text(snapshot.clone())).await;
-                        }
+                    // Immediately sync newly connected displays / LAN clients (drop RwLock guard before .await)
+                    let initial_snapshot = latest.read().ok().and_then(|guard| guard.clone());
+                    if let Some(snapshot) = initial_snapshot {
+                        let _ = write.send(Message::Text(snapshot)).await;
                     }
 
                     let send_task = tauri::async_runtime::spawn(async move {
