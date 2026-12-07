@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { LivePresentationState } from "../types/domain";
 import { presentationBus } from "../lib/eventBus";
+import { tauriOpenDisplayDevtools } from "../lib/tauriBridge";
 import { SlideCanvas } from "../components/SlideCanvas";
+import { WindowErrorBoundary } from "../components/WindowErrorBoundary";
 
 const INITIAL_STATE: LivePresentationState = {
   outputMode: "logo",
@@ -16,22 +18,33 @@ const INITIAL_STATE: LivePresentationState = {
   updatedAt: new Date().toISOString(),
 };
 
-/**
- * Dedicated Main Output window (`?view=output`).
- * Runs fullscreen on the sanctuary projector / LED display and stays synced over the local event bus.
- */
-export const OutputWindow: React.FC = () => {
+const OutputWindowInner: React.FC = () => {
   const [state, setState] = useState<LivePresentationState>(INITIAL_STATE);
 
   useEffect(() => {
     document.title = "Jewel City Live — Main Output";
+    document.documentElement.style.background = "#000000";
+    document.body.style.background = "#000000";
+
     const unsubscribe = presentationBus.subscribe((event) => {
-      if (event.type === "STATE_SYNC") {
+      if (event.type === "STATE_SYNC" && event.payload) {
         setState(event.payload);
       }
     });
     presentationBus.publish({ type: "REQUEST_SYNC" });
-    return unsubscribe;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F12" || (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "i")) {
+        e.preventDefault();
+        void tauriOpenDisplayDevtools("output");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   return (
@@ -46,3 +59,14 @@ export const OutputWindow: React.FC = () => {
     </div>
   );
 };
+
+/**
+ * Dedicated Main Output window (`?view=output`).
+ * Runs fullscreen on the sanctuary projector / LED display and stays synced over the local event bus.
+ * Always paints its black/logo canvas immediately even before any sync arrives.
+ */
+export const OutputWindow: React.FC = () => (
+  <WindowErrorBoundary windowLabel="Main Output">
+    <OutputWindowInner />
+  </WindowErrorBoundary>
+);

@@ -18,21 +18,22 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   className = "",
 }) => {
   const theme = slide?.theme ?? JEWEL_CITY_ROYAL_THEME;
+  const safeBg = theme?.background ?? JEWEL_CITY_ROYAL_THEME.background;
 
   // Font scaling relative to canvas size so thumbnails, monitors, and 1080p fullscreen match proportions
   const scaleFactor = scale === "fullscreen" ? 1 : scale === "monitor" ? 0.34 : 0.17;
 
   const getRule = (): ThemeStyleRule => {
-    if (!slide) return theme.slide;
+    if (!slide) return theme?.slide ?? JEWEL_CITY_ROYAL_THEME.slide;
     switch (slide.kind) {
       case "song":
-        return theme.song;
+        return theme?.song ?? JEWEL_CITY_ROYAL_THEME.song;
       case "scripture":
-        return theme.scripture;
+        return theme?.scripture ?? JEWEL_CITY_ROYAL_THEME.scripture;
       case "announcement":
-        return theme.announcement;
+        return theme?.announcement ?? JEWEL_CITY_ROYAL_THEME.announcement;
       default:
-        return theme.slide;
+        return theme?.slide ?? JEWEL_CITY_ROYAL_THEME.slide;
     }
   };
 
@@ -47,7 +48,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         background: "radial-gradient(circle at 50% 38%, #65142B 0%, #370917 55%, #160309 100%)",
       };
     }
-    const bg = theme.background;
+    const bg = safeBg;
     if (bg.kind === "solid") {
       return { backgroundColor: bg.colorStart };
     }
@@ -95,9 +96,9 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       style={backgroundStyle()}
     >
       {/* Background Video if theme uses video */}
-      {mode !== "black" && mode !== "logo" && theme.background.kind === "video" && theme.background.mediaSrc && (
+      {mode !== "black" && mode !== "logo" && safeBg.kind === "video" && safeBg.mediaSrc && (
         <video
-          src={theme.background.mediaSrc}
+          src={safeBg.mediaSrc}
           autoPlay
           loop
           muted
@@ -107,7 +108,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       )}
 
       {/* Subtle Jewel City ornamental corner glow on gradient backgrounds */}
-      {mode !== "black" && mode !== "logo" && theme.background.kind === "gradient" && (
+      {mode !== "black" && mode !== "logo" && safeBg.kind === "gradient" && (
         <div
           className="pointer-events-none absolute inset-0"
           style={{
@@ -118,10 +119,10 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       )}
 
       {/* Scrim overlay */}
-      {mode !== "black" && mode !== "logo" && theme.background.scrimOpacity > 0 && (
+      {mode !== "black" && mode !== "logo" && safeBg.scrimOpacity > 0 && (
         <div
           className="pointer-events-none absolute inset-0"
-          style={{ backgroundColor: `rgba(0, 0, 0, ${theme.background.scrimOpacity})` }}
+          style={{ backgroundColor: `rgba(0, 0, 0, ${safeBg.scrimOpacity})` }}
         />
       )}
 

@@ -63,9 +63,18 @@ export async function tauriOpenDisplay(
   return false;
 }
 
-export async function tauriCloseDisplay(kind: "output" | "stage"): Promise<boolean> {
+export async function tauriCloseDisplay(kind: "output" | "stage" | "obs"): Promise<boolean> {
   if (isTauriRuntime()) {
     return invoke<boolean>("display_close", { kind });
+  }
+  return false;
+}
+
+export async function tauriOpenDisplayDevtools(
+  kind: "output" | "stage" | "obs" | "main"
+): Promise<boolean> {
+  if (isTauriRuntime()) {
+    return invoke<boolean>("display_open_devtools", { kind });
   }
   return false;
 }

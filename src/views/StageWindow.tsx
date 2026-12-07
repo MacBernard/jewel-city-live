@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { LivePresentationState } from "../types/domain";
 import { presentationBus } from "../lib/eventBus";
+import { tauriOpenDisplayDevtools } from "../lib/tauriBridge";
+import { WindowErrorBoundary } from "../components/WindowErrorBoundary";
 
 const INITIAL_STATE: LivePresentationState = {
   outputMode: "logo",
@@ -19,22 +21,35 @@ const INITIAL_STATE: LivePresentationState = {
  * Dedicated Stage Display window (`?view=stage`) for the preacher & worship team.
  * Shows large readable current slide, next slide preview, live clock, service countdown, and stage-only notes.
  */
-export const StageWindow: React.FC = () => {
+const StageWindowInner: React.FC = () => {
   const [state, setState] = useState<LivePresentationState>(INITIAL_STATE);
   const [now, setNow] = useState<Date>(() => new Date());
 
   useEffect(() => {
     document.title = "Jewel City Live — Stage Display";
+    document.documentElement.style.background = "#08080B";
+    document.body.style.background = "#08080B";
+
     const unsubscribe = presentationBus.subscribe((event) => {
-      if (event.type === "STATE_SYNC") {
+      if (event.type === "STATE_SYNC" && event.payload) {
         setState(event.payload);
       }
     });
     presentationBus.publish({ type: "REQUEST_SYNC" });
     const clock = window.setInterval(() => setNow(new Date()), 500);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F12" || (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "i")) {
+        e.preventDefault();
+        void tauriOpenDisplayDevtools("stage");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+
     return () => {
       unsubscribe();
       window.clearInterval(clock);
+      window.removeEventListener("keydown", onKeyDown);
     };
   }, []);
 
@@ -170,3 +185,9 @@ export const StageWindow: React.FC = () => {
     </div>
   );
 };
+
+export const StageWindow: React.FC = () => (
+  <WindowErrorBoundary windowLabel="Stage Display">
+    <StageWindowInner />
+  </WindowErrorBoundary>
+);

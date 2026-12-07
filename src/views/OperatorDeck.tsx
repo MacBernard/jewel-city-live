@@ -457,25 +457,84 @@ export const OperatorDeck: React.FC = () => {
     ]
   );
 
+  const handlePreviewScripture = useCallback((ref: ScriptureRef) => {
+    const label = `${formatReferenceLabel(ref.book, ref.chapter, ref.verseStart, ref.verseEnd)} (${ref.translation})`;
+    setPreviewOverrideItem({
+      id: `preview-scripture-${ref.book}-${ref.chapter}-${ref.verseStart}-${ref.verseEnd}-${ref.translation}`,
+      kind: "scripture",
+      title: label,
+      scriptureRef: ref,
+    });
+    setPreviewSlideIndex(0);
+  }, []);
+
+  const handlePreviewSong = useCallback((song: Song) => {
+    setPreviewOverrideItem({
+      id: `preview-song-${song.id}`,
+      kind: "song",
+      title: song.title,
+      subtitle: song.author,
+      songId: song.id,
+    });
+    setPreviewSlideIndex(0);
+  }, []);
+
   const handleGoLiveScripture = useCallback(
     (ref: ScriptureRef) => {
-      const theme = resolveThemeForKind("scripture", themes, themeAssignments);
-      const slides = buildScriptureSlides(ref, theme);
+      const previewRef =
+        previewOverrideItem?.kind === "scripture" ? previewOverrideItem.scriptureRef : null;
+      const matchesPreview =
+        previewRef &&
+        previewRef.book === ref.book &&
+        previewRef.chapter === ref.chapter &&
+        previewRef.verseStart === ref.verseStart &&
+        previewRef.verseEnd === ref.verseEnd &&
+        previewRef.translation === ref.translation;
+
       const label = `${formatReferenceLabel(ref.book, ref.chapter, ref.verseStart, ref.verseEnd)} (${ref.translation})`;
       setSessionProjectedRefs((prev) => (prev.includes(label) ? prev : [...prev, label]));
-      pushLive(slides, 0, label, null);
+
+      if (previewOverrideItem && matchesPreview && previewSlides.length > 0) {
+        const idx = Math.max(0, Math.min(previewSlideIndex, previewSlides.length - 1));
+        pushLive(previewSlides, idx, previewOverrideItem.title, previewOverrideItem.id);
+        return;
+      }
+
+      const nextPreviewItem: ScheduleItem = {
+        id: `preview-scripture-${ref.book}-${ref.chapter}-${ref.verseStart}-${ref.verseEnd}-${ref.translation}`,
+        kind: "scripture",
+        title: label,
+        scriptureRef: ref,
+      };
+      setPreviewOverrideItem(nextPreviewItem);
+      setPreviewSlideIndex(0);
+
+      const theme = resolveThemeForKind("scripture", themes, themeAssignments);
+      const slides = buildScriptureSlides(ref, theme);
+      pushLive(slides, 0, label, nextPreviewItem.id);
     },
-    [themes, themeAssignments, pushLive]
+    [
+      previewOverrideItem,
+      previewSlides,
+      previewSlideIndex,
+      themes,
+      themeAssignments,
+      pushLive,
+    ]
   );
 
   /**
    * One-keystroke translation switcher (PRD v1.1):
-   * Switches active translation and immediately re-projects the current live scripture in place.
+   * Switches active translation, updates previewed scripture if any, and immediately re-projects live scripture.
    */
   const handleSwitchTranslation = useCallback(
     (nextCode: string) => {
       const upper = nextCode.toUpperCase();
       setTranslation(upper);
+      if (previewOverrideItem?.kind === "scripture" && previewOverrideItem.scriptureRef) {
+        const nextRef = { ...previewOverrideItem.scriptureRef, translation: upper };
+        handlePreviewScripture(nextRef);
+      }
       const current = liveSlides[liveSlideIndex];
       if (current?.kind === "scripture" && current.scriptureRef && outputMode === "live") {
         handleGoLiveScripture({
@@ -484,7 +543,14 @@ export const OperatorDeck: React.FC = () => {
         });
       }
     },
-    [liveSlides, liveSlideIndex, outputMode, handleGoLiveScripture]
+    [
+      previewOverrideItem,
+      handlePreviewScripture,
+      liveSlides,
+      liveSlideIndex,
+      outputMode,
+      handleGoLiveScripture,
+    ]
   );
 
   const handleCycleTranslation = useCallback(
@@ -499,11 +565,36 @@ export const OperatorDeck: React.FC = () => {
 
   const handleGoLiveSong = useCallback(
     (song: Song) => {
+      const matchesPreview =
+        previewOverrideItem?.kind === "song" && previewOverrideItem.songId === song.id;
+      if (previewOverrideItem && matchesPreview && previewSlides.length > 0) {
+        const idx = Math.max(0, Math.min(previewSlideIndex, previewSlides.length - 1));
+        pushLive(previewSlides, idx, previewOverrideItem.title, previewOverrideItem.id);
+        return;
+      }
+
+      const nextPreviewItem: ScheduleItem = {
+        id: `preview-song-${song.id}`,
+        kind: "song",
+        title: song.title,
+        subtitle: song.author,
+        songId: song.id,
+      };
+      setPreviewOverrideItem(nextPreviewItem);
+      setPreviewSlideIndex(0);
+
       const theme = resolveThemeForKind("song", themes, themeAssignments, song.themeId);
       const slides = buildSongSlides(song, theme);
-      pushLive(slides, 0, song.title, null);
+      pushLive(slides, 0, song.title, nextPreviewItem.id);
     },
-    [themes, themeAssignments, pushLive]
+    [
+      previewOverrideItem,
+      previewSlides,
+      previewSlideIndex,
+      themes,
+      themeAssignments,
+      pushLive,
+    ]
   );
 
   const handleGoLiveMedia = useCallback(
@@ -1748,6 +1839,10 @@ export const OperatorDeck: React.FC = () => {
                   transcripts={transcripts}
                   onToggleListening={() => void handleToggleListening()}
                   onSimulateTranscript={handleSimulateTranscript}
+                  previewSongId={
+                    previewOverrideItem?.kind === "song" ? previewOverrideItem.songId : undefined
+                  }
+                  onPreviewScripture={handlePreviewScripture}
                   onGoLiveScripture={handleGoLiveScripture}
                   onAddScriptureToSchedule={(ref) =>
                     appendItemToSchedule({
@@ -1757,6 +1852,7 @@ export const OperatorDeck: React.FC = () => {
                       scriptureRef: ref,
                     })
                   }
+                  onPreviewSong={handlePreviewSong}
                   onGoLiveSong={handleGoLiveSong}
                   onAddSongToSchedule={(song) =>
                     appendItemToSchedule({

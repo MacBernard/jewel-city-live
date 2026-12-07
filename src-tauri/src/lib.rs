@@ -12,7 +12,10 @@ use audio_capture::{
     list_audio_input_devices, spawn_wasapi_capture, ActiveCaptureHandle, AudioInputDeviceInfo,
 };
 use db::{AuditLogEntry, Database};
-use displays::{close_output_window, list_displays, open_output_window, DisplayInfo};
+use displays::{
+    close_all_secondary_windows, close_output_window, is_secondary_window, list_displays,
+    open_output_window, open_window_devtools, DisplayInfo,
+};
 use event_bus::{EventBus, DEFAULT_BUS_PORT};
 use ew_importer::{
     execute_ew_import, is_easyworship_running, run_ew_dry_run, EwDryRunReport,
@@ -198,7 +201,7 @@ fn displays_list(app: AppHandle) -> Result<Vec<DisplayInfo>, String> {
 }
 
 #[tauri::command]
-fn display_open(
+async fn display_open(
     app: AppHandle,
     kind: String,
     monitor_index: Option<usize>,
@@ -235,13 +238,26 @@ fn display_open(
 }
 
 #[tauri::command]
-fn display_close(app: AppHandle, kind: String) -> Result<bool, String> {
+async fn display_close(app: AppHandle, kind: String) -> Result<bool, String> {
     let label = match kind.as_str() {
         "output" => "main-output",
         "stage" => "stage-display",
+        "obs" => "obs-overlay",
         _ => return Err(format!("Unknown display kind: {}", kind)),
     };
     close_output_window(&app, label)
+}
+
+#[tauri::command]
+async fn display_open_devtools(app: AppHandle, kind: String) -> Result<bool, String> {
+    let label = match kind.as_str() {
+        "output" => "main-output",
+        "stage" => "stage-display",
+        "obs" => "obs-overlay",
+        "main" => "main",
+        _ => return Err(format!("Unknown display kind: {}", kind)),
+    };
+    open_window_devtools(&app, label)
 }
 
 #[tauri::command]
@@ -360,6 +376,22 @@ fn ew_execute_import(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .on_window_event(|window, event| {
+            let label = window.label();
+            match event {
+                tauri::WindowEvent::CloseRequested { api, .. } if is_secondary_window(label) => {
+                    api.prevent_close();
+                    let _ = window.set_fullscreen(false);
+                    let _ = window.destroy();
+                }
+                tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+                    if label == "main" =>
+                {
+                    close_all_secondary_windows(window.app_handle());
+                }
+                _ => {}
+            }
+        })
         .setup(|app| {
             let app_data_dir = app
                 .path()
@@ -413,6 +445,7 @@ pub fn run() {
             displays_list,
             display_open,
             display_close,
+            display_open_devtools,
             pipeline_status,
             pipeline_set_mode,
             audio_list_devices,

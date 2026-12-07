@@ -24,12 +24,16 @@ class PresentationEventBus {
     this.started = true;
 
     if ("BroadcastChannel" in window) {
-      this.bc = new BroadcastChannel(CHANNEL_NAME);
-      this.bc.onmessage = (ev) => {
-        if (ev.data && typeof ev.data === "object" && "type" in ev.data) {
-          this.dispatch(ev.data as BusEvent);
-        }
-      };
+      try {
+        this.bc = new BroadcastChannel(CHANNEL_NAME);
+        this.bc.onmessage = (ev) => {
+          if (ev.data && typeof ev.data === "object" && "type" in ev.data) {
+            this.dispatch(ev.data as BusEvent);
+          }
+        };
+      } catch {
+        this.bc = null;
+      }
     }
 
     if (isTauriRuntime()) {
@@ -43,6 +47,14 @@ class PresentationEventBus {
       const ws = new WebSocket(`ws://127.0.0.1:${port}`);
       this.ws = ws;
 
+      ws.onopen = () => {
+        try {
+          ws.send(JSON.stringify({ type: "REQUEST_SYNC" }));
+        } catch {
+          // ignore send race
+        }
+      };
+
       ws.onmessage = (ev) => {
         try {
           const parsed = JSON.parse(String(ev.data)) as BusEvent;
@@ -50,6 +62,10 @@ class PresentationEventBus {
         } catch {
           // ignore malformed event
         }
+      };
+
+      ws.onerror = () => {
+        // onclose handles reconnect cleanly
       };
 
       ws.onclose = () => {
@@ -81,7 +97,11 @@ class PresentationEventBus {
   publish(event: BusEvent): void {
     this.start();
     if (this.bc) {
-      this.bc.postMessage(event);
+      try {
+        this.bc.postMessage(event);
+      } catch {
+        // ignore closed channel
+      }
     }
     if (isTauriRuntime()) {
       void tauriPublishBusEvent(event);

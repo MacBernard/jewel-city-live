@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { LivePresentationState } from "../types/domain";
 import { presentationBus } from "../lib/eventBus";
+import { tauriOpenDisplayDevtools } from "../lib/tauriBridge";
+import { WindowErrorBoundary } from "../components/WindowErrorBoundary";
 
 const INITIAL_STATE: LivePresentationState = {
   outputMode: "clear",
@@ -20,7 +22,7 @@ const INITIAL_STATE: LivePresentationState = {
  * Add http://localhost:1420/?view=obs in OBS Studio (1920x1080, transparent background).
  * Automatically hides when Output Mode is Black, Clear, or Logo so livestream video stays clean.
  */
-export const ObsOverlayWindow: React.FC = () => {
+const ObsOverlayWindowInner: React.FC = () => {
   const [state, setState] = useState<LivePresentationState>(INITIAL_STATE);
 
   useEffect(() => {
@@ -29,12 +31,24 @@ export const ObsOverlayWindow: React.FC = () => {
     document.body.style.background = "transparent";
 
     const unsubscribe = presentationBus.subscribe((event) => {
-      if (event.type === "STATE_SYNC") {
+      if (event.type === "STATE_SYNC" && event.payload) {
         setState(event.payload);
       }
     });
     presentationBus.publish({ type: "REQUEST_SYNC" });
-    return unsubscribe;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F12" || (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "i")) {
+        e.preventDefault();
+        void tauriOpenDisplayDevtools("obs");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   const showLowerThird =
@@ -105,3 +119,9 @@ export const ObsOverlayWindow: React.FC = () => {
     </div>
   );
 };
+
+export const ObsOverlayWindow: React.FC = () => (
+  <WindowErrorBoundary windowLabel="OBS Overlay" transparent>
+    <ObsOverlayWindowInner />
+  </WindowErrorBoundary>
+);

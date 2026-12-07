@@ -75,8 +75,11 @@ interface LibraryDockProps {
   transcripts: TranscriptSegment[];
   onToggleListening: () => void;
   onSimulateTranscript: (text: string) => void;
+  previewSongId?: string;
+  onPreviewScripture: (ref: ScriptureRef) => void;
   onGoLiveScripture: (ref: ScriptureRef) => void;
   onAddScriptureToSchedule: (ref: ScriptureRef) => void;
+  onPreviewSong: (song: Song) => void;
   onGoLiveSong: (song: Song) => void;
   onAddSongToSchedule: (song: Song) => void;
   onSaveSong: (song: Song) => void;
@@ -133,8 +136,11 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   transcripts,
   onToggleListening,
   onSimulateTranscript,
+  previewSongId,
+  onPreviewScripture,
   onGoLiveScripture,
   onAddScriptureToSchedule,
+  onPreviewSong,
   onGoLiveSong,
   onAddSongToSchedule,
   onSaveSong,
@@ -424,6 +430,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                     setSelectedChapter(ref.chapter);
                     setVerseStart(ref.verseStart);
                     setVerseEnd(ref.verseEnd);
+                    onPreviewScripture({ ...ref, translation });
                   }}
                   onGoLive={(ref) => {
                     setSelectedBook(ref.book);
@@ -652,7 +659,20 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                 {scriptureSearchHits.map((hit) => (
                   <div
                     key={`${hit.book}-${hit.chapter}-${hit.verse}`}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-neutral-800/80 bg-neutral-900/60 px-3 py-2 hover:border-[#D4AF37]/40"
+                    onClick={() => {
+                      setSelectedBook(hit.book);
+                      setSelectedChapter(hit.chapter);
+                      setVerseStart(hit.verse);
+                      setVerseEnd(hit.verse);
+                      onPreviewScripture({
+                        book: hit.book,
+                        chapter: hit.chapter,
+                        verseStart: hit.verse,
+                        verseEnd: hit.verse,
+                        translation: hit.translation,
+                      });
+                    }}
+                    className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-neutral-800/80 bg-neutral-900/60 px-3 py-2 hover:border-[#D4AF37]/40"
                   >
                     <div className="min-w-0">
                       <div className="text-xs font-semibold text-[#F0D78C]">
@@ -660,7 +680,10 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                       </div>
                       <div className="truncate text-xs text-neutral-300">{hit.text}</div>
                     </div>
-                    <div className="flex shrink-0 gap-1">
+                    <div
+                      className="flex shrink-0 gap-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <button
                         type="button"
                         onClick={() =>
@@ -708,6 +731,13 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         setSelectedChapter(1);
                         setVerseStart(1);
                         setVerseEnd(1);
+                        onPreviewScripture({
+                          book: b.canonical,
+                          chapter: 1,
+                          verseStart: 1,
+                          verseEnd: 1,
+                          translation,
+                        });
                       }}
                       className={`block w-full rounded px-2 py-1 text-left text-xs transition ${
                         selectedBook === b.canonical
@@ -734,6 +764,13 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                           setSelectedChapter(ch);
                           setVerseStart(1);
                           setVerseEnd(1);
+                          onPreviewScripture({
+                            book: selectedBook,
+                            chapter: ch,
+                            verseStart: 1,
+                            verseEnd: 1,
+                            translation,
+                          });
                         }}
                         className={`rounded py-1 text-center text-xs ${
                           selectedChapter === ch
@@ -834,9 +871,23 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                               const hi = Math.max(verseStart, v.verse);
                               setVerseStart(lo);
                               setVerseEnd(hi);
+                              onPreviewScripture({
+                                book: selectedBook,
+                                chapter: selectedChapter,
+                                verseStart: lo,
+                                verseEnd: hi,
+                                translation,
+                              });
                             } else {
                               setVerseStart(v.verse);
                               setVerseEnd(v.verse);
+                              onPreviewScripture({
+                                book: selectedBook,
+                                chapter: selectedChapter,
+                                verseStart: v.verse,
+                                verseEnd: v.verse,
+                                translation,
+                              });
                             }
                           }}
                           onDoubleClick={() =>
@@ -953,15 +1004,23 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                 </div>
 
                 <div className="flex-1 overflow-y-auto space-y-1 pr-1">
-                  {filteredSongs.map((song) => (
+                  {filteredSongs.map((song) => {
+                    const isPreviewed = previewSongId === song.id;
+                    return (
                     <div
                       key={song.id}
                       draggable
+                      onClick={() => onPreviewSong(song)}
+                      onDoubleClick={() => onGoLiveSong(song)}
                       onDragStart={(e) =>
                         startLibraryDrag(e, { source: "library", kind: "song", songId: song.id })
                       }
-                      title="Drag into Schedule or onto Preview Monitor"
-                      className="flex cursor-grab items-center justify-between rounded-lg border border-neutral-800/80 bg-neutral-900/60 px-3 py-2 hover:border-[#D4AF37]/40 active:cursor-grabbing"
+                      title="Click to preview • Double-click for Live • Drag into Schedule or Preview Monitor"
+                      className={`flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2 transition active:cursor-grabbing ${
+                        isPreviewed
+                          ? "border-[#D4AF37]/70 bg-[#4A0E1E]/60"
+                          : "border-neutral-800/80 bg-neutral-900/60 hover:border-[#D4AF37]/40"
+                      }`}
                     >
                       <div className="min-w-0">
                         <div className="truncate text-xs font-semibold text-neutral-100">
@@ -971,7 +1030,10 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                           {song.author} • {song.sections.length} slides • {song.copyright}
                         </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
+                      <div
+                        className="flex shrink-0 items-center gap-1.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <button
                           type="button"
                           onClick={() =>
@@ -1013,7 +1075,8 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         </button>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             )}
