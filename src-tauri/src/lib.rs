@@ -19,7 +19,7 @@ use displays::{
 use event_bus::{EventBus, DEFAULT_BUS_PORT};
 use ew_importer::{
     execute_ew_import, is_easyworship_running, run_ew_dry_run, EwDryRunReport,
-    EwExecuteImportResult,
+    EwExecuteImportResult, EW_SCAN_TIMEOUT_SECS,
 };
 use library::{
     check_drive_location, get_library_info, move_library_safely, pick_folder_dialog,
@@ -341,20 +341,36 @@ fn audio_set_gain(state: State<'_, AppState>, gain: f32) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn ew_check_process() -> bool {
-    is_easyworship_running()
+async fn ew_check_process() -> bool {
+    tauri::async_runtime::spawn_blocking(is_easyworship_running)
+        .await
+        .unwrap_or(false)
 }
 
 #[tauri::command]
-fn ew_dry_run(
+async fn ew_dry_run(
+    app: AppHandle,
+    state: State<'_, AppState>,
     source_dir: String,
     existing_song_titles: Vec<String>,
 ) -> Result<EwDryRunReport, String> {
-    run_ew_dry_run(&source_dir, &existing_song_titles)
+    let library_dir = state.current_library_dir();
+    let task = tauri::async_runtime::spawn_blocking(move || {
+        run_ew_dry_run(&app, &library_dir, &source_dir, &existing_song_titles)
+    });
+    match tokio::time::timeout(std::time::Duration::from_secs(EW_SCAN_TIMEOUT_SECS), task).await {
+        Ok(Ok(res)) => res,
+        Ok(Err(e)) => Err(format!("EasyWorship scan worker panicked: {}", e)),
+        Err(_) => Err(format!(
+            "EasyWorship scan timed out after {} minutes. Check Data Library\\logs\\easyworship_scan.log for the last recorded step.",
+            EW_SCAN_TIMEOUT_SECS / 60
+        )),
+    }
 }
 
 #[tauri::command]
-fn ew_execute_import(
+async fn ew_execute_import(
+    app: AppHandle,
     state: State<'_, AppState>,
     source_dir: String,
     existing_song_titles: Vec<String>,
@@ -363,14 +379,25 @@ fn ew_execute_import(
     import_presentations: bool,
 ) -> Result<EwExecuteImportResult, String> {
     let library_dir = state.current_library_dir();
-    execute_ew_import(
-        &source_dir,
-        &library_dir,
-        &existing_song_titles,
-        import_songs,
-        import_media,
-        import_presentations,
-    )
+    let task = tauri::async_runtime::spawn_blocking(move || {
+        execute_ew_import(
+            &app,
+            &source_dir,
+            &library_dir,
+            &existing_song_titles,
+            import_songs,
+            import_media,
+            import_presentations,
+        )
+    });
+    match tokio::time::timeout(std::time::Duration::from_secs(EW_SCAN_TIMEOUT_SECS), task).await {
+        Ok(Ok(res)) => res,
+        Ok(Err(e)) => Err(format!("EasyWorship import worker panicked: {}", e)),
+        Err(_) => Err(format!(
+            "EasyWorship import timed out after {} minutes. Check Data Library\\logs\\easyworship_scan.log.",
+            EW_SCAN_TIMEOUT_SECS / 60
+        )),
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

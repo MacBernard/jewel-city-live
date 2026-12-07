@@ -1,7 +1,9 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   AlertTriangle,
   CheckCircle2,
+  Clock,
   Download,
   FileWarning,
   FolderOpen,
@@ -18,6 +20,7 @@ import {
   DEFAULT_EW7_DATA_PATH,
   EwDryRunReport,
   EwExecuteImportResult,
+  EwScanProgressEvent,
   normalizeSongTitleKey,
 } from "../lib/ewImporter";
 import {
@@ -25,6 +28,7 @@ import {
   tauriEwCheckProcess,
   tauriEwDryRun,
   tauriEwExecuteImport,
+  tauriLibraryPickFolder,
   toAssetUrl,
 } from "../lib/tauriBridge";
 
@@ -48,34 +52,80 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
   const [importMedia, setImportMedia] = useState(true);
   const [importPresentations, setImportPresentations] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [scanStartedAt, setScanStartedAt] = useState<number | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [scanProgress, setScanProgress] = useState<EwScanProgressEvent | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [dryRun, setDryRun] = useState<EwDryRunReport | null>(null);
   const [execResult, setExecResult] = useState<EwExecuteImportResult | null>(null);
   const [previewTab, setPreviewTab] = useState<PreviewTab>("songs");
   const [cliBundleSongs, setCliBundleSongs] = useState<Song[] | null>(null);
 
+  useEffect(() => {
+    if (!open || !isTauriRuntime()) return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void listen<EwScanProgressEvent>("ew://scan-progress", (ev) => {
+      if (active) setScanProgress(ev.payload);
+    }).then((fn) => {
+      if (active) unlisten = fn;
+      else fn();
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!busy || scanStartedAt === null) return;
+    const timer = window.setInterval(() => {
+      setElapsedSec(Math.max(0, (Date.now() - scanStartedAt) / 1000));
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [busy, scanStartedAt]);
+
   if (!open) return null;
 
   const existingTitles = existingSongs.map((s) => s.title);
+
+  const handleBrowseFolder = async () => {
+    try {
+      const picked = await tauriLibraryPickFolder(sourceDir);
+      if (picked) {
+        setSourceDir(picked);
+        setErrorMsg(null);
+      }
+    } catch {
+      // ignore picker cancellation
+    }
+  };
 
   const handleRunDryRun = async () => {
     setErrorMsg(null);
     setExecResult(null);
     setCliBundleSongs(null);
+    setScanProgress(null);
+    setScanStartedAt(Date.now());
+    setElapsedSec(0);
     setBusy(true);
     try {
       const report = await tauriEwDryRun(sourceDir, existingTitles);
       setDryRun(report);
       setPreviewTab("songs");
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Dry-run failed.");
+      setErrorMsg(err instanceof Error ? err.message : String(err || "Dry-run failed."));
     } finally {
       setBusy(false);
+      setScanStartedAt(null);
     }
   };
 
   const handleExecuteImport = async () => {
     setErrorMsg(null);
+    setScanProgress(null);
+    setScanStartedAt(Date.now());
+    setElapsedSec(0);
     setBusy(true);
     try {
       // Browser CLI bundle path (when user loaded a bundle JSON in browser preview)
@@ -126,9 +176,10 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
       onCommitImport(result.songsImported, mappedMedia);
       setExecResult(result);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Import execution failed.");
+      setErrorMsg(err instanceof Error ? err.message : String(err || "Import execution failed."));
     } finally {
       setBusy(false);
+      setScanStartedAt(null);
     }
   };
 
@@ -266,6 +317,17 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
                   onChange={(e) => setSourceDir(e.target.value)}
                   className="flex-1 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 font-mono text-xs text-white"
                 />
+                {isTauriRuntime() && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleBrowseFolder()}
+                    className="flex shrink-0 items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5 text-[#D4AF37]" />
+                    Browse...
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={busy}
@@ -273,7 +335,7 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
                   className="flex shrink-0 items-center gap-1.5 rounded-lg bg-[#D4AF37] px-3.5 py-1.5 text-xs font-bold text-[#24060F] hover:bg-[#e5c14d] disabled:opacity-50"
                 >
                   <Play className="h-3.5 w-3.5" />
-                  {busy ? "Scanning..." : "Dry-Run Preview"}
+                  {busy ? `Scanning (${elapsedSec.toFixed(1)}s)...` : "Dry-Run Preview"}
                 </button>
                 {!isTauriRuntime() && (
                   <label className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs text-neutral-200 hover:border-[#D4AF37]/50">
@@ -321,20 +383,74 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
             </div>
 
             <div className="rounded-lg border border-neutral-800 bg-neutral-900/70 px-3 py-1.5 text-[11px] text-neutral-400">
-              <strong className="text-neutral-200">Note:</strong> Bible texts inside EasyWorship are intentionally skipped — Jewel City Live already carries the church's 18-translation scripture store.
+              <strong className="text-neutral-200">Note:</strong> Dry-run scan is strictly read-only (no media copying, no thumbnails, no PowerPoint rendering). Bible texts inside EasyWorship are always skipped.
             </div>
           </div>
+
+          {/* Live Background Scan Progress Panel (never looks frozen) */}
+          {busy && (
+            <div className="rounded-xl border border-[#D4AF37]/50 bg-[#4A0E1E]/35 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-semibold text-[#F0D78C]">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#D4AF37] animate-ping" />
+                  <span>{scanProgress?.message || "Starting read-only background scan..."}</span>
+                </div>
+                <span className="flex items-center gap-1 font-mono text-[11px] text-[#FBF7F0]">
+                  <Clock className="h-3.5 w-3.5 text-[#D4AF37]" />
+                  {elapsedSec.toFixed(1)}s
+                </span>
+              </div>
+              {scanProgress && (
+                <>
+                  <div className="truncate font-mono text-[10px] text-neutral-300">
+                    Current: {scanProgress.currentTarget}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4 text-[11px] text-neutral-200">
+                    <span>
+                      Songs found: <strong className="text-[#F0D78C]">{scanProgress.songsFound}</strong>
+                    </span>
+                    <span>
+                      Media found: <strong className="text-[#F0D78C]">{scanProgress.mediaFound}</strong>
+                    </span>
+                    <span>
+                      Presentations:{" "}
+                      <strong className="text-[#F0D78C]">{scanProgress.presentationsFound}</strong>
+                    </span>
+                  </div>
+                  {scanProgress.logPath && (
+                    <div className="truncate text-[10px] text-neutral-400">
+                      Diagnostic log: <span className="font-mono">{scanProgress.logPath}</span>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
 
           {errorMsg && (
             <div className="flex items-start gap-2 rounded-xl border border-red-700/60 bg-red-950/60 p-3 text-red-200">
               <ShieldAlert className="h-4 w-4 shrink-0 text-red-400 mt-0.5" />
-              <div>{errorMsg}</div>
+              <div className="break-words">{errorMsg}</div>
             </div>
           )}
 
           {/* Dry-Run Preview Results */}
           {dryRun && (
             <div className="space-y-3">
+              {(dryRun.logPath || dryRun.elapsedMs !== undefined) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-800 bg-neutral-950/70 px-3 py-1.5 text-[10px] text-neutral-400">
+                  <span>
+                    DB Version: <strong className="text-[#F0D78C]">{dryRun.dbVersion}</strong>
+                    {dryRun.elapsedMs !== undefined &&
+                      ` • Scanned in ${(dryRun.elapsedMs / 1000).toFixed(2)}s (read-only)`}
+                  </span>
+                  {dryRun.logPath && (
+                    <span className="truncate font-mono text-neutral-500">
+                      Log: {dryRun.logPath}
+                    </span>
+                  )}
+                </div>
+              )}
               {dryRun.warnings.length > 0 && (
                 <div className="rounded-xl border border-amber-700/50 bg-amber-950/40 p-3 space-y-1 text-amber-200">
                   {dryRun.warnings.map((w, i) => (

@@ -3,6 +3,17 @@ import { Song, SongSection } from "../types/domain";
 export const DEFAULT_EW7_DATA_PATH =
   "C:\\Users\\Public\\Documents\\Softouch\\Easyworship\\JCC";
 
+export interface EwScanProgressEvent {
+  phase: string;
+  currentTarget: string;
+  songsFound: number;
+  mediaFound: number;
+  presentationsFound: number;
+  elapsedMs: number;
+  message: string;
+  logPath: string;
+}
+
 export interface EwParsedSongPreview {
   rowid: string;
   title: string;
@@ -60,6 +71,8 @@ export interface EwDryRunReport {
   presentationsManualFollowUp: number;
   presentations: EwPresentationPreviewItem[];
   warnings: string[];
+  logPath?: string;
+  elapsedMs?: number;
 }
 
 export interface EwExecuteImportResult {
@@ -79,6 +92,7 @@ export interface EwExecuteImportResult {
   pptxSlidesImportedCount: number;
   manualFollowUpItems: EwPresentationPreviewItem[];
   reportMarkdown: string;
+  logPath?: string;
 }
 
 // Windows-1252 high-byte lookup (0x80..0x9F) for EasyWorship RTF \'xx hex escapes
@@ -156,7 +170,7 @@ export function decodeEw7RtfToPlain(rtf: string): string {
   }
 
   let out = "";
-  const len = rtf.length;
+  const len = Math.min(rtf.length, 2 * 1024 * 1024);
   let i = 0;
 
   interface GroupState {
@@ -165,13 +179,19 @@ export function decodeEw7RtfToPlain(rtf: string): string {
   }
   const stack: GroupState[] = [{ skip: false, ucCount: 1 }];
   const top = () => stack[stack.length - 1];
+  const maxSteps = len * 2 + 16;
+  let steps = 0;
 
   while (i < len) {
+    if (++steps > maxSteps) break;
+    const prevI = i;
     const ch = rtf[i];
 
     if (ch === "{") {
       const parent = top();
-      stack.push({ skip: parent.skip, ucCount: parent.ucCount });
+      if (stack.length < 256) {
+        stack.push({ skip: parent.skip, ucCount: parent.ucCount });
+      }
       i++;
       continue;
     }
@@ -264,14 +284,14 @@ export function decodeEw7RtfToPlain(rtf: string): string {
 
         if (word === "uc") {
           const n = parseInt(paramStr, 10);
-          if (!Number.isNaN(n) && n >= 0) top().ucCount = n;
+          if (!Number.isNaN(n) && n >= 0) top().ucCount = Math.min(n, 16);
         } else if (word === "u") {
           let code = parseInt(paramStr, 10);
           if (!Number.isNaN(code)) {
             if (code < 0) code += 65536;
             out += String.fromCharCode(code);
             // Skip `ucCount` fallback characters after \uN
-            let toSkip = top().ucCount;
+            let toSkip = Math.min(top().ucCount, 16);
             while (toSkip > 0 && i < len) {
               if (rtf[i] === "\\" && rtf[i + 1] === "'") {
                 i += 4;
@@ -314,6 +334,7 @@ export function decodeEw7RtfToPlain(rtf: string): string {
       out += ch;
     }
     i++;
+    if (i <= prevI) i = prevI + 1;
   }
 
   return out;

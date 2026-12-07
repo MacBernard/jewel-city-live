@@ -66,6 +66,21 @@ describe("EasyWorship 7 Migration Importer (PRD v1.4)", () => {
     expect(plain).toBe("It’s “Amazing Grace” — Forever");
   });
 
+  it("terminates immediately on malformed or hostile RTF inputs without ever hanging", () => {
+    const malformedCases = [
+      "{\\rtf1\\uc999999999\\u65\\",
+      "{\\rtf1" + "{".repeat(500) + "Hello" + "}".repeat(10),
+      "{\\rtf1\\'",
+      "{\\rtf1\\pard\\u-1\\'zz\\par\\",
+    ];
+    for (const bad of malformedCases) {
+      const start = performance.now();
+      const out = decodeEw7RtfToPlain(bad);
+      expect(typeof out).toBe("string");
+      expect(performance.now() - start).toBeLessThan(100);
+    }
+  });
+
   it("normalizes song titles consistently for duplicate-title skipping", () => {
     expect(normalizeSongTitleKey("  Amazing   Grace  ")).toBe("amazing grace");
     expect(normalizeSongTitleKey("AMAZING GRACE")).toBe(
