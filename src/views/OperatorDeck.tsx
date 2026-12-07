@@ -1010,9 +1010,15 @@ export const OperatorDeck: React.FC = () => {
 
   const parseDragEvent = (e: React.DragEvent): DragItemPayload | null => {
     try {
-      const raw = e.dataTransfer.getData("application/x-jcl-drag");
-      if (!raw) return null;
-      return JSON.parse(raw) as DragItemPayload;
+      const raw =
+        e.dataTransfer.getData("application/x-jcl-drag") ||
+        e.dataTransfer.getData("text/plain");
+      if (!raw || !raw.startsWith("{")) return null;
+      const parsed = JSON.parse(raw) as DragItemPayload;
+      if (parsed && (parsed.source === "library" || parsed.source === "schedule")) {
+        return parsed;
+      }
+      return null;
     } catch {
       return null;
     }
@@ -1556,6 +1562,7 @@ export const OperatorDeck: React.FC = () => {
                   style={widthStyle}
                   onDragOver={(e) => {
                     e.preventDefault();
+                    e.dataTransfer.dropEffect = dragIndex !== null ? "move" : "copy";
                     setIsDraggingOverSchedule(true);
                   }}
                   onDragLeave={() => setIsDraggingOverSchedule(false)}
@@ -1596,12 +1603,20 @@ export const OperatorDeck: React.FC = () => {
                           draggable
                           onDragStart={(e) => {
                             setDragIndex(idx);
-                            e.dataTransfer.setData(
-                              "application/x-jcl-drag",
-                              JSON.stringify({ source: "schedule", index: idx })
-                            );
+                            const payload = JSON.stringify({ source: "schedule", index: idx });
+                            e.dataTransfer.setData("application/x-jcl-drag", payload);
+                            e.dataTransfer.setData("text/plain", payload);
+                            e.dataTransfer.effectAllowed = "move";
                           }}
-                          onDragOver={(e) => e.preventDefault()}
+                          onDragEnd={() => {
+                            setDragIndex(null);
+                            setIsDraggingOverSchedule(false);
+                            setIsDraggingOverPreview(false);
+                          }}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = dragIndex !== null ? "move" : "copy";
+                          }}
                           onDrop={(e) => {
                             e.stopPropagation();
                             handleDropOnSchedule(e, idx);
@@ -2055,6 +2070,7 @@ export const OperatorDeck: React.FC = () => {
             <div
               onDragOver={(e) => {
                 e.preventDefault();
+                e.dataTransfer.dropEffect = dragIndex !== null ? "move" : "copy";
                 setIsDraggingOverPreview(true);
               }}
               onDragLeave={() => setIsDraggingOverPreview(false)}

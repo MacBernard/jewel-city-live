@@ -179,7 +179,9 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   const [themeEditKind, setThemeEditKind] = useState<"scripture" | "song" | "slide" | "announcement">("scripture");
 
   const startLibraryDrag = (e: React.DragEvent, payload: DragItemPayload) => {
-    e.dataTransfer.setData("application/x-jcl-drag", JSON.stringify(payload));
+    const serialized = JSON.stringify(payload);
+    e.dataTransfer.setData("application/x-jcl-drag", serialized);
+    e.dataTransfer.setData("text/plain", serialized);
     e.dataTransfer.effectAllowed = "copy";
   };
   const [showTranslationManager, setShowTranslationManager] = useState(false);
@@ -659,6 +661,20 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                 {scriptureSearchHits.map((hit) => (
                   <div
                     key={`${hit.book}-${hit.chapter}-${hit.verse}`}
+                    draggable
+                    onDragStart={(e) =>
+                      startLibraryDrag(e, {
+                        source: "library",
+                        kind: "scripture",
+                        scriptureRef: {
+                          book: hit.book,
+                          chapter: hit.chapter,
+                          verseStart: hit.verse,
+                          verseEnd: hit.verse,
+                          translation: hit.translation,
+                        },
+                      })
+                    }
                     onClick={() => {
                       setSelectedBook(hit.book);
                       setSelectedChapter(hit.chapter);
