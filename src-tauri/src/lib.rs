@@ -3,6 +3,7 @@ mod db;
 mod displays;
 mod event_bus;
 mod ew_importer;
+mod library;
 mod pipeline;
 mod remote_server;
 mod stt_whisper;
@@ -17,6 +18,11 @@ use ew_importer::{
     execute_ew_import, is_easyworship_running, run_ew_dry_run, EwDryRunReport,
     EwExecuteImportResult,
 };
+use library::{
+    check_drive_location, get_library_info, move_library_safely, pick_folder_dialog,
+    resolve_and_initialize_library_dir, DriveCheckResult, LibraryInfo, LibraryMoveResult,
+    DB_FILENAME,
+};
 use pipeline::{PipelineCoordinator, PipelineStatus};
 use remote_server::{build_remote_info, spawn_mobile_remote_http, RemoteServerInfo};
 use serde_json::Value;
@@ -29,9 +35,17 @@ pub struct AppState {
     pub db: Database,
     pub bus: EventBus,
     pub pipeline: PipelineCoordinator,
+    /// AppData directory — strictly for lightweight app configuration (`config.json`).
     pub app_data_dir: PathBuf,
-    pub models_dir: PathBuf,
+    /// Active Data Library directory — holds SQLite DB, song library, media/, backups/, models/.
+    pub library_dir: Mutex<PathBuf>,
     pub active_capture: Mutex<Option<ActiveCaptureHandle>>,
+}
+
+impl AppState {
+    pub fn current_library_dir(&self) -> PathBuf {
+        self.library_dir.lock().expect("library_dir lock poisoned").clone()
+    }
 }
 
 #[tauri::command]
@@ -61,8 +75,63 @@ fn db_delete_item(state: State<'_, AppState>, namespace: String, key: String) ->
 }
 
 #[tauri::command]
-fn db_backup(state: State<'_, AppState>, destination_path: String) -> Result<String, String> {
-    state.db.backup_to(PathBuf::from(destination_path))
+fn db_backup(
+    state: State<'_, AppState>,
+    destination_path: Option<String>,
+) -> Result<String, String> {
+    let dest = match destination_path {
+        Some(p) if !p.trim().is_empty() => PathBuf::from(p.trim()),
+        _ => {
+            let stamp = chrono::Local::now().format("%Y-%m-%d_%H%M%S");
+            state
+                .current_library_dir()
+                .join("backups")
+                .join(format!("jewel_city_live_backup_{}.db", stamp))
+        }
+    };
+    state.db.backup_to(dest)
+}
+
+#[tauri::command]
+fn library_get_info(app: AppHandle, state: State<'_, AppState>) -> LibraryInfo {
+    let lib_dir = state.current_library_dir();
+    let doc_dir = app.path().document_dir().ok();
+    get_library_info(&state.app_data_dir, &lib_dir, doc_dir)
+}
+
+#[tauri::command]
+fn library_check_drive(path: String) -> DriveCheckResult {
+    check_drive_location(&path)
+}
+
+#[tauri::command]
+fn library_move(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    destination_path: String,
+    allow_removable: bool,
+) -> Result<LibraryMoveResult, String> {
+    let mut lib_guard = state.library_dir.lock().map_err(|e| e.to_string())?;
+    let doc_dir = app.path().document_dir().ok();
+    let result = move_library_safely(
+        &state.app_data_dir,
+        &lib_guard,
+        &destination_path,
+        allow_removable,
+        &state.db,
+        doc_dir,
+    )?;
+    let new_dir = PathBuf::from(&result.new_path);
+    *lib_guard = new_dir.clone();
+    let _ = app.asset_protocol_scope().allow_directory(&new_dir, true);
+    Ok(result)
+}
+
+#[tauri::command]
+async fn library_pick_folder(initial_dir: Option<String>) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || pick_folder_dialog(initial_dir.as_deref()))
+        .await
+        .map_err(|e| format!("Folder dialog task failed: {}", e))?
 }
 
 #[tauri::command]
@@ -167,7 +236,8 @@ fn audio_list_devices() -> Result<Vec<AudioInputDeviceInfo>, String> {
 
 #[tauri::command]
 fn whisper_list_models(state: State<'_, AppState>) -> Vec<WhisperModelInfo> {
-    list_whisper_models(&state.models_dir)
+    let models_dir = state.current_library_dir().join("models");
+    list_whisper_models(&models_dir)
 }
 
 #[tauri::command]
@@ -182,10 +252,11 @@ fn audio_start_capture(
     if let Some(prev) = guard.take() {
         prev.stop();
     }
+    let models_dir = state.current_library_dir().join("models");
     let (pcm_tx, pcm_rx) = tokio::sync::mpsc::unbounded_channel();
     spawn_whisper_worker(
         app.clone(),
-        state.models_dir.clone(),
+        models_dir,
         whisper_model.unwrap_or_else(|| "base.en".to_string()),
         pcm_rx,
     );
@@ -235,9 +306,10 @@ fn ew_execute_import(
     import_media: bool,
     import_presentations: bool,
 ) -> Result<EwExecuteImportResult, String> {
+    let library_dir = state.current_library_dir();
     execute_ew_import(
         &source_dir,
-        &state.app_data_dir,
+        &library_dir,
         &existing_song_titles,
         import_songs,
         import_media,
@@ -253,9 +325,17 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .unwrap_or_else(|_| PathBuf::from("."));
-            let db_path = app_data_dir.join("jewel_city_live.db");
-            let models_dir = app_data_dir.join("models");
-            let db = Database::open(db_path).expect("Failed to open Jewel City Live SQLite database");
+            let doc_dir = app.path().document_dir().ok();
+
+            // Keep ONLY configuration (config.json) in AppData; store DB, media, backups & models in Data Library
+            let library_dir = resolve_and_initialize_library_dir(&app_data_dir, doc_dir);
+            let _ = app
+                .asset_protocol_scope()
+                .allow_directory(&library_dir, true);
+
+            let db_path = library_dir.join(DB_FILENAME);
+            let db =
+                Database::open(db_path).expect("Failed to open Jewel City Live SQLite database");
 
             let bus = EventBus::new(DEFAULT_BUS_PORT);
             // Bind LAN event bus + mobile remote HTTP server for hall Wi-Fi phone remote & Stage PC
@@ -267,7 +347,7 @@ pub fn run() {
                 bus,
                 pipeline: PipelineCoordinator::new(),
                 app_data_dir,
-                models_dir,
+                library_dir: Mutex::new(library_dir),
                 active_capture: Mutex::new(None),
             });
 
@@ -278,6 +358,10 @@ pub fn run() {
             db_upsert_item,
             db_delete_item,
             db_backup,
+            library_get_info,
+            library_check_drive,
+            library_move,
+            library_pick_folder,
             audit_append,
             audit_list,
             bus_publish,

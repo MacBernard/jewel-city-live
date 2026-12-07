@@ -941,7 +941,7 @@ fn build_report_md(
 
 pub fn execute_ew_import(
     source_dir_str: &str,
-    app_data_dir: &Path,
+    library_dir: &Path,
     existing_song_titles: &[String],
     import_songs: bool,
     import_media: bool,
@@ -973,7 +973,7 @@ pub fn execute_ew_import(
         }
     }
 
-    let media_dest_root = app_data_dir.join("media").join("ew_import");
+    let media_dest_root = library_dir.join("media").join("ew_import");
     let images_dest = media_dest_root.join("images");
     let videos_dest = media_dest_root.join("videos");
     let thumbs_dest = media_dest_root.join("thumbnails");

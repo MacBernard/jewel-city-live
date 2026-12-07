@@ -1,10 +1,14 @@
 import React, { useEffect, useState } from "react";
 import {
+  AlertTriangle,
+  ArrowRightLeft,
   CheckCircle2,
   Copy,
   Database,
   Download,
   ExternalLink,
+  FolderOpen,
+  HardDrive,
   Keyboard,
   Lock,
   Printer,
@@ -36,7 +40,23 @@ import {
   ShortcutActionId,
   ShortcutMap,
 } from "../lib/shortcuts";
-import { isTauriRuntime, tauriBackupDatabase, tauriGetRemoteInfo } from "../lib/tauriBridge";
+import {
+  defaultBackupFileForLibrary,
+  DEFAULT_LIBRARY_PATH,
+  DriveCheckResult,
+  formatBytes,
+  LibraryInfo,
+  validateLibraryMoveDestination,
+} from "../lib/librarySettings";
+import {
+  isTauriRuntime,
+  tauriBackupDatabase,
+  tauriGetRemoteInfo,
+  tauriLibraryCheckDrive,
+  tauriLibraryGetInfo,
+  tauriLibraryMove,
+  tauriLibraryPickFolder,
+} from "../lib/tauriBridge";
 
 interface SettingsAndShipModalProps {
   open: boolean;
@@ -51,6 +71,7 @@ interface SettingsAndShipModalProps {
   onRestoreBackup: (bundle: ChurchBackupBundle) => void;
   onRemotePinChange: (pin: string) => void;
   onOpenEasyWorshipImport: () => void;
+  onLibraryMoved?: () => void;
 }
 
 const CHECKLIST_STORAGE = "jcl_v1_sunday_checklist";
@@ -77,12 +98,21 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
   onRestoreBackup,
   onRemotePinChange,
   onOpenEasyWorshipImport,
+  onLibraryMoved,
 }) => {
   const [remoteInfo, setRemoteInfo] = useState<RemoteServerInfo | null>(null);
   const [pin, setPin] = useState(() => loadRemotePin());
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [capturingAction, setCapturingAction] = useState<ShortcutActionId | null>(null);
-  const [dbBackupPath, setDbBackupPath] = useState("C:\\JewelCityBackups\\jewel_city_live_backup.db");
+  const [libraryInfo, setLibraryInfo] = useState<LibraryInfo | null>(null);
+  const [targetLibraryPath, setTargetLibraryPath] = useState(DEFAULT_LIBRARY_PATH);
+  const [destDriveCheck, setDestDriveCheck] = useState<DriveCheckResult | null>(null);
+  const [confirmRemovableMove, setConfirmRemovableMove] = useState(false);
+  const [movingLibrary, setMovingLibrary] = useState(false);
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const [dbBackupPath, setDbBackupPath] = useState(() =>
+    defaultBackupFileForLibrary(DEFAULT_LIBRARY_PATH)
+  );
   const [checks, setChecks] = useState<Record<string, boolean>>(() => {
     try {
       return JSON.parse(localStorage.getItem(CHECKLIST_STORAGE) || "{}") as Record<string, boolean>;
@@ -94,10 +124,40 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
   useEffect(() => {
     if (!open) return;
     void (async () => {
-      const info = await tauriGetRemoteInfo();
+      const [info, lib] = await Promise.all([tauriGetRemoteInfo(), tauriLibraryGetInfo()]);
       setRemoteInfo(info);
+      setLibraryInfo(lib);
+      setTargetLibraryPath(lib.libraryPath);
+      setDestDriveCheck(lib.drive);
+      setConfirmRemovableMove(false);
+      setMoveError(null);
+      setDbBackupPath(defaultBackupFileForLibrary(lib.libraryPath));
     })();
   }, [open]);
+
+  // Live removable/network drive check whenever destination library path changes
+  useEffect(() => {
+    if (!open) return;
+    const trimmed = targetLibraryPath.trim();
+    if (!trimmed) {
+      setDestDriveCheck(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const check = await tauriLibraryCheckDrive(trimmed);
+          setDestDriveCheck(check);
+          if (!check.isRemovable) {
+            setConfirmRemovableMove(false);
+          }
+        } catch {
+          setDestDriveCheck(null);
+        }
+      })();
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [open, targetLibraryPath]);
 
   useEffect(() => {
     if (!capturingAction) return;
@@ -177,8 +237,73 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
     try {
       const savedPath = await tauriBackupDatabase(dbBackupPath);
       setStatusMsg(`SQLite database backed up to: ${savedPath}`);
+      const refreshed = await tauriLibraryGetInfo();
+      setLibraryInfo(refreshed);
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : "SQLite backup failed.");
+    }
+  };
+
+  const handleBrowseLibraryFolder = async () => {
+    try {
+      const picked = await tauriLibraryPickFolder(targetLibraryPath || libraryInfo?.libraryPath);
+      if (picked) {
+        setTargetLibraryPath(picked);
+        setMoveError(null);
+        setConfirmRemovableMove(false);
+      }
+    } catch (err) {
+      setMoveError(err instanceof Error ? err.message : "Unable to open folder dialog.");
+    }
+  };
+
+  const moveValidationError = libraryInfo
+    ? validateLibraryMoveDestination(libraryInfo.libraryPath, targetLibraryPath)
+    : null;
+
+  const isSameAsActive =
+    libraryInfo !== null &&
+    targetLibraryPath.trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase() ===
+      libraryInfo.libraryPath.trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+
+  const handleMoveLibrary = async () => {
+    if (!libraryInfo) return;
+    const validationErr = validateLibraryMoveDestination(libraryInfo.libraryPath, targetLibraryPath);
+    if (validationErr) {
+      setMoveError(validationErr);
+      return;
+    }
+    if (destDriveCheck?.isRemovable && !confirmRemovableMove) {
+      setMoveError(
+        "Destination is on a removable drive. Tick the confirmation checkbox to acknowledge the risk before moving."
+      );
+      return;
+    }
+    setMovingLibrary(true);
+    setMoveError(null);
+    try {
+      const result = await tauriLibraryMove(targetLibraryPath.trim(), confirmRemovableMove);
+      setLibraryInfo(result.info);
+      setTargetLibraryPath(result.newPath);
+      setDestDriveCheck(result.drive);
+      setConfirmRemovableMove(false);
+      setDbBackupPath(defaultBackupFileForLibrary(result.newPath));
+      const detailParts = [
+        `Data library safely moved to ${result.newPath}`,
+        `${result.filesCopied} file(s) (${formatBytes(result.bytesCopied)}) verified`,
+      ];
+      if (result.rewrittenRecords > 0) {
+        detailParts.push(`${result.rewrittenRecords} media/theme link(s) updated`);
+      }
+      if (result.cleanupNote) {
+        detailParts.push(result.cleanupNote);
+      }
+      setStatusMsg(detailParts.join(" • "));
+      onLibraryMoved?.();
+    } catch (err) {
+      setMoveError(err instanceof Error ? err.message : "Failed to move data library.");
+    } finally {
+      setMovingLibrary(false);
     }
   };
 
@@ -219,6 +344,178 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
               {statusMsg}
             </div>
           )}
+
+          {/* 0. Data Library Location Setting & Safe Move */}
+          <section className="rounded-xl border border-[#D4AF37]/35 bg-neutral-950/80 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-2 font-bold text-[#F0D78C]">
+                <HardDrive className="h-4 w-4" />
+                Data Library Location (Songs, Media, SQLite DB &amp; Backups)
+              </span>
+              {libraryInfo && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                    libraryInfo.drive.isRemovable
+                      ? "bg-amber-950/90 text-amber-300 border border-amber-500/60"
+                      : libraryInfo.drive.isNetwork
+                      ? "bg-amber-950/90 text-amber-300 border border-amber-500/60"
+                      : "bg-emerald-950/80 text-emerald-300 border border-emerald-600/40"
+                  }`}
+                >
+                  {libraryInfo.drive.isRemovable ? (
+                    <>
+                      <AlertTriangle className="h-3 w-3" />
+                      Removable Drive ({libraryInfo.drive.driveRoot || libraryInfo.drive.driveType})
+                    </>
+                  ) : libraryInfo.drive.isNetwork ? (
+                    <>
+                      <AlertTriangle className="h-3 w-3" />
+                      Network Drive
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-3 w-3" />
+                      Internal Drive ({libraryInfo.drive.driveRoot || "Local"})
+                    </>
+                  )}
+                </span>
+              )}
+            </div>
+
+            {libraryInfo && (
+              <>
+                <div className="rounded-lg border border-neutral-800 bg-neutral-900/70 p-2.5 space-y-1.5 text-[11px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-neutral-400">Active Library Folder:</span>
+                    <span className="font-mono text-[#FBF7F0] break-all">
+                      {libraryInfo.libraryPath}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 pt-1 border-t border-neutral-800/80 text-[10px] text-neutral-400">
+                    <div>
+                      SQLite DB (Songs/Schedules):{" "}
+                      <span className="font-mono text-neutral-200">
+                        jewel_city_live.db ({formatBytes(libraryInfo.dbBytes)})
+                      </span>
+                    </div>
+                    <div>
+                      Stored Files:{" "}
+                      <span className="text-neutral-200">
+                        {libraryInfo.mediaFileCount} media • {libraryInfo.backupFileCount} backups •{" "}
+                        {formatBytes(libraryInfo.totalBytes)} total
+                      </span>
+                    </div>
+                    <div className="sm:col-span-2">
+                      AppData (Config Only):{" "}
+                      <span className="font-mono text-neutral-300 break-all">
+                        {libraryInfo.configPath}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {libraryInfo.drive.warning && (
+                  <div className="flex items-start gap-2 rounded-lg border border-amber-500/60 bg-amber-950/50 px-3 py-2 text-[11px] text-amber-200">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                    <span>{libraryInfo.drive.warning}</span>
+                  </div>
+                )}
+
+                <div className="space-y-2 border-t border-neutral-800/80 pt-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-neutral-200">
+                      Move Data Library to Another Folder
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTargetLibraryPath(libraryInfo.defaultLibraryPath);
+                        setMoveError(null);
+                      }}
+                      className="text-[10px] text-[#F0D78C] underline-offset-2 hover:underline"
+                    >
+                      Use Default ({libraryInfo.defaultLibraryPath})
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      value={targetLibraryPath}
+                      onChange={(e) => {
+                        setTargetLibraryPath(e.target.value);
+                        setMoveError(null);
+                      }}
+                      placeholder={DEFAULT_LIBRARY_PATH}
+                      className="min-w-[240px] flex-1 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 font-mono text-[11px] text-[#FBF7F0] focus:border-[#D4AF37] focus:outline-none"
+                    />
+                    {isTauriRuntime() && (
+                      <button
+                        type="button"
+                        onClick={() => void handleBrowseLibraryFolder()}
+                        disabled={movingLibrary}
+                        className="flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-[11px] font-semibold text-neutral-100 hover:bg-neutral-700 disabled:opacity-50"
+                      >
+                        <FolderOpen className="h-3.5 w-3.5 text-[#D4AF37]" />
+                        Browse...
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleMoveLibrary()}
+                      disabled={
+                        movingLibrary ||
+                        isSameAsActive ||
+                        Boolean(moveValidationError) ||
+                        (Boolean(destDriveCheck?.isRemovable) && !confirmRemovableMove)
+                      }
+                      className="flex items-center gap-1.5 rounded-lg bg-[#D4AF37] px-3 py-1.5 text-[11px] font-bold text-[#24060F] hover:bg-[#e5c351] disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      <ArrowRightLeft className="h-3.5 w-3.5" />
+                      {movingLibrary ? "Moving & Verifying..." : "Move Library Safely"}
+                    </button>
+                  </div>
+
+                  {!isSameAsActive && moveValidationError && (
+                    <div className="text-[11px] text-rose-300">{moveValidationError}</div>
+                  )}
+
+                  {!isSameAsActive && destDriveCheck?.warning && (
+                    <div className="rounded-lg border border-amber-500/60 bg-amber-950/60 p-2.5 space-y-2 text-[11px] text-amber-200">
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                        <span>{destDriveCheck.warning}</span>
+                      </div>
+                      {destDriveCheck.isRemovable && (
+                        <label className="flex items-center gap-2 cursor-pointer font-semibold text-amber-100">
+                          <input
+                            type="checkbox"
+                            checked={confirmRemovableMove}
+                            onChange={(e) => setConfirmRemovableMove(e.target.checked)}
+                            className="accent-amber-400"
+                          />
+                          I understand this folder is on a removable drive and still want to move the library here.
+                        </label>
+                      )}
+                    </div>
+                  )}
+
+                  {moveError && (
+                    <div className="rounded-lg border border-rose-600/60 bg-rose-950/50 px-3 py-2 text-[11px] text-rose-200">
+                      {moveError}
+                    </div>
+                  )}
+
+                  <p className="text-[10px] text-neutral-500">
+                    Safe relocation runs a verified SQLite Online Backup + integrity check, copies{" "}
+                    <code className="text-neutral-300">media\</code>,{" "}
+                    <code className="text-neutral-300">backups\</code>, and{" "}
+                    <code className="text-neutral-300">models\</code>, updates stored media links and{" "}
+                    <code className="text-neutral-300">AppData\config.json</code>, and cleans up the old copy only after verification succeeds.
+                  </p>
+                </div>
+              </>
+            )}
+          </section>
 
           {/* 1. LAN Phone / Tablet Remote */}
           <section className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-4 space-y-3">

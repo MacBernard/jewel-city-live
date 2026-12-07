@@ -91,3 +91,10 @@
 - **Presentations (`Presentations.db` + `PresentationLayouts.db`):** Where original `.pptx` files exist on disk, renders slides offline to 1080p `.png` images via Windows PowerPoint COM automation into the media library; any EasyWorship-internal conversion (`.ewpx` or database-only `file_based = 0` presentations) is placed on a downloadable Markdown **Manual Follow-Up Report**.
 - **Scripture Exclusion:** Intentionally never extracts Bible texts from EasyWorship's store; Jewel City Live uses its own 18-translation scripture store.
 
+### 1.10 Configurable Data Library Location & Safe Relocation
+- **Config-Only AppData Split:** Only lightweight configuration (`config.json` storing `libraryPath`) resides in `%APPDATA%\com.jewelcity.live\`.
+- **Default Data Library Path:** Defaults to `<Documents>\Jewel City Live` (`C:\Users\bened\Documents\Jewel City Live`) containing `jewel_city_live.db` (songs, schedules, themes, audit logs), `media\`, `backups\`, and `models\`. One-time automatic migration copies any legacy AppData database/media safely on first run.
+- **Safe Move-Library Action (`library_move`):** Validates non-nested absolute destination without overwriting an existing DB, checkpoints WAL and copies SQLite via SQLite Online Backup API (`PRAGMA integrity_check == ok`), copies and verifies `media\`, `backups\`, and `models\`, rewrites stored media/theme URLs (plain + percent-encoded `asset.localhost`), hot-swaps the active DB handle & Tauri `asset_protocol_scope`, atomically updates `AppData\config.json`, and cleans up the old location only after verification succeeds.
+- **Removable Drive Protection (`library_check_drive`):** Uses Windows `GetDriveTypeW` + USB bus check for non-`C:` fixed volumes + UNC detection to warn prominently if the active or chosen destination folder sits on a removable/USB/network drive, requiring explicit confirmation before moving onto removable media.
+
+

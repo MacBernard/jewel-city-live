@@ -1,6 +1,15 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { AuditLogEntry, DisplayInfo, RemoteServerInfo } from "../types/domain";
 import { EwDryRunReport, EwExecuteImportResult } from "./ewImporter";
+import {
+  browserPreviewCheckDrive,
+  DriveCheckResult,
+  LibraryInfo,
+  LibraryMoveResult,
+  loadBrowserPreviewLibraryInfo,
+  saveBrowserPreviewLibraryPath,
+  validateLibraryMoveDestination,
+} from "./librarySettings";
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -122,11 +131,70 @@ export async function tauriGetRemoteInfo(): Promise<RemoteServerInfo | null> {
   }
 }
 
-export async function tauriBackupDatabase(destinationPath: string): Promise<string> {
+export async function tauriBackupDatabase(destinationPath?: string): Promise<string> {
   if (!isTauriRuntime()) {
     throw new Error("SQLite .db backup is available inside the native Windows Tauri app.");
   }
-  return invoke<string>("db_backup", { destinationPath });
+  return invoke<string>("db_backup", {
+    destinationPath: destinationPath?.trim() ? destinationPath.trim() : null,
+  });
+}
+
+export async function tauriLibraryGetInfo(): Promise<LibraryInfo> {
+  if (!isTauriRuntime()) {
+    return loadBrowserPreviewLibraryInfo();
+  }
+  return invoke<LibraryInfo>("library_get_info");
+}
+
+export async function tauriLibraryCheckDrive(path: string): Promise<DriveCheckResult> {
+  if (!isTauriRuntime()) {
+    return browserPreviewCheckDrive(path);
+  }
+  return invoke<DriveCheckResult>("library_check_drive", { path });
+}
+
+export async function tauriLibraryPickFolder(initialDir?: string): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<string | null>("library_pick_folder", {
+    initialDir: initialDir?.trim() ? initialDir.trim() : null,
+  });
+}
+
+export async function tauriLibraryMove(
+  destinationPath: string,
+  allowRemovable: boolean
+): Promise<LibraryMoveResult> {
+  if (!isTauriRuntime()) {
+    const current = loadBrowserPreviewLibraryInfo();
+    const err = validateLibraryMoveDestination(current.libraryPath, destinationPath);
+    if (err) throw new Error(err);
+    const drive = browserPreviewCheckDrive(destinationPath);
+    if (drive.isRemovable && !allowRemovable) {
+      throw new Error(drive.warning || "Removable drive confirmation required.");
+    }
+    const cleanDest = destinationPath.trim().replace(/[\\/]+$/, "");
+    saveBrowserPreviewLibraryPath(cleanDest);
+    const nextInfo = loadBrowserPreviewLibraryInfo();
+    return {
+      oldPath: current.libraryPath,
+      newPath: cleanDest,
+      filesCopied: 1,
+      bytesCopied: 0,
+      rewrittenRecords: 0,
+      oldFilesCleaned: true,
+      cleanupNote:
+        "Preview mode updated the saved path. Run inside the Windows .exe to physically relocate SQLite, media, and backups on disk.",
+      drive,
+      info: nextInfo,
+    };
+  }
+  return invoke<LibraryMoveResult>("library_move", {
+    destinationPath,
+    allowRemovable,
+  });
 }
 
 export async function tauriEwCheckProcess(): Promise<boolean> {

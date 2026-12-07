@@ -262,6 +262,34 @@ export const OperatorDeck: React.FC = () => {
     };
   }, []);
 
+  const hydrateCollectionsFromDb = useCallback(async () => {
+    const [loadedSongs, loadedThemes, loadedSchedules, loadedMedia, loadedArchives] =
+      await Promise.all([
+        loadCollection<Song>("songs", DEFAULT_SONGS),
+        loadCollection<ThemeConfig>("themes", DEFAULT_THEMES),
+        loadCollection<Schedule>("schedules", DEFAULT_SCHEDULES),
+        loadMediaAssets(),
+        loadCollection<SermonArchive>("sermon_archives", []),
+      ]);
+
+    setSongs(loadedSongs);
+    setThemes(loadedThemes);
+    const defTheme = loadedThemes.find((t) => t.isDefault) ?? loadedThemes[0];
+    if (defTheme) setActiveThemeId(defTheme.id);
+
+    setSchedules(loadedSchedules);
+    const savedSchedId = loadActiveScheduleId(loadedSchedules[0]?.id ?? DEFAULT_SCHEDULES[0].id);
+    const matched = loadedSchedules.find((s) => s.id === savedSchedId) ?? loadedSchedules[0];
+    if (matched) {
+      setActiveScheduleId(matched.id);
+      setSelectedItemIndex(
+        Math.min(matched.activeItemIndex ?? 0, Math.max(0, matched.items.length - 1))
+      );
+    }
+    setMedia(loadedMedia);
+    setSermonArchives(loadedArchives);
+  }, []);
+
   const activeSchedule = useMemo(
     () => schedules.find((s) => s.id === activeScheduleId) ?? schedules[0],
     [schedules, activeScheduleId]
@@ -2189,6 +2217,9 @@ export const OperatorDeck: React.FC = () => {
         }}
         onRemotePinChange={setRemotePin}
         onOpenEasyWorshipImport={() => setEwImportOpen(true)}
+        onLibraryMoved={() => {
+          void hydrateCollectionsFromDb();
+        }}
         onRestoreBackup={(bundle: ChurchBackupBundle) => {
           setSongs(bundle.songs);
           setSchedules(bundle.schedules);
