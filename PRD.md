@@ -1,10 +1,10 @@
-# Jewel City Live — Product Requirements Document (v1.6 · Pipeline Instructions Locked)
+# Jewel City Live — Product Requirements Document (v1.7 · Gap Analysis Locked)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe`)
 **App Name:** Jewel City Live
 **Desktop Shell:** Tauri 2 (Rust backend + React/TypeScript frontend)
-**Status:** Architectural decisions, translations, Quick-Find, operator experience, EasyWorship 7.4.0.7 migration, configurable Library Location, and Module 1 live scripture pipeline (with compiled `whisper.cpp` offline engine + Pass B Gemini feature flag) built & verified (Dec 7, 2026)
+**Status:** Architectural decisions, 18-translation store, Quick-Find, operator experience, EasyWorship 7.4.0.7 migration (async scan fix landed), configurable Library Location, Module 1 live scripture pipeline (`whisper.cpp` + Pass A + Pass B), and Dec 7 EasyWorship/Pewbeam gap analysis locked (v1.7)
 
 ---
 
@@ -18,7 +18,8 @@
 | **Livestream / OBS Output** | **Fast-follow** (post-v1 core) | Verse projection and booth reliability come first; OBS alpha/lower-thirds and NDI follow on the same output engine. |
 | **Booth Topology** | **Single booth PC, multi-monitor** | Operator console on Primary display, Fullscreen Main Output on Projector/LED display, Stage Display on Foldback display. Local WebSocket event bus already supports adding a second Stage PC over LAN later. |
 | **Phone Remote** | **Phase 4** | Local WebSocket event bus is built in Phase 1 so the mobile remote plugs straight in during Phase 4. |
-| **Library Location** | **User-configurable (`Documents\Jewel City Live` default)** | Resolved per logged-in Windows user at first run; holds SQLite DB, songs, media, backups, and models. Only `config.json` stays in AppData. First launch offers to use an existing library or pick a folder, plus safe Move-Library with removable-drive warning — making booth PC setup copy-and-launch. |
+| **Layout** | **Right column stacked + Center-only Preview (Dec 7)** | Preview renders in the center area only; right column is a resizable vertical stack of **LIVE OUTPUT** (top) over always-visible **LIVE TRANSCRIPTION** (bottom); AI Pipeline tab is configuration-only; Single/Grid/List view modes per operator in Preview and Live Output. |
+| **Library Location** | **User-configurable (`Documents\Jewel City Live` default)** | Resolved per logged-in Windows user at first run; holds SQLite DB, songs, media, backups, models, and logs. Only `config.json` stays in AppData. First launch offers to use an existing library or pick a folder, plus safe Move-Library with removable-drive warning — making booth PC setup copy-and-launch. |
 
 ---
 
@@ -47,10 +48,10 @@
 
 Permanent specs live in [`specs/`](./specs/):
 
-1. [`specs/01-live-scripture-pipeline.md`](./specs/01-live-scripture-pipeline.md) — Capture → Transcribe → Detect (Pass A offline + Pass B online) → Fetch → Project + Audit Log & Manual Fallback.
-2. [`specs/02-presentation-core.md`](./specs/02-presentation-core.md) — Song Library, Schedule Builder, Scripture Browser, Media Library, Jewel City Theme Engine, Stage Display, Multi-Monitor Output Engine, Operator Deck, Announcements & Urgent Alerts.
-3. [`specs/03-agentic-layer.md`](./specs/03-agentic-layer.md) — Lyric Following, Sermon-to-Slides, Sermon Archive (Notes/Quizzes/3-5-7 Day Devotionals), Toggleable Voice Commands, Urgent Alert Broadcast.
-4. [`specs/04-architecture-and-stack.md`](./specs/04-architecture-and-stack.md) — Tauri 2 Rust core, SQLite schema, Local WebSocket Event Bus protocol, Pipeline Engine Trait Boundary, Hardware & Licensing constraints.
+1. [`specs/01-live-scripture-pipeline.md`](./specs/01-live-scripture-pipeline.md) — Capture → Transcribe → Detect (Pass A offline regex + **Pass B2 offline local embeddings/vector index** + Pass B online Gemini) → Fetch → Project (operator-confirm, auto-project, **detection queue**) + Audit Log & Manual Fallback.
+2. [`specs/02-presentation-core.md`](./specs/02-presentation-core.md) — Song Library + **Song Audio/Split Tracks**, Schedule Builder, Scripture Browser (18 translations), Media Library (+ transport controls), Jewel City Theme Engine (**Theme Designer + export/import**), **Lower Thirds & Text Overlays**, Stage Display, Multi-Monitor Output Engine, Operator Deck, Announcements & Urgent Alerts.
+3. [`specs/03-agentic-layer.md`](./specs/03-agentic-layer.md) — Lyric Following, Sermon-to-Slides, Sermon Archive (Notes/Quizzes/3-5-7 Day Devotionals), Toggleable Voice Commands, Urgent Alert Broadcast, **First-Launch Guided Onboarding Tour**.
+4. [`specs/04-architecture-and-stack.md`](./specs/04-architecture-and-stack.md) — Tauri 2 Rust core, SQLite schema, Local WebSocket Event Bus protocol, Pipeline Engine Trait Boundary, Local Vector Index per installed translation, Hardware & Licensing constraints.
 
 ---
 
@@ -65,9 +66,33 @@ Permanent specs live in [`specs/`](./specs/):
 
 ---
 
-## 5. Locked Next Steps (v1.6 — Dec 7, 2026)
+## 5. Gap Analysis & Prioritized Fix List (v1.7 — Dec 7, 2026)
 
-1. **Prove the migration on the real library:** Close EasyWorship. Run the EasyWorship 7.4.0.7 importer against `C:\Users\Public\Documents\Softouch\Easyworship\JCC` in dry-run first, spot-check verse/chorus order and media counts, execute the real import, and work through EW-internal presentations on the Manual Follow-Up Report.
-2. **Light up the AI pipeline (Module 1 complete):** Native WASAPI selectable input device + live gain/dBFS meter + signal health, compiled `whisper.cpp` (`whisper-rs`) offline streaming engine with in-app model downloader (`tiny.en` / `base.en` / `small.en` / `medium.en`), Pass A offline spoken/written reference matcher, Pass B Gemini translation-aware detector (all 18 translations, silent until Gemini API key is pasted in Booth Settings), confirm-to-project (`Y`/`N` + per-service auto-project), and SQLite/CSV audit log. **Prerequisites:** paste Gemini API key from `aistudio.google.com` in Booth Settings; use laptop mic for testing today and direct mixer line-in on Sunday.
-3. **Leave dev mode:** Download and install the GitHub Actions-built Windows `.exe` / `.msi` installer (now compiled with `--features local-whisper`) on the booth PC and copy-and-launch the portable `Documents\Jewel City Live` data library folder.
-4. **The live rehearsal:** Run a full service on dual displays (`Extend` mode) at Wednesday Revelation Hour as the dress rehearsal, then Sunday 8:30 AM.
+Audited in code against EasyWorship's feature surface and Pewbeam's AI pipeline. Work one task at a time and verify each in the packaged Windows installer while holding the pipeline interface boundary (`Pass B2` slots into the detection interface without touching capture, transcription, or rendering).
+
+### P1 — Before the First Live Sunday
+1. **Pass B2 offline semantic/paraphrase detection:** Local embedding model + vector index over every verse of every installed translation, sub-second and 100% offline (Pass B Gemini remains on top as the deeper online reasoning pass).
+2. **Detection / Verse Queue:** Held AI detections queue up, can be previewed, reordered, and sent live (also covers EasyWorship-style verse stacking).
+3. **Theme Designer + export/import:** Visual theme editor with live slide preview, plus exporting and importing themes as JSON files.
+4. **Lower thirds and text overlays:** Name/title straps and topic straps projectable over any live content independently of the main slide flow.
+5. **Song audio & split tracks:** Attach audio files to songs with transport controls, section auto-advance, and L/R split-track balance (instruments vs vocals).
+6. **Onboarding tour:** First-launch guided tour walking a new volunteer through every panel of the console, restartable from Help.
+
+### P2 — Right Behind Them
+7. **Media transport controls:** Full play, pause, loop, and seek controls in both Preview and Live.
+8. **Slide transitions:** Configurable slide fade per theme.
+9. **Rich per-word formatting:** Bold, underline, size, and colour on selected words inside schedule item editors.
+10. **Connection health & idle timeout:** Explicit connection-health status indicator and idle timeout protecting the hall PC.
+11. **CCLI integration:** SongSelect search and licence usage reporting.
+
+### P3 — Later / Optional Fast-Follows
+12. **Watermark / persistent logo overlay** on outputs, **NDI output**, **OSC remote**, and **auto-update** (Ship phase).
+
+---
+
+## 6. Next Steps in Order (v1.7)
+
+1. **Verify packaged-build fixes in the installed `.exe`:** Confirm library selection → Preview, black logo Output window, reliable close button, HTML5 drag-and-drop, and the newly fixed async EasyWorship importer scan (commit `9ff5b9a`).
+2. **Prove EasyWorship migration on the real JCC library:** Close EasyWorship, run dry-run against `C:\Users\Public\Documents\Softouch\Easyworship\JCC`, verify song/media counts and verse breaks, execute real import, and handle manual follow-up presentations.
+3. **Work the P1 gap-analysis list one task at a time** (starting with Pass B2 offline semantic detection or whichever P1 item Benedict selects next), verifying each in a rebuilt Windows installer.
+4. **Live rehearsal:** Dual-display (`Extend` mode) dress rehearsal at Wednesday Revelation Hour, then Sunday 8:30 AM.
