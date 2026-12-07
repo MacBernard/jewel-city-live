@@ -178,9 +178,10 @@ pub fn spawn_wasapi_capture(
         let app_cb = app.clone();
         let name_cb = name_for_thread.clone();
         let err_fn = |err| eprintln!("[AudioCapture] WASAPI stream error: {}", err);
+        let stream_config: cpal::StreamConfig = supported_config.into();
 
         let stream_res = device.build_input_stream(
-            &supported_config.into(),
+            &stream_config,
             move |data: &[f32], _| {
                 let current_gain = gain_cb.lock().map(|g| *g).unwrap_or(1.0);
                 let pcm_16k = downmix_and_resample_to_16k(data, channels, sample_rate, current_gain);
