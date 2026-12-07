@@ -475,16 +475,11 @@ pub fn spawn_whisper_worker(
         #[cfg(feature = "local-whisper")]
         {
             if !diag.model_exists {
-                emit_loud_error(
-                    &app,
-                    &logger,
-                    &mut diag,
-                    "model_missing",
-                    format!(
-                        "Whisper model file missing at {} ({} bytes). Click 'Download Model' to install {}.",
-                        diag.model_path, diag.model_size_bytes, diag.model_id
-                    ),
+                let missing_msg = format!(
+                    "Whisper model file missing at {} ({} bytes). Click 'Download Model' to install {}.",
+                    diag.model_path, diag.model_size_bytes, diag.model_id
                 );
+                emit_loud_error(&app, &logger, &mut diag, "model_missing", missing_msg);
                 drain_with_chunk_telemetry(&mut pcm_rx, &mut diag, &app, &logger);
                 return;
             }
