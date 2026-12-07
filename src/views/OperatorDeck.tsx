@@ -1152,10 +1152,48 @@ export const OperatorDeck: React.FC = () => {
     recordTranscriptHistoryRef.current = recordTranscriptHistorySegment;
   }, [recordTranscriptHistorySegment]);
 
+  const lastTelemetryEmitAtRef = useRef<number>(0);
+  const quietSinceAtRef = useRef<number | null>(null);
+  const clipHoldUntilRef = useRef<number>(0);
+
   // Initialize Module 1 PipelineRunner once and stop cleanly on unmount
   useEffect(() => {
     const runner = new PipelineRunner(pipelineSettings, {
-      onTelemetry: (t) => setTelemetry(t),
+      onTelemetry: (t) => {
+        const now = performance.now();
+        // Smooth 10 Hz UI meter updates (instead of 50-100 Hz WASAPI bursts) + 2.5s quiet hysteresis
+        // so normal pauses between spoken words never cause the setup panel to flicker.
+        if (t.status === "idle" || t.status === "disconnected") {
+          quietSinceAtRef.current = null;
+          clipHoldUntilRef.current = 0;
+          lastTelemetryEmitAtRef.current = now;
+          setTelemetry(t);
+          return;
+        }
+        if (t.status === "clipping") {
+          clipHoldUntilRef.current = now + 1200;
+          quietSinceAtRef.current = null;
+        } else if (t.status === "below_gate" || t.status === "low") {
+          if (quietSinceAtRef.current === null) quietSinceAtRef.current = now;
+        } else {
+          quietSinceAtRef.current = null;
+        }
+        if (now - lastTelemetryEmitAtRef.current < 100) return;
+        lastTelemetryEmitAtRef.current = now;
+
+        let stabilizedStatus = t.status;
+        if (now < clipHoldUntilRef.current) {
+          stabilizedStatus = "clipping";
+        } else if (
+          (t.status === "below_gate" || t.status === "low") &&
+          quietSinceAtRef.current !== null &&
+          now - quietSinceAtRef.current < 2500
+        ) {
+          // Hold steady during brief natural pauses between words
+          stabilizedStatus = "good";
+        }
+        setTelemetry(stabilizedStatus === t.status ? t : { ...t, status: stabilizedStatus });
+      },
       onTranscript: (seg) => {
         setTranscripts((prev) => {
           const existingIdx = prev.findIndex((p) => p.id === seg.id);
@@ -3174,7 +3212,7 @@ export const OperatorDeck: React.FC = () => {
                         {isListening && (
                           <span
                             title={liveSignalHealth.hint ?? undefined}
-                            className={`rounded px-1 py-0.2 text-[9px] font-semibold ${
+                            className={`inline-block w-28 truncate text-center rounded px-1 py-0.2 text-[9px] font-semibold ${
                               telemetry.status === "clipping"
                                 ? "bg-red-950 text-red-300"
                                 : telemetry.status === "below_gate" || telemetry.status === "low"
@@ -3226,10 +3264,22 @@ export const OperatorDeck: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* BUG 13.1: Honest below-gate signal health hint */}
-                  {isListening && liveSignalHealth.hint && (
-                    <div className="shrink-0 rounded-md border border-amber-500/50 bg-amber-950/40 px-2 py-1 text-[10px] text-amber-200">
-                      {liveSignalHealth.hint}
+                  {/* Fixed-height single-line signal hint slot — never bounces layout while speaking */}
+                  {isListening && (
+                    <div
+                      title={liveSignalHealth.hint ?? undefined}
+                      className={`shrink-0 h-4 leading-4 truncate text-[10px] ${
+                        telemetry.status === "clipping"
+                          ? "text-red-300"
+                          : liveSignalHealth.hint
+                          ? "text-amber-300"
+                          : "text-neutral-500"
+                      }`}
+                    >
+                      {liveSignalHealth.hint ??
+                        `Audio level healthy (${telemetry.rmsDb.toFixed(0)} dBFS • gate ${(
+                          telemetry.vadThresholdDb ?? -48
+                        ).toFixed(0)} dB)`}
                     </div>
                   )}
 

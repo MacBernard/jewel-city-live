@@ -248,7 +248,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
               </button>
             </div>
             <span
-              className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${healthBadge()}`}
+              className={`shrink-0 w-32 truncate text-center rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${healthBadge()}`}
               title={signalHealth.hint ?? undefined}
             >
               {signalHealth.shortBadge}
@@ -290,11 +290,24 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
               <span className="w-9 text-right font-mono">{settings.inputGain.toFixed(1)}x</span>
             </label>
           </div>
-          {isListening && signalHealth.hint && (
-            <div className="rounded border border-amber-600/40 bg-amber-950/35 px-2 py-1 text-[10px] text-amber-200">
-              {signalHealth.hint}
-            </div>
-          )}
+          {/* Fixed-height single-line signal status slot — never mounts/unmounts so the setup panel never bounces */}
+          <div
+            title={signalHealth.hint ?? undefined}
+            className={`h-4 leading-4 truncate text-[10px] ${
+              !isListening
+                ? "text-neutral-500"
+                : telemetry.status === "clipping"
+                ? "text-red-300"
+                : signalHealth.hint
+                ? "text-amber-300"
+                : "text-emerald-400/90"
+            }`}
+          >
+            {!isListening
+              ? "Idle — click Listen to monitor live audio"
+              : signalHealth.hint ??
+                `Signal healthy (gate ${(telemetry.vadThresholdDb ?? -48).toFixed(0)} dBFS)`}
+          </div>
         </div>
 
         {/* Engine, Whisper Model & Projection Gate */}
