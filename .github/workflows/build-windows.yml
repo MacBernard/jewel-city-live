@@ -52,14 +52,13 @@ jobs:
       - name: Typecheck & build frontend (Vite)
         run: npm run build
 
-      - name: Setup LLVM/Clang & CMake for whisper.cpp (Windows)
+      - name: Setup LLVM/Clang for whisper.cpp (Windows)
         shell: pwsh
         run: |
           if (-not (Test-Path "C:\Program Files\LLVM\bin\libclang.dll")) {
             choco install llvm -y --no-progress
           }
           echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
-          echo "CMAKE_GENERATOR=Visual Studio 17 2022" >> $env:GITHUB_ENV
 
       - name: Build Tauri 2 Windows Installer (.exe & .msi)
         shell: pwsh
