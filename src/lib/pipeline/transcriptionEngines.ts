@@ -343,11 +343,13 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
   private hadSpeech = false;
   private inFlight = false;
   private stopped = false;
+  private consecutiveErrors = 0;
   private activeAbort: AbortController | null = null;
 
   async start(settings: PipelineSettings, callbacks: SttEngineCallbacks): Promise<void> {
     this.stopped = false;
     this.inFlight = false;
+    this.consecutiveErrors = 0;
     this.apiKey = settings.geminiApiKey.trim();
     this.callbacks = callbacks;
     this.pcmBuffer = [];
@@ -364,7 +366,7 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
       callbacks.onFailoverNeeded("Network offline — falling back to Offline Whisper.");
       return;
     }
-    callbacks.onStatus("Gemini Audio STT active (VAD-gated 4s chunks)");
+    callbacks.onStatus("Gemini Audio STT active (live 3s speech streaming)");
   }
 
   pushAudioPcm16(pcm: Int16Array, sampleRate: number, speechActive: boolean): void {
@@ -380,8 +382,8 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
       if (dropped) this.bufferedSamples -= dropped.length;
     }
 
-    // Flush every ~4 seconds of audio if speech was detected
-    const targetSamples = sampleRate * 4;
+    // Flush every ~3 seconds of audio if speech was detected
+    const targetSamples = sampleRate * 3;
     if (this.bufferedSamples >= targetSamples && !this.inFlight) {
       const merged = new Int16Array(this.bufferedSamples);
       let offset = 0;
@@ -402,9 +404,10 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
 
   private async transcribeChunk(pcm: Int16Array, sampleRate: number): Promise<void> {
     this.inFlight = true;
+    const t0 = performance.now();
     const controller = new AbortController();
     this.activeAbort = controller;
-    const timer = globalThis.setTimeout(() => controller.abort(), 10_000);
+    const timer = globalThis.setTimeout(() => controller.abort(), 12_000);
     try {
       const wav = encodePcm16ToWav(pcm, sampleRate);
       const b64 = arrayBufferToBase64(wav);
@@ -442,12 +445,22 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
       });
 
       if (!resp.ok) {
-        throw new Error(`Gemini Audio HTTP ${resp.status}`);
+        const fatalAuth = resp.status === 400 || resp.status === 401 || resp.status === 403;
+        const errText = `Gemini Audio HTTP ${resp.status}`;
+        if (fatalAuth) {
+          this.consecutiveErrors = 3;
+        }
+        throw new Error(errText);
       }
       const data = (await resp.json()) as {
         candidates?: { content?: { parts?: { text?: string }[] } }[];
       };
+      this.consecutiveErrors = 0;
+      const elapsedMs = Math.round(performance.now() - t0);
       const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
+      if (!this.stopped) {
+        this.callbacks?.onStatus(`Gemini Audio streaming live (${elapsedMs}ms)`);
+      }
       if (text && !this.stopped) {
         this.callbacks?.onTranscript({
           id: crypto.randomUUID(),
@@ -457,12 +470,18 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
           engine: "Gemini Audio",
         });
       }
-    } catch {
+    } catch (err) {
       if (!this.stopped) {
-        this.stopped = true;
-        this.callbacks?.onFailoverNeeded(
-          "Gemini Audio request failed — failing over to Offline Whisper."
-        );
+        this.consecutiveErrors += 1;
+        const msg = err instanceof Error ? err.message : "Gemini Audio request failed";
+        if (this.consecutiveErrors >= 3 || !navigator.onLine) {
+          this.stopped = true;
+          this.callbacks?.onFailoverNeeded(
+            `${msg} — failing over to Offline Whisper.`
+          );
+        } else {
+          this.callbacks?.onStatus(`Gemini Audio transient retry (${this.consecutiveErrors}/3): ${msg}`);
+        }
       }
     } finally {
       globalThis.clearTimeout(timer);

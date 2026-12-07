@@ -1325,26 +1325,43 @@ export const OperatorDeck: React.FC = () => {
       }
 
       const modelChanged = next.whisperModel !== pipelineSettings.whisperModel;
+      const sttModeChanged = next.sttMode !== pipelineSettings.sttMode;
+      const deviceChanged = next.selectedAudioDeviceId !== pipelineSettings.selectedAudioDeviceId;
       setPipelineSettings(next);
       savePipelineSettings(next);
       runnerRef.current?.updateSettings(next);
 
-      if (modelChanged && next.sttMode === "offline_whisper") {
-        const targetInfo = whisperModels.find((m) => m.id === next.whisperModel);
-        if (runnerRef.current?.isRunning()) {
+      if (sttModeChanged && next.sttMode !== "offline_whisper") {
+        // Clear stale Whisper worker state when switching to Gemini Audio or Deepgram
+        setWorkerDiagnostics((prev) =>
+          prev ? { ...prev, workerActive: false, activeWorkerModelId: null, loadState: "idle" } : prev
+        );
+      }
+
+      if (runnerRef.current?.isRunning() && (sttModeChanged || deviceChanged || (modelChanged && next.sttMode === "offline_whisper"))) {
+        if (next.sttMode === "offline_whisper") {
+          const targetInfo = whisperModels.find((m) => m.id === next.whisperModel);
           if (targetInfo?.installed) {
-            // Active Listen + installed model: cleanly restart worker with the new model immediately
             void runnerRef.current.start(next);
           } else {
-            // Active Listen + missing model: stop the old worker cleanly so no stale worker keeps running
             void runnerRef.current.stop().then(() => refreshWhisperModelCatalog(next.whisperModel));
           }
         } else {
-          void refreshWhisperModelCatalog(next.whisperModel);
+          // Immediately restart runner on the newly selected online engine (Gemini Audio / Deepgram) or device
+          void runnerRef.current.start(next);
         }
+      } else if (modelChanged && next.sttMode === "offline_whisper") {
+        void refreshWhisperModelCatalog(next.whisperModel);
       }
     },
-    [downloadingModelId, pipelineSettings.whisperModel, whisperModels, refreshWhisperModelCatalog]
+    [
+      downloadingModelId,
+      pipelineSettings.whisperModel,
+      pipelineSettings.sttMode,
+      pipelineSettings.selectedAudioDeviceId,
+      whisperModels,
+      refreshWhisperModelCatalog,
+    ]
   );
 
   const handleToggleListening = useCallback(async () => {

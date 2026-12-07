@@ -651,6 +651,11 @@ fn run_whisper_inference(
     params.set_language(Some("en"));
     params.set_n_threads(threads);
     params.set_no_context(true);
+    params.set_single_segment(true);
+    params.set_no_timestamps(true);
+    params.set_max_tokens(64);
+    params.set_temperature(0.0);
+    params.set_temperature_inc(0.0);
     params.set_suppress_blank(true);
     params.set_print_special(false);
     params.set_print_progress(false);
@@ -951,9 +956,10 @@ pub fn spawn_whisper_worker(
                 }
             };
 
+            // Use physical-core estimate (logical / 2) to avoid hyperthread thrashing on dual-core CPUs
             let threads = std::thread::available_parallelism()
-                .map(|n| (n.get().clamp(2, 6)) as i32)
-                .unwrap_or(4);
+                .map(|n| ((n.get() / 2).clamp(1, 4)) as i32)
+                .unwrap_or(2);
 
             let mut vad = AdaptiveVad::new();
             shared_vad.update_gate(vad.noise_floor_db, vad.trigger_threshold_db, false);
@@ -1010,9 +1016,22 @@ pub fn spawn_whisper_worker(
             let mut raw_in_window = 0u64;
             let mut gated_in_window = 0u64;
 
+            // Discard stale PCM chunks queued during model load so VAD calibrates on live audio
+            let mut drained_preload = 0usize;
+            while pcm_rx.try_recv().is_ok() {
+                drained_preload += 1;
+            }
+            if drained_preload > 0 {
+                exit_guard.logger.log(&format!(
+                    "[worker={}] Discarded {} stale pre-load PCM chunks before VAD calibration.",
+                    worker_instance_id, drained_preload
+                ));
+            }
+
             // Bug 16 #5: Post-READY capture-wiring guard state
             let mut zero_raw_since: Option<Instant> = Some(Instant::now());
             let mut capture_wiring_warned = false;
+            let mut last_inference_ms: u128 = 0;
 
             loop {
                 let samples = match pcm_rx.recv_timeout(Duration::from_secs(1)) {
@@ -1226,8 +1245,11 @@ pub fn spawn_whisper_worker(
                             emit_diagnostics(&app, &diag);
                         } else {
                             diag.inference_attempts += 1;
+                            emit_diagnostics(&app, &diag);
                             let inf_t0 = Instant::now();
-                            match run_whisper_inference(&mut state, &utterance_buf, threads) {
+                            let inf_res = run_whisper_inference(&mut state, &utterance_buf, threads);
+                            last_inference_ms = inf_t0.elapsed().as_millis();
+                            match inf_res {
                                 Ok(Some(text)) => {
                                     diag.transcripts_emitted += 1;
                                     diag.last_error = None;
@@ -1280,6 +1302,7 @@ pub fn spawn_whisper_worker(
                 }
 
                 if has_voiced_speech
+                    && last_inference_ms <= 1500
                     && utterance_buf.len() >= MIN_PARTIAL_SAMPLES
                     && samples_since_partial >= PARTIAL_STEP_SAMPLES
                 {
@@ -1292,8 +1315,11 @@ pub fn spawn_whisper_worker(
                         continue;
                     }
                     diag.inference_attempts += 1;
+                    emit_diagnostics(&app, &diag);
                     let inf_t0 = Instant::now();
-                    match run_whisper_inference(&mut state, &utterance_buf, threads) {
+                    let inf_res = run_whisper_inference(&mut state, &utterance_buf, threads);
+                    last_inference_ms = inf_t0.elapsed().as_millis();
+                    match inf_res {
                         Ok(Some(text)) => {
                             if text != last_emitted_partial {
                                 last_emitted_partial = text.clone();

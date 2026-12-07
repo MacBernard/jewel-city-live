@@ -466,7 +466,7 @@ fn audio_start_capture(
     let worker_instance_id = next_worker_instance_id();
     let worker_exited = Arc::new(AtomicBool::new(false));
     let shared_vad = Arc::new(SharedVadState::new());
-    let (pcm_tx, pcm_rx) = std::sync::mpsc::channel();
+    let (pcm_tx, pcm_rx) = std::sync::mpsc::sync_channel(128);
     spawn_whisper_worker(
         app.clone(),
         library_dir,

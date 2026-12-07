@@ -226,7 +226,7 @@ pub fn spawn_wasapi_capture(
     worker_instance_id: String,
     worker_exited: Arc<AtomicBool>,
     shared_vad: Arc<SharedVadState>,
-    pcm_tx: std::sync::mpsc::Sender<Vec<f32>>,
+    pcm_tx: std::sync::mpsc::SyncSender<Vec<f32>>,
 ) -> Result<ActiveCaptureHandle, String> {
     let host = cpal::default_host();
     let device = if let Some(ref wanted) = device_name_filter {
@@ -275,24 +275,30 @@ pub fn spawn_wasapi_capture(
                 compute_signal_health_with_gate(&pcm_16k, vad_gate);
             vad_cb.record_capture_frame(rms_db);
 
-            if pcm_tx.send(pcm_16k).is_err() {
-                let fails = vad_cb.record_send_failure();
-                if fails == 1 || fails % 50 == 0 {
-                    let msg = format!(
-                        "PCM channel broken: Whisper worker ({}) stopped receiving audio ({} chunks dropped). Check model status and restart Listen.",
-                        model_cb, fails
-                    );
-                    eprintln!("[AudioCapture] {}", msg);
-                    let _ = app_cb.emit(
-                        crate::stt_whisper::TRANSCRIPT_ERROR_TOPIC,
-                        crate::stt_whisper::NativeTranscriptErrorPayload {
-                            stage: "pcm_channel".to_string(),
-                            message: msg,
-                            model_id: model_cb.clone(),
-                            model_path: String::new(),
-                            timestamp_ms: chrono::Utc::now().timestamp_millis(),
-                        },
-                    );
+            match pcm_tx.try_send(pcm_16k) {
+                Ok(()) => {}
+                Err(std::sync::mpsc::TrySendError::Full(_)) => {
+                    // Bounded backpressure: worker is busy loading or decoding; drop stale frame cleanly
+                }
+                Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+                    let fails = vad_cb.record_send_failure();
+                    if fails == 1 || fails % 50 == 0 {
+                        let msg = format!(
+                            "PCM channel broken: Whisper worker ({}) stopped receiving audio ({} chunks dropped). Check model status and restart Listen.",
+                            model_cb, fails
+                        );
+                        eprintln!("[AudioCapture] {}", msg);
+                        let _ = app_cb.emit(
+                            crate::stt_whisper::TRANSCRIPT_ERROR_TOPIC,
+                            crate::stt_whisper::NativeTranscriptErrorPayload {
+                                stage: "pcm_channel".to_string(),
+                                message: msg,
+                                model_id: model_cb.clone(),
+                                model_path: String::new(),
+                                timestamp_ms: chrono::Utc::now().timestamp_millis(),
+                            },
+                        );
+                    }
                 }
             }
 
