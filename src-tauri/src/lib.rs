@@ -8,6 +8,7 @@ mod media_index;
 mod pipeline;
 mod remote_server;
 mod stt_whisper;
+mod transcripts;
 
 use audio_capture::{
     list_audio_input_devices, spawn_wasapi_capture, ActiveCaptureHandle, AudioInputDeviceInfo,
@@ -45,8 +46,12 @@ use std::time::{Duration, Instant};
 use stt_whisper::{
     append_pipeline_log, download_whisper_model, emit_diagnostics, emit_loud_error_public,
     list_whisper_models, next_worker_instance_id, probe_whisper_diagnostics, spawn_whisper_worker,
-    LastCalibrationRecord, NativeTranscriptErrorPayload, WhisperModelInfo,
-    WorkerDiagnosticsPayload, TRANSCRIPT_ERROR_TOPIC,
+    validate_model_file_size, LastCalibrationRecord, NativeTranscriptErrorPayload,
+    WhisperModelInfo, WorkerDiagnosticsPayload, TRANSCRIPT_ERROR_TOPIC,
+};
+use transcripts::{
+    list_transcript_days, load_transcript_day, upsert_transcript_session, DailyTranscriptFile,
+    TranscriptDaySummary, TranscriptSessionRecord,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -434,11 +439,12 @@ fn audio_start_capture(
 
     let chosen_model = whisper_model.unwrap_or_else(|| "base.en".to_string());
 
-    // Bug 13.2: Validate compiled feature & model file BEFORE starting WASAPI capture.
-    // Never start capturing and silently drain the channel forever when the model is missing.
+    // Bug 13.2 & Bug 16 #1: Validate compiled feature, model presence, AND exact byte-size integrity
+    // BEFORE starting WASAPI capture or attempting any WhisperContext load.
     let mut precheck = probe_whisper_diagnostics(&library_dir, &chosen_model, None, None);
     if !precheck.local_whisper_compiled {
         let msg = "Offline whisper.cpp is NOT compiled into this build (Cargo feature `local-whisper` disabled).".to_string();
+        precheck.load_state = "failed".to_string();
         emit_loud_error_public(&app, &library_dir, &mut precheck, "feature_check", msg.clone());
         return Err(msg);
     }
@@ -447,14 +453,20 @@ fn audio_start_capture(
             "Whisper model {} is not downloaded (expected at {}). Click Download {} or switch to an installed model.",
             precheck.model_id, precheck.model_path, precheck.model_id
         );
+        precheck.load_state = "failed".to_string();
         emit_loud_error_public(&app, &library_dir, &mut precheck, "model_missing", msg.clone());
         return Err(msg);
+    }
+    if let Err(corrupt_msg) = validate_model_file_size(&chosen_model, precheck.model_size_bytes) {
+        precheck.load_state = "failed".to_string();
+        emit_loud_error_public(&app, &library_dir, &mut precheck, "model_corrupt", corrupt_msg.clone());
+        return Err(corrupt_msg);
     }
 
     let worker_instance_id = next_worker_instance_id();
     let worker_exited = Arc::new(AtomicBool::new(false));
     let shared_vad = Arc::new(SharedVadState::new());
-    let (pcm_tx, pcm_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (pcm_tx, pcm_rx) = std::sync::mpsc::channel();
     spawn_whisper_worker(
         app.clone(),
         library_dir,
@@ -503,6 +515,30 @@ fn audio_set_gain(state: State<'_, AppState>, gain: f32) -> Result<(), String> {
         handle.set_gain(gain);
     }
     Ok(())
+}
+
+#[tauri::command]
+fn transcript_upsert_session(
+    state: State<'_, AppState>,
+    session: TranscriptSessionRecord,
+) -> Result<TranscriptDaySummary, String> {
+    let library_dir = state.current_library_dir();
+    upsert_transcript_session(&library_dir, session)
+}
+
+#[tauri::command]
+fn transcript_list_days(state: State<'_, AppState>) -> Result<Vec<TranscriptDaySummary>, String> {
+    let library_dir = state.current_library_dir();
+    list_transcript_days(&library_dir)
+}
+
+#[tauri::command]
+fn transcript_load_day(
+    state: State<'_, AppState>,
+    date: String,
+) -> Result<Option<DailyTranscriptFile>, String> {
+    let library_dir = state.current_library_dir();
+    load_transcript_day(&library_dir, &date)
 }
 
 #[tauri::command]
@@ -662,6 +698,9 @@ pub fn run() {
             audio_start_capture,
             audio_stop_capture,
             audio_set_gain,
+            transcript_upsert_session,
+            transcript_list_days,
+            transcript_load_day,
             ew_check_process,
             ew_dry_run,
             ew_execute_import,

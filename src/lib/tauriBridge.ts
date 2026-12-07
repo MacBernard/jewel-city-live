@@ -1,5 +1,13 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { AuditLogEntry, DisplayInfo, MediaAsset, RemoteServerInfo } from "../types/domain";
+import {
+  AuditLogEntry,
+  DailyTranscriptFile,
+  DisplayInfo,
+  MediaAsset,
+  RemoteServerInfo,
+  TranscriptDaySummary,
+  TranscriptSessionRecord,
+} from "../types/domain";
 import { EwDryRunReport, EwExecuteImportResult } from "./ewImporter";
 import {
   browserPreviewCheckDrive,
@@ -289,7 +297,10 @@ export interface WhisperModelStatus {
   id: string;
   filename: string;
   sizeMb: number;
+  expectedBytes?: number;
+  actualBytes?: number;
   installed: boolean;
+  integrityOk?: boolean;
   path: string;
   compiled: boolean;
 }
@@ -305,6 +316,8 @@ export interface ModelDownloadProgress {
   status: "downloading" | "completed" | "error";
 }
 
+export type WorkerLoadState = "idle" | "loading" | "ready" | "stuck" | "failed";
+
 export interface WorkerDiagnostics {
   activeCargoFeatures: string;
   localWhisperCompiled: boolean;
@@ -312,9 +325,13 @@ export interface WorkerDiagnostics {
   workerInstanceId: string | null;
   activeWorkerModelId: string | null;
   workerActive: boolean;
+  loadState: WorkerLoadState;
+  loadElapsedMs: number;
   modelPath: string;
   modelExists: boolean;
   modelSizeBytes: number;
+  modelExpectedBytes: number;
+  modelIntegrityOk: boolean;
   modelLoaded: boolean;
   modelLoadError: string | null;
   chunksTotal: number;
@@ -394,9 +411,13 @@ export async function tauriWhisperDiagnosticsProbe(
       workerInstanceId: null,
       activeWorkerModelId: null,
       workerActive: false,
+      loadState: "idle",
+      loadElapsedMs: 0,
       modelPath: `(Browser Preview — native models load from Data Library\\models\\ggml-${modelId}.bin)`,
       modelExists: false,
       modelSizeBytes: 0,
+      modelExpectedBytes: 0,
+      modelIntegrityOk: false,
       modelLoaded: false,
       modelLoadError: null,
       chunksTotal: 0,
@@ -475,4 +496,23 @@ export async function tauriGetAppApiKeys(): Promise<LocalAppApiKeys | null> {
 export async function tauriSetAppApiKeys(keys: LocalAppApiKeys): Promise<LocalAppApiKeys | null> {
   if (!isTauriRuntime()) return null;
   return invoke<LocalAppApiKeys>("app_config_set_api_keys", { keys });
+}
+
+export async function tauriTranscriptUpsertSession(
+  session: TranscriptSessionRecord
+): Promise<TranscriptDaySummary | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<TranscriptDaySummary>("transcript_upsert_session", { session });
+}
+
+export async function tauriTranscriptListDays(): Promise<TranscriptDaySummary[] | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<TranscriptDaySummary[]>("transcript_list_days");
+}
+
+export async function tauriTranscriptLoadDay(
+  date: string
+): Promise<DailyTranscriptFile | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<DailyTranscriptFile | null>("transcript_load_day", { date });
 }

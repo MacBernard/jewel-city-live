@@ -76,10 +76,13 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
 
   const textAlign = rule.align;
 
-  // Adapt body font size subtly for very long scriptures so nothing ever overflows
-  const bodyLength = slide?.body ? stripRichMarkup(slide.body).length : 0;
+  // Item 17: Use preview-cached Auto-Fit font size & balanced arrangement when available (zero reflow flash)
+  const displayBody = slide?.arrangedBody ?? slide?.body ?? "";
+  const bodyLength = displayBody ? stripRichMarkup(displayBody).length : 0;
   const lengthAdjustment =
-    slide?.kind === "scripture"
+    slide?.autoFitApplied && slide.fittedFontSizePx
+      ? 1
+      : slide?.kind === "scripture"
       ? bodyLength > 260
         ? 0.78
         : bodyLength > 180
@@ -89,7 +92,9 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       ? 0.84
       : 1;
 
-  const computedBodySize = Math.max(9, Math.round(rule.fontSizePx * scaleFactor * lengthAdjustment));
+  const baseBodyRefPx =
+    slide?.autoFitApplied && slide.fittedFontSizePx ? slide.fittedFontSizePx : rule.fontSizePx;
+  const computedBodySize = Math.max(9, Math.round(baseBodyRefPx * scaleFactor * lengthAdjustment));
   const computedHeadingSize = Math.max(10, Math.round(rule.fontSizePx * 0.62 * scaleFactor));
   const computedFooterSize = Math.max(8, Math.round(rule.fontSizePx * 0.44 * scaleFactor));
 
@@ -211,7 +216,9 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             <img
               src={slide.mediaPosterSrc}
               alt={slide.label}
-              className="absolute inset-0 h-full w-full object-contain bg-black"
+              className={`absolute inset-0 h-full w-full object-contain ${
+                slide.isPresentationSlide ? "" : "bg-black"
+              }`}
             />
           ) : (
             <div className="absolute inset-0 flex flex-col items-center justify-center bg-neutral-950 p-[6%] text-center text-[#FBF7F0]">
@@ -234,7 +241,9 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           <img
             src={slide.mediaSrc}
             alt={slide.label}
-            className="absolute inset-0 h-full w-full object-contain bg-black"
+            className={`absolute inset-0 h-full w-full object-contain ${
+              slide.isPresentationSlide ? "" : "bg-black"
+            }`}
           />
         );
       })()}
@@ -303,7 +312,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               textShadow: rule.textShadow ? "0 3px 18px rgba(0,0,0,0.75)" : undefined,
             }}
           >
-            {renderRichSlideText(slide.body)}
+            {renderRichSlideText(displayBody)}
           </div>
 
           {slide.footer && (

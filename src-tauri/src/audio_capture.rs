@@ -35,6 +35,8 @@ pub struct SharedVadState {
     vad_threshold_db_x10: AtomicI32,
     calibrated: AtomicBool,
     pcm_send_failures: AtomicU64,
+    capture_frames_sent: AtomicU64,
+    capture_last_rms_db_x10: AtomicI32,
 }
 
 impl SharedVadState {
@@ -44,6 +46,8 @@ impl SharedVadState {
             vad_threshold_db_x10: AtomicI32::new(-480), // -48.0 dBFS default before calibration
             calibrated: AtomicBool::new(false),
             pcm_send_failures: AtomicU64::new(0),
+            capture_frames_sent: AtomicU64::new(0),
+            capture_last_rms_db_x10: AtomicI32::new(-600),
         }
     }
 
@@ -61,6 +65,20 @@ impl SharedVadState {
         self.vad_threshold_db_x10
             .store((vad_threshold_db * 10.0).round() as i32, Ordering::Relaxed);
         self.calibrated.store(calibrated, Ordering::Relaxed);
+    }
+
+    pub fn record_capture_frame(&self, rms_db: f32) {
+        self.capture_frames_sent.fetch_add(1, Ordering::Relaxed);
+        self.capture_last_rms_db_x10
+            .store((rms_db * 10.0).round() as i32, Ordering::Relaxed);
+    }
+
+    pub fn capture_frames_sent(&self) -> u64 {
+        self.capture_frames_sent.load(Ordering::Relaxed)
+    }
+
+    pub fn capture_last_rms_db(&self) -> f32 {
+        self.capture_last_rms_db_x10.load(Ordering::Relaxed) as f32 / 10.0
     }
 
     pub fn record_send_failure(&self) -> u64 {
@@ -208,7 +226,7 @@ pub fn spawn_wasapi_capture(
     worker_instance_id: String,
     worker_exited: Arc<AtomicBool>,
     shared_vad: Arc<SharedVadState>,
-    pcm_tx: tokio::sync::mpsc::UnboundedSender<Vec<f32>>,
+    pcm_tx: std::sync::mpsc::Sender<Vec<f32>>,
 ) -> Result<ActiveCaptureHandle, String> {
     let host = cpal::default_host();
     let device = if let Some(ref wanted) = device_name_filter {
@@ -255,6 +273,7 @@ pub fn spawn_wasapi_capture(
             let noise_floor = vad_cb.noise_floor_db();
             let (rms_db, peak_db, status, speech_active) =
                 compute_signal_health_with_gate(&pcm_16k, vad_gate);
+            vad_cb.record_capture_frame(rms_db);
 
             if pcm_tx.send(pcm_16k).is_err() {
                 let fails = vad_cb.record_send_failure();

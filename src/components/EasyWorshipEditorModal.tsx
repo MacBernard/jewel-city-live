@@ -192,6 +192,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
   const [title, setTitle] = useState("");
   const [subtitle, setSubtitle] = useState("");
   const [themeId, setThemeId] = useState("");
+  const [autoFit, setAutoFit] = useState(true);
   const [itemStyleOverride, setItemStyleOverride] = useState<SlideStyleOverride>({});
   const [styleScope, setStyleScope] = useState<"item" | "section">("item");
   const [activeSlideIdx, setActiveSlideIdx] = useState(0);
@@ -243,6 +244,9 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
       setTitle(editingItem.title);
       setSubtitle(editingItem.subtitle ?? "");
       setThemeId(editingItem.themeId ?? "");
+      setAutoFit(
+        editingItem.autoFit !== false && !editingItem.styleOverride?.fontSizePx
+      );
       setItemStyleOverride({
         ...(editingItem.styleOverride ?? {}),
         textColor: editingItem.styleOverride?.textColor ?? editingItem.textColorOverride,
@@ -317,6 +321,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
 
     // Fresh creation defaults by mode
     setThemeId("");
+    setAutoFit(true);
     setItemStyleOverride({});
     setSubtitle("");
 
@@ -442,6 +447,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
           styleOverride: cleanStyleOverride(sec.styleOverride),
         })),
         themeId: themeId || undefined,
+        autoFit,
         styleOverride: cleanedItemStyle,
         textColorOverride: cleanedItemStyle?.textColor,
         accentColorOverride: cleanedItemStyle?.accentColor,
@@ -467,6 +473,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
         },
         customScriptureText: useCustomScriptureText ? customScriptureText : undefined,
         themeId: themeId || undefined,
+        autoFit,
         styleOverride: cleanedItemStyle,
         textColorOverride: cleanedItemStyle?.textColor,
         accentColorOverride: cleanedItemStyle?.accentColor,
@@ -510,6 +517,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
       subtitle:
         subtitle.trim() || (effectiveMode === "presentation" ? "Presentation Deck" : undefined),
       themeId: themeId || undefined,
+      autoFit,
       styleOverride: cleanedItemStyle,
       textColorOverride: cleanedItemStyle?.textColor,
       accentColorOverride: cleanedItemStyle?.accentColor,
@@ -531,6 +539,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
     title,
     subtitle,
     themeId,
+    autoFit,
     itemStyleOverride,
     songAuthor,
     songSections,
@@ -804,6 +813,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
         songId: linkedSongId,
         customSongSections: saveSongToLibraryFlag ? undefined : cleanedSections,
         themeId: themeId || undefined,
+        autoFit,
         styleOverride: cleanedItemStyle,
         textColorOverride: cleanedItemStyle?.textColor,
         accentColorOverride: cleanedItemStyle?.accentColor,
@@ -836,6 +846,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
         },
         customScriptureText: useCustomScriptureText ? customScriptureText.trim() : undefined,
         themeId: themeId || undefined,
+        autoFit,
         styleOverride: cleanedItemStyle,
         textColorOverride: cleanedItemStyle?.textColor,
         accentColorOverride: cleanedItemStyle?.accentColor,
@@ -910,6 +921,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
         subtitle.trim() ||
         (effectiveMode === "presentation" ? `Presentation (${validSlides.length} slides)` : undefined),
       themeId: themeId || undefined,
+      autoFit,
       styleOverride: cleanedItemStyle,
       textColorOverride: cleanedItemStyle?.textColor,
       accentColorOverride: cleanedItemStyle?.accentColor,
@@ -1840,7 +1852,29 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                       <Palette className="h-3.5 w-3.5" />
                       EasyWorship Theme, Font &amp; Background Overrides
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !autoFit;
+                          setAutoFit(next);
+                          if (next) {
+                            // Clear manual font-size override when re-enabling Auto-fit
+                            setItemStyleOverride((prev) => ({ ...prev, fontSizePx: undefined }));
+                            if (styleScope === "section") {
+                              patchStyleOverride({ fontSizePx: undefined });
+                            }
+                          }
+                        }}
+                        title="Automatically fit text within theme margins, balance line wraps, and split long blocks across slides"
+                        className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold transition ${
+                          autoFit && !currentStyleTarget.fontSizePx
+                            ? "border-emerald-500/60 bg-emerald-950/60 text-emerald-300"
+                            : "border-neutral-700 bg-neutral-900 text-neutral-400 hover:text-white"
+                        }`}
+                      >
+                        Auto-fit: {autoFit && !currentStyleTarget.fontSizePx ? "ON" : "OFF"}
+                      </button>
                       {supportsSectionScope && (
                         <div className="flex rounded-md border border-neutral-700 bg-neutral-900 p-0.5 text-[10px]">
                           <button
@@ -1914,7 +1948,13 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                     </label>
                     <label className="flex flex-col gap-1">
                       <span className="text-[10px] text-neutral-400">
-                        Font Size ({currentStyleTarget.fontSizePx ? `${currentStyleTarget.fontSizePx}px` : "Inherit"})
+                        Font Size (
+                        {currentStyleTarget.fontSizePx
+                          ? `${currentStyleTarget.fontSizePx}px manual`
+                          : autoFit
+                          ? "Auto-fit"
+                          : "Theme default"}
+                        )
                       </span>
                       <div className="flex items-center gap-1.5">
                         <input
@@ -1922,17 +1962,26 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                           min={24}
                           max={96}
                           step={2}
-                          value={currentStyleTarget.fontSizePx ?? 56}
-                          onChange={(e) =>
-                            patchStyleOverride({ fontSizePx: Number(e.target.value) })
+                          value={
+                            currentStyleTarget.fontSizePx ??
+                            currentPreviewSlide?.fittedFontSizePx ??
+                            56
                           }
+                          onChange={(e) => {
+                            // Manual font-size override disables auto-fit for this item only
+                            setAutoFit(false);
+                            patchStyleOverride({ fontSizePx: Number(e.target.value) });
+                          }}
                           className="flex-1 accent-blue-500"
                         />
                         {currentStyleTarget.fontSizePx && (
                           <button
                             type="button"
-                            onClick={() => patchStyleOverride({ fontSizePx: undefined })}
-                            className="text-[10px] text-neutral-400 hover:text-white"
+                            onClick={() => {
+                              patchStyleOverride({ fontSizePx: undefined });
+                              setAutoFit(true);
+                            }}
+                            className="text-[10px] text-blue-300 hover:text-white"
                           >
                             Auto
                           </button>

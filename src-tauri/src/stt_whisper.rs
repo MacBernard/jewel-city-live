@@ -5,6 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
+    mpsc::{self, RecvTimeoutError},
     Arc, Mutex,
 };
 use std::time::{Duration, Instant};
@@ -22,6 +23,11 @@ pub const TRANSCRIPT_TOPIC: &str = "pipeline://transcript";
 pub const DIAGNOSTICS_TOPIC: &str = "pipeline://diagnostics";
 pub const TRANSCRIPT_ERROR_TOPIC: &str = "pipeline://transcript_error";
 pub const MODEL_DOWNLOAD_PROGRESS_TOPIC: &str = "pipeline://model_download_progress";
+
+/// Bug 16: Hard watchdog timeout (90s) for WhisperContext::new_with_params + create_state.
+pub const MODEL_LOAD_WATCHDOG_SECS: u64 = 90;
+/// Bug 16: Post-READY capture-wiring guard window (10s with 0.0 raw chunks/s while meter is active).
+pub const POST_READY_ZERO_CHUNKS_WARN_SECS: u64 = 10;
 
 static WORKER_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -47,7 +53,10 @@ pub struct WhisperModelInfo {
     pub id: String,
     pub filename: String,
     pub size_mb: u32,
+    pub expected_bytes: u64,
+    pub actual_bytes: u64,
     pub installed: bool,
+    pub integrity_ok: bool,
     pub path: String,
     pub compiled: bool,
 }
@@ -103,9 +112,15 @@ pub struct WorkerDiagnosticsPayload {
     /// The model the ACTIVE running worker is actually executing (`None` when stopped/failed)
     pub active_worker_model_id: Option<String>,
     pub worker_active: bool,
+    /// Explicit load lifecycle state (Bug 16): "idle" | "loading" | "ready" | "stuck" | "failed"
+    pub load_state: String,
+    /// Elapsed milliseconds spent loading the current model
+    pub load_elapsed_ms: u64,
     pub model_path: String,
     pub model_exists: bool,
     pub model_size_bytes: u64,
+    pub model_expected_bytes: u64,
+    pub model_integrity_ok: bool,
     pub model_loaded: bool,
     pub model_load_error: Option<String>,
     /// Legacy alias for `chunks_raw_total`
@@ -138,12 +153,49 @@ pub struct WorkerDiagnosticsPayload {
     pub log_path: String,
 }
 
-const KNOWN_MODELS: [(&str, &str, u32); 4] = [
-    ("tiny.en", "ggml-tiny.en.bin", 75),
-    ("base.en", "ggml-base.en.bin", 142),
-    ("small.en", "ggml-small.en.bin", 466),
-    ("medium.en", "ggml-medium.en.bin", 1500),
+/// Official `ggerganov/whisper.cpp` GGML model size-integrity table (Bug 16).
+/// Tuple: (model_id, filename, display_size_mb, exact_known_good_bytes)
+pub const KNOWN_MODELS: [(&str, &str, u32, u64); 4] = [
+    ("tiny.en", "ggml-tiny.en.bin", 75, 77_704_715),
+    ("base.en", "ggml-base.en.bin", 142, 147_964_211),
+    ("small.en", "ggml-small.en.bin", 466, 487_614_201),
+    ("medium.en", "ggml-medium.en.bin", 1500, 1_533_774_781),
 ];
+
+/// Looks up the known-good exact byte size for a model in `KNOWN_MODELS`.
+pub fn expected_model_size_bytes(model_id: &str) -> Option<u64> {
+    KNOWN_MODELS
+        .iter()
+        .find(|(id, _, _, _)| *id == model_id)
+        .map(|(_, _, _, bytes)| *bytes)
+}
+
+/// Bug 16 #1: Validates a ggml model file's byte size against the known-good table BEFORE load.
+/// Fails loudly on missing, truncated, or corrupt files so WhisperContext never hangs on bad data.
+pub fn validate_model_file_size(model_id: &str, actual_bytes: u64) -> Result<(), String> {
+    if actual_bytes == 0 {
+        return Err(format!(
+            "Whisper model {} file is missing or empty (0 bytes) — download the model first.",
+            model_id
+        ));
+    }
+    if let Some(expected) = expected_model_size_bytes(model_id) {
+        if actual_bytes != expected {
+            return Err(format!(
+                "Whisper model {} file is incomplete/corrupt ({} bytes on disk, expected {} bytes) — re-download the model.",
+                model_id, actual_bytes, expected
+            ));
+        }
+        return Ok(());
+    }
+    if actual_bytes < 1_000_000 {
+        return Err(format!(
+            "Whisper model {} file is incomplete/corrupt ({} bytes) — re-download the model.",
+            model_id, actual_bytes
+        ));
+    }
+    Ok(())
+}
 
 pub fn is_whisper_compiled() -> bool {
     cfg!(feature = "local-whisper")
@@ -160,8 +212,8 @@ pub fn active_cargo_features_label() -> String {
 pub fn resolve_model_file(models_dir: &Path, model_id: &str) -> PathBuf {
     KNOWN_MODELS
         .iter()
-        .find(|(id, _, _)| *id == model_id)
-        .map(|(_, f, _)| models_dir.join(f))
+        .find(|(id, _, _, _)| *id == model_id)
+        .map(|(_, f, _, _)| models_dir.join(f))
         .unwrap_or_else(|| models_dir.join("ggml-base.en.bin"))
 }
 
@@ -225,7 +277,7 @@ impl Drop for WorkerExitGuard {
     }
 }
 
-/// Immediately inspects active Cargo features, exact model path/existence, and active worker model/id.
+/// Immediately inspects active Cargo features, exact model path/integrity, and active worker model/id.
 pub fn probe_whisper_diagnostics(
     library_dir: &Path,
     model_id: &str,
@@ -235,7 +287,9 @@ pub fn probe_whisper_diagnostics(
     let models_dir = library_dir.join("models");
     let model_file = resolve_model_file(&models_dir, model_id);
     let model_size_bytes = fs::metadata(&model_file).map(|m| m.len()).unwrap_or(0);
-    let model_exists = model_size_bytes > 1_000_000;
+    let model_expected_bytes = expected_model_size_bytes(model_id).unwrap_or(0);
+    let model_exists = model_size_bytes > 0;
+    let model_integrity_ok = validate_model_file_size(model_id, model_size_bytes).is_ok();
     let log_path = library_dir
         .join("logs")
         .join("transcription_pipeline.log")
@@ -250,9 +304,13 @@ pub fn probe_whisper_diagnostics(
         worker_instance_id,
         active_worker_model_id,
         worker_active,
+        load_state: if worker_active { "loading" } else { "idle" }.to_string(),
+        load_elapsed_ms: 0,
         model_path: model_file.to_string_lossy().to_string(),
         model_exists,
         model_size_bytes,
+        model_expected_bytes,
+        model_integrity_ok,
         model_loaded: false,
         model_load_error: None,
         chunks_total: 0,
@@ -282,16 +340,18 @@ pub fn list_whisper_models(models_dir: &Path) -> Vec<WhisperModelInfo> {
     let compiled = is_whisper_compiled();
     KNOWN_MODELS
         .iter()
-        .map(|(id, filename, size_mb)| {
+        .map(|(id, filename, size_mb, expected_bytes)| {
             let full_path = models_dir.join(filename);
-            let installed = fs::metadata(&full_path)
-                .map(|m| m.len() > 1_000_000)
-                .unwrap_or(false);
+            let actual_bytes = fs::metadata(&full_path).map(|m| m.len()).unwrap_or(0);
+            let integrity_ok = validate_model_file_size(id, actual_bytes).is_ok();
             WhisperModelInfo {
                 id: (*id).to_string(),
                 filename: (*filename).to_string(),
                 size_mb: *size_mb,
-                installed,
+                expected_bytes: *expected_bytes,
+                actual_bytes,
+                installed: integrity_ok,
+                integrity_ok,
                 path: full_path.to_string_lossy().to_string(),
                 compiled,
             }
@@ -300,15 +360,15 @@ pub fn list_whisper_models(models_dir: &Path) -> Vec<WhisperModelInfo> {
 }
 
 /// Downloads the EXACT requested `whisper.cpp` GGML model into `<library_dir>\models\` atomically,
-/// streaming live MB download progress on `pipeline://model_download_progress`.
+/// verifies exact byte-size integrity before finalizing, and streams live MB progress.
 pub fn download_whisper_model(
     app: &AppHandle,
     models_dir: &Path,
     model_id: &str,
 ) -> Result<WhisperModelInfo, String> {
-    let (_, filename, size_mb) = KNOWN_MODELS
+    let (_, filename, size_mb, expected_bytes) = KNOWN_MODELS
         .iter()
-        .find(|(id, _, _)| *id == model_id)
+        .find(|(id, _, _, _)| *id == model_id)
         .ok_or_else(|| format!("Unknown Whisper model id: {}", model_id))?;
 
     fs::create_dir_all(models_dir)
@@ -324,7 +384,7 @@ pub fn download_whisper_model(
         "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{}",
         filename
     );
-    let expected_total_bytes = (*size_mb as u64) * 1_048_576;
+    let expected_total_bytes = (*expected_bytes).max((*size_mb as u64) * 1_048_576);
 
     let emit_progress = |downloaded_bytes: u64, status: &str| {
         let total = expected_total_bytes.max(downloaded_bytes).max(1);
@@ -337,7 +397,7 @@ pub fn download_whisper_model(
                 downloaded_bytes,
                 total_bytes: total,
                 downloaded_mb: downloaded_bytes as f32 / 1_048_576.0,
-                total_mb: *size_mb as f32,
+                total_mb: total as f32 / 1_048_576.0,
                 percent: if status == "completed" { 100.0 } else { pct },
                 status: status.to_string(),
             },
@@ -410,13 +470,10 @@ pub fn download_whisper_model(
     }
 
     let downloaded_size = fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
-    if downloaded_size < 1_000_000 {
+    if let Err(integrity_err) = validate_model_file_size(model_id, downloaded_size) {
         let _ = fs::remove_file(&tmp);
         emit_progress(downloaded_size, "error");
-        return Err(format!(
-            "Downloaded model file {} was incomplete ({} bytes). Please retry.",
-            filename, downloaded_size
-        ));
+        return Err(integrity_err);
     }
 
     if target.exists() {
@@ -433,7 +490,10 @@ pub fn download_whisper_model(
         id: model_id.to_string(),
         filename: (*filename).to_string(),
         size_mb: *size_mb,
+        expected_bytes: *expected_bytes,
+        actual_bytes: downloaded_size,
         installed: true,
+        integrity_ok: true,
         path: target.to_string_lossy().to_string(),
         compiled: is_whisper_compiled(),
     })
@@ -531,8 +591,6 @@ impl AdaptiveVad {
     }
 }
 
-/// Strips Whisper near-silence sound-effect hallucinations like `(water rushing)`,
-/// `(wind blowing)`, `[BLANK_AUDIO]`, `(static)`, `(sighing)`, etc.
 #[cfg(feature = "local-whisper")]
 fn clean_whisper_text(raw: &str) -> String {
     let trimmed = raw.trim();
@@ -540,7 +598,6 @@ fn clean_whisper_text(raw: &str) -> String {
         return String::new();
     }
 
-    // Remove parenthetical & bracketed non-speech stage/sound hallucinations
     let mut stripped = String::with_capacity(trimmed.len());
     let mut paren_depth = 0u32;
     let mut bracket_depth = 0u32;
@@ -659,7 +716,12 @@ fn emit_loud_error(
     let wid = diag.worker_instance_id.as_deref().unwrap_or("none");
     logger.log(&format!("ERROR [worker={} stage={}]: {}", wid, stage, message));
     diag.last_error = Some(message.clone());
-    if stage == "model_load" || stage == "state_init" || stage == "model_missing" {
+    if stage == "model_load"
+        || stage == "state_init"
+        || stage == "model_missing"
+        || stage == "model_corrupt"
+        || stage == "load_watchdog_timeout"
+    {
         diag.model_load_error = Some(message.clone());
     }
     emit_diagnostics(app, diag);
@@ -684,11 +746,11 @@ fn emit_loud_error(
 }
 
 /// Consumes 16 kHz mono f32 PCM chunks from WASAPI capture on a dedicated worker thread,
-/// with Dec 7 production hardening:
-/// - Unique `worker_instance_id` tagged on every diagnostics emit and log line
-/// - Guaranteed `WORKER EXIT` logging with reason + `worker_exited` flag on every shutdown path
-/// - Calibration sanity check (> 12 dB noise-floor shift within 60s -> loud anomaly alert)
-/// - Hallucination guard dropping utterances whose audio sat at/below calibrated floor for most of their length
+/// with Bug 16 hardening:
+/// 1. Pre-load byte-size integrity check against `KNOWN_MODELS`
+/// 2. 90-second load watchdog running `WhisperContext::new_with_params + create_state` on `spawn_blocking`
+/// 3. Live `loadState` (`loading` / `ready` / `stuck` / `failed`) + elapsed ms logging
+/// 4. Post-READY 10s CAPTURE-WIRING guard via 1-second `recv_timeout` polling
 pub fn spawn_whisper_worker(
     app: AppHandle,
     library_dir: PathBuf,
@@ -697,7 +759,7 @@ pub fn spawn_whisper_worker(
     worker_exited: Arc<AtomicBool>,
     last_calibration: Arc<Mutex<Option<LastCalibrationRecord>>>,
     shared_vad: Arc<SharedVadState>,
-    mut pcm_rx: tokio::sync::mpsc::UnboundedReceiver<Vec<f32>>,
+    pcm_rx: mpsc::Receiver<Vec<f32>>,
 ) {
     std::thread::spawn(move || {
         let mut exit_guard = WorkerExitGuard {
@@ -718,13 +780,15 @@ pub fn spawn_whisper_worker(
             Some(worker_instance_id.clone()),
         );
         exit_guard.logger.log(&format!(
-            "=== WORKER START [worker={}] features=[{}] model_id={} path={} exists={} bytes={} topic={} ===",
+            "=== WORKER START [worker={}] features=[{}] model_id={} path={} exists={} bytes={} expected={} integrity={} topic={} ===",
             worker_instance_id,
             diag.active_cargo_features,
             diag.model_id,
             diag.model_path,
             diag.model_exists,
             diag.model_size_bytes,
+            diag.model_expected_bytes,
+            diag.model_integrity_ok,
             diag.transcript_topic
         ));
         emit_diagnostics(&app, &diag);
@@ -733,6 +797,7 @@ pub fn spawn_whisper_worker(
         {
             diag.worker_active = false;
             diag.active_worker_model_id = None;
+            diag.load_state = "failed".to_string();
             emit_loud_error(
                 &app,
                 &exit_guard.logger,
@@ -740,16 +805,18 @@ pub fn spawn_whisper_worker(
                 "feature_check",
                 "Offline whisper.cpp is NOT compiled into this build (Cargo feature `local-whisper` disabled).".to_string(),
             );
-            let _ = (&model_file, &shared_vad, &last_calibration, &mut pcm_rx);
+            let _ = (&model_file, &shared_vad, &last_calibration, &pcm_rx);
             exit_guard.set_reason("feature_disabled");
             return;
         }
 
         #[cfg(feature = "local-whisper")]
         {
+            // Bug 16 #1: Integrity check BEFORE any WhisperContext load attempt
             if !diag.model_exists {
                 diag.worker_active = false;
                 diag.active_worker_model_id = None;
+                diag.load_state = "failed".to_string();
                 let missing_msg = format!(
                     "Whisper model {} is missing at {} ({} bytes). Download {} or pick an installed model.",
                     diag.model_id, diag.model_path, diag.model_size_bytes, diag.model_id
@@ -758,59 +825,129 @@ pub fn spawn_whisper_worker(
                 exit_guard.set_reason("model_missing");
                 return;
             }
+            if let Err(corrupt_msg) = validate_model_file_size(&model_id, diag.model_size_bytes) {
+                diag.worker_active = false;
+                diag.active_worker_model_id = None;
+                diag.load_state = "failed".to_string();
+                emit_loud_error(&app, &exit_guard.logger, &mut diag, "model_corrupt", corrupt_msg);
+                exit_guard.set_reason("model_corrupt");
+                return;
+            }
+
+            // Bug 16 #2 & #4: Load WhisperContext + create_state on spawn_blocking under a 90s watchdog,
+            // logging exact elapsed ms on both start and completion.
+            let load_started = Instant::now();
+            diag.load_state = "loading".to_string();
+            diag.load_elapsed_ms = 0;
+            emit_diagnostics(&app, &diag);
 
             exit_guard.logger.log(&format!(
-                "[worker={}] Loading WhisperContext ({}) from {}...",
+                "[worker={}] Loading WhisperContext ({}) from {} (elapsed=0ms, watchdog={}s)...",
                 worker_instance_id,
                 model_id,
-                model_file.display()
+                model_file.display(),
+                MODEL_LOAD_WATCHDOG_SECS
             ));
-            let mut ctx_params = whisper_rs::WhisperContextParameters::default();
-            ctx_params.use_gpu(false);
-            let ctx = match whisper_rs::WhisperContext::new_with_params(
-                &model_file.to_string_lossy(),
-                ctx_params,
-            ) {
-                Ok(c) => {
-                    exit_guard
-                        .logger
-                        .log(&format!("[worker={}] WhisperContext loaded (CPU mode).", worker_instance_id));
-                    c
-                }
-                Err(e) => {
-                    diag.worker_active = false;
-                    diag.active_worker_model_id = None;
-                    emit_loud_error(
-                        &app,
-                        &exit_guard.logger,
-                        &mut diag,
-                        "model_load",
+
+            let (load_tx, load_rx) =
+                mpsc::channel::<Result<(whisper_rs::WhisperContext, whisper_rs::WhisperState), String>>();
+            let model_path_for_loader = model_file.to_string_lossy().to_string();
+            let model_id_for_loader = model_id.clone();
+
+            tauri::async_runtime::spawn_blocking(move || {
+                let mut ctx_params = whisper_rs::WhisperContextParameters::default();
+                ctx_params.use_gpu(false);
+                let res = whisper_rs::WhisperContext::new_with_params(&model_path_for_loader, ctx_params)
+                    .map_err(|e| {
                         format!(
                             "Failed to load Whisper model {} from {}: {:?}",
-                            model_id,
-                            model_file.display(),
-                            e
-                        ),
-                    );
-                    exit_guard.set_reason("model_load_failed");
-                    return;
-                }
-            };
+                            model_id_for_loader, model_path_for_loader, e
+                        )
+                    })
+                    .and_then(|ctx| {
+                        let state = ctx.create_state().map_err(|e| {
+                            format!("Failed to create Whisper inference state: {:?}", e)
+                        })?;
+                        Ok((ctx, state))
+                    });
+                let _ = load_tx.send(res);
+            });
 
-            let mut state = match ctx.create_state() {
-                Ok(s) => s,
-                Err(e) => {
-                    diag.worker_active = false;
-                    diag.active_worker_model_id = None;
-                    emit_loud_error(
-                        &app,
-                        &exit_guard.logger,
-                        &mut diag,
-                        "state_init",
-                        format!("Failed to create Whisper inference state: {:?}", e),
-                    );
-                    exit_guard.set_reason("state_init_failed");
-                    return;
+            let watchdog_limit = Duration::from_secs(MODEL_LOAD_WATCHDOG_SECS);
+            let (_ctx, mut state) = loop {
+                match load_rx.recv_timeout(Duration::from_secs(1)) {
+                    Ok(Ok(pair)) => {
+                        let elapsed_ms = load_started.elapsed().as_millis() as u64;
+                        diag.load_elapsed_ms = elapsed_ms;
+                        exit_guard.logger.log(&format!(
+                            "[worker={}] WhisperContext loaded ({} CPU mode) in {}ms.",
+                            worker_instance_id, model_id, elapsed_ms
+                        ));
+                        break pair;
+                    }
+                    Ok(Err(load_err)) => {
+                        let elapsed_ms = load_started.elapsed().as_millis() as u64;
+                        diag.load_elapsed_ms = elapsed_ms;
+                        diag.worker_active = false;
+                        diag.active_worker_model_id = None;
+                        diag.load_state = "failed".to_string();
+                        emit_loud_error(
+                            &app,
+                            &exit_guard.logger,
+                            &mut diag,
+                            "model_load",
+                            format!("{} (failed after {}ms)", load_err, elapsed_ms),
+                        );
+                        exit_guard.set_reason("model_load_failed");
+                        return;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => {
+                        let elapsed_ms = load_started.elapsed().as_millis() as u64;
+                        diag.load_elapsed_ms = elapsed_ms;
+                        diag.worker_active = false;
+                        diag.active_worker_model_id = None;
+                        diag.load_state = "failed".to_string();
+                        emit_loud_error(
+                            &app,
+                            &exit_guard.logger,
+                            &mut diag,
+                            "model_load",
+                            format!(
+                                "Whisper model loader thread crashed for {} after {}ms — re-download the model.",
+                                model_id, elapsed_ms
+                            ),
+                        );
+                        exit_guard.set_reason("model_loader_panicked");
+                        return;
+                    }
+                    Err(RecvTimeoutError::Timeout) => {
+                        let elapsed = load_started.elapsed();
+                        let elapsed_ms = elapsed.as_millis() as u64;
+                        diag.load_elapsed_ms = elapsed_ms;
+                        if elapsed >= watchdog_limit {
+                            diag.worker_active = false;
+                            diag.active_worker_model_id = None;
+                            diag.load_state = "stuck".to_string();
+                            let timeout_msg = format!(
+                                "model load hung for {} after {}s ({}ms) — restart Listen or re-download the model",
+                                model_id, MODEL_LOAD_WATCHDOG_SECS, elapsed_ms
+                            );
+                            emit_loud_error(
+                                &app,
+                                &exit_guard.logger,
+                                &mut diag,
+                                "load_watchdog_timeout",
+                                timeout_msg,
+                            );
+                            exit_guard.set_reason("load_watchdog_timeout");
+                            return;
+                        }
+                        // Update UI elapsed load time every second so LOADING -> STUCK is always honest
+                        if elapsed >= Duration::from_secs(60) {
+                            diag.load_state = "stuck".to_string();
+                        }
+                        emit_diagnostics(&app, &diag);
+                    }
                 }
             };
 
@@ -822,6 +959,7 @@ pub fn spawn_whisper_worker(
             shared_vad.update_gate(vad.noise_floor_db, vad.trigger_threshold_db, false);
 
             diag.model_loaded = true;
+            diag.load_state = "ready".to_string();
             diag.worker_active = true;
             diag.active_worker_model_id = Some(model_id.clone());
             diag.model_load_error = None;
@@ -832,16 +970,16 @@ pub fn spawn_whisper_worker(
             emit_diagnostics(&app, &diag);
 
             exit_guard.logger.log(&format!(
-                "[worker={}] Worker READY: model={} threads={} initial_floor={:.1}dB initial_gate={:.1}dB topic={}",
-                worker_instance_id, model_id, threads, vad.noise_floor_db, vad.trigger_threshold_db, TRANSCRIPT_TOPIC
+                "[worker={}] Worker READY: model={} load_ms={} threads={} initial_floor={:.1}dB initial_gate={:.1}dB topic={}",
+                worker_instance_id, model_id, diag.load_elapsed_ms, threads, vad.noise_floor_db, vad.trigger_threshold_db, TRANSCRIPT_TOPIC
             ));
 
             let _ = app.emit(
                 "pipeline://status",
                 NativePipelineStatusPayload {
                     message: format!(
-                        "Offline whisper.cpp ({} • {}) loaded ({} threads) — calibrating adaptive noise floor...",
-                        model_id, worker_instance_id, threads
+                        "Offline whisper.cpp ({} • {}) loaded in {}ms ({} threads) — calibrating adaptive noise floor...",
+                        model_id, worker_instance_id, diag.load_elapsed_ms, threads
                     ),
                     engine: engine_label.clone(),
                     ready: true,
@@ -853,8 +991,6 @@ pub fn spawn_whisper_worker(
             const PARTIAL_STEP_SAMPLES: usize = 19_200;
             const PAUSE_FINALIZE_SAMPLES: usize = 10_400;
             const MAX_UTTERANCE_SAMPLES: usize = 16_000 * 5;
-            // Dec 7 hallucination guard: require >= 35% of utterance chunks strictly above floor+4dB
-            // and utterance peak >= floor+5dB before spending Whisper inference
             const HALLUCINATION_FLOOR_MARGIN_DB: f32 = 4.0;
             const HALLUCINATION_PEAK_MARGIN_DB: f32 = 5.0;
             const HALLUCINATION_MIN_VOICED_RATIO: f32 = 0.35;
@@ -874,7 +1010,59 @@ pub fn spawn_whisper_worker(
             let mut raw_in_window = 0u64;
             let mut gated_in_window = 0u64;
 
-            while let Some(samples) = pcm_rx.blocking_recv() {
+            // Bug 16 #5: Post-READY capture-wiring guard state
+            let mut zero_raw_since: Option<Instant> = Some(Instant::now());
+            let mut capture_wiring_warned = false;
+
+            loop {
+                let samples = match pcm_rx.recv_timeout(Duration::from_secs(1)) {
+                    Ok(s) => {
+                        zero_raw_since = None;
+                        capture_wiring_warned = false;
+                        s
+                    }
+                    Err(RecvTimeoutError::Timeout) => {
+                        // 1 second elapsed with zero PCM chunks arriving at the worker
+                        diag.chunks_raw_per_sec = 0.0;
+                        diag.chunks_per_sec = 0.0;
+                        diag.chunks_gated_per_sec = 0.0;
+                        diag.pcm_send_failures = shared_vad.send_failures();
+
+                        let started_zero = *zero_raw_since.get_or_insert_with(Instant::now);
+                        let capture_frames = shared_vad.capture_frames_sent();
+                        let capture_rms = shared_vad.capture_last_rms_db();
+
+                        if !capture_wiring_warned
+                            && started_zero.elapsed() >= Duration::from_secs(POST_READY_ZERO_CHUNKS_WARN_SECS)
+                            && capture_frames > 0
+                        {
+                            capture_wiring_warned = true;
+                            let warn_msg = format!(
+                                "CAPTURE-WIRING warning: Worker [{} • {}] is READY but received 0.0 raw chunks/s for {}s while WASAPI capture meter is active ({} frames sent, last {:.1} dBFS). Restart Listen.",
+                                worker_instance_id,
+                                model_id,
+                                started_zero.elapsed().as_secs(),
+                                capture_frames,
+                                capture_rms
+                            );
+                            exit_guard.logger.log(&format!("WARNING [CAPTURE-WIRING]: {}", warn_msg));
+                            let _ = app.emit(
+                                TRANSCRIPT_ERROR_TOPIC,
+                                NativeTranscriptErrorPayload {
+                                    stage: "capture_wiring".to_string(),
+                                    message: warn_msg,
+                                    model_id: diag.model_id.clone(),
+                                    model_path: diag.model_path.clone(),
+                                    timestamp_ms: chrono::Utc::now().timestamp_millis(),
+                                },
+                            );
+                        }
+                        emit_diagnostics(&app, &diag);
+                        continue;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => break,
+                };
+
                 diag.chunks_raw_total += 1;
                 diag.chunks_total = diag.chunks_raw_total;
                 raw_in_window += 1;
@@ -896,7 +1084,6 @@ pub fn spawn_whisper_worker(
                         worker_instance_id, vad.noise_floor_db, vad.trigger_threshold_db, vad.release_threshold_db
                     ));
 
-                    // Dec 7 hardening #4: Calibration sanity check (> 12 dB shift within 60s)
                     if let Ok(mut prev_cal) = last_calibration.lock() {
                         if let Some(ref prev) = *prev_cal {
                             let elapsed_secs = prev.calibrated_at.elapsed().as_secs();
@@ -1021,7 +1208,6 @@ pub fn spawn_whisper_worker(
 
                 if should_finalize {
                     if utterance_buf.len() >= MIN_FINALIZE_SAMPLES {
-                        // Dec 7 hardening #5: Drop near-silence utterances BEFORE spending Whisper inference
                         let voiced_ratio = utterance_above_floor_chunks as f32
                             / utterance_total_chunks.max(1) as f32;
                         let passes_energy_guard = voiced_ratio >= HALLUCINATION_MIN_VOICED_RATIO
@@ -1146,6 +1332,7 @@ pub fn spawn_whisper_worker(
 
             diag.worker_active = false;
             diag.active_worker_model_id = None;
+            diag.load_state = "idle".to_string();
             diag.chunks_raw_per_sec = 0.0;
             diag.chunks_per_sec = 0.0;
             diag.chunks_gated_per_sec = 0.0;
@@ -1153,4 +1340,34 @@ pub fn spawn_whisper_worker(
             exit_guard.set_reason("pcm_channel_closed");
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn size_integrity_table_accepts_known_good_sizes() {
+        assert_eq!(expected_model_size_bytes("base.en"), Some(147_964_211));
+        for (id, _filename, _mb, exact_bytes) in KNOWN_MODELS {
+            assert!(exact_bytes > 1_000_000);
+            assert!(
+                validate_model_file_size(id, exact_bytes).is_ok(),
+                "Expected exact known-good size {} to pass for {}",
+                exact_bytes,
+                id
+            );
+        }
+    }
+
+    #[test]
+    fn size_integrity_table_rejects_truncated_corrupt_or_empty_files() {
+        assert!(validate_model_file_size("base.en", 0).is_err());
+        let err = validate_model_file_size("base.en", 147_964_210).unwrap_err();
+        assert!(err.contains("incomplete/corrupt"));
+        assert!(err.contains("147964211"));
+
+        assert!(validate_model_file_size("tiny.en", 50_000_000).is_err());
+        assert!(validate_model_file_size("medium.en", 147_964_211).is_err());
+    }
 }

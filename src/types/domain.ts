@@ -58,6 +58,10 @@ export interface MediaAsset {
 export interface ThemeStyleRule {
   fontFamily: string;
   fontSizePx: number;
+  /** Optional auto-fit minimum readable font size at 1080p reference height (Item 17). */
+  minFontSizePx?: number;
+  /** Optional auto-fit maximum font size ceiling at 1080p reference height (defaults to fontSizePx). */
+  maxFontSizePx?: number;
   fontWeight: number;
   textColor: string;
   accentColor: string;
@@ -113,6 +117,8 @@ export interface ScheduleItem {
   accentColorOverride?: string;
   /** EasyWorship per-item visual override (font, size, colour, alignment, background). */
   styleOverride?: SlideStyleOverride;
+  /** Item 17: Automatic font fitting & balanced wrapping (defaults to true; disabled automatically if a manual fontSizePx override is set). */
+  autoFit?: boolean;
   customSlides?: {
     id: string;
     heading?: string;
@@ -175,6 +181,49 @@ export interface RenderedSlide {
   scriptureRef?: ScriptureRef;
   textColorOverride?: string;
   accentColorOverride?: string;
+  /** Item 17: Precomputed auto-fit font size (1080p reference px) cached at preview time. */
+  fittedFontSizePx?: number;
+  /** Item 17: Precomputed balanced wrapped body text (with attached verse numbers, no single-word orphan last lines). */
+  arrangedBody?: string;
+  /** Item 17: Whether auto-fit was applied to this slide. */
+  autoFitApplied?: boolean;
+  /** Item 17: True for presentation deck slides (letterboxed cleanly on theme background, no cropping). */
+  isPresentationSlide?: boolean;
+}
+
+export interface TranscriptHistorySegment {
+  id: string;
+  text: string;
+  timestampMs: number;
+  offsetMs: number;
+  engine: string;
+}
+
+export interface TranscriptSessionRecord {
+  id: string;
+  date: string; // yyyy-mm-dd
+  startedAt: string;
+  endedAt: string;
+  durationSec: number;
+  wordCount: number;
+  engine: string;
+  summaryLine: string;
+  segments: TranscriptHistorySegment[];
+}
+
+export interface DailyTranscriptFile {
+  date: string;
+  updatedAt: string;
+  sessions: TranscriptSessionRecord[];
+}
+
+export interface TranscriptDaySummary {
+  date: string;
+  sessionCount: number;
+  totalWords: number;
+  totalDurationSec: number;
+  updatedAt: string;
+  filePath: string;
 }
 
 export interface AlertBanner {

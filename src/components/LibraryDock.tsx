@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
+  FileText,
   Globe,
   Image as ImageIcon,
   KeyRound,
@@ -54,6 +55,7 @@ import { ModelDownloadProgress, WhisperModelStatus } from "../lib/tauriBridge";
 import { PipelinePanel } from "./PipelinePanel";
 import { MediaLibraryView } from "./MediaLibraryView";
 import { AgenticPanel, LyricFollowMode } from "./AgenticPanel";
+import { TranscriptHistoryPanel } from "./TranscriptHistoryPanel";
 import {
   autocompleteBibleBook,
   INITIAL_QUICK_FIND_STATE,
@@ -61,7 +63,15 @@ import {
 } from "../lib/quickFind";
 import { QuickFindBar } from "./QuickFindBar";
 
-export type DockTab = "scripture" | "songs" | "media" | "themes" | "alerts" | "pipeline" | "agentic";
+export type DockTab =
+  | "scripture"
+  | "songs"
+  | "media"
+  | "themes"
+  | "alerts"
+  | "pipeline"
+  | "transcripts"
+  | "agentic";
 
 interface LibraryDockProps {
   activeTab: DockTab;
@@ -135,6 +145,7 @@ interface LibraryDockProps {
   onSaveArchive: (archive: SermonArchive) => void;
   onDeleteArchive: (id: string) => void;
   onAddItemsToSchedule: (items: ScheduleItem[]) => void;
+  transcriptHistoryVersion?: number;
 }
 
 export const LibraryDock: React.FC<LibraryDockProps> = ({
@@ -208,6 +219,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   onSaveArchive,
   onDeleteArchive,
   onAddItemsToSchedule,
+  transcriptHistoryVersion,
 }) => {
   // Scripture browser state (Mouse picker + EasyWorship Quick-Find synced to one engine)
   const [selectedBook, setSelectedBook] = useState("John");
@@ -520,6 +532,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
     { id: "themes", label: "Themes", icon: <Palette className="h-3.5 w-3.5" /> },
     { id: "alerts", label: "Alerts & Stage", icon: <AlertTriangle className="h-3.5 w-3.5" /> },
     { id: "pipeline", label: "AI Pipeline", icon: <Mic className="h-3.5 w-3.5" /> },
+    { id: "transcripts", label: "Transcripts", icon: <FileText className="h-3.5 w-3.5" /> },
     { id: "agentic", label: "Agentic Studio", icon: <Sparkles className="h-3.5 w-3.5" /> },
   ];
 
@@ -1859,6 +1872,11 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             onDownloadWhisperModel={onDownloadWhisperModel}
             isListening={isListening}
           />
+        )}
+
+        {/* === TRANSCRIPT HISTORY (ITEM 15: DAILY JSON ARCHIVE + COPY + TXT/MD/SRT EXPORT) === */}
+        {activeTab === "transcripts" && (
+          <TranscriptHistoryPanel refreshSignal={transcriptHistoryVersion} />
         )}
 
         {/* === AGENTIC STUDIO (MODULE 3: LYRICS, VOICE, SERMON-TO-SLIDES, ARCHIVE & OBS) === */}

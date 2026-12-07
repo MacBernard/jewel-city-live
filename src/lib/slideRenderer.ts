@@ -15,6 +15,11 @@ import { formatReferenceLabel } from "./bibleParser";
 import { JEWEL_CITY_ROYAL_THEME } from "./storage";
 import { joinLibraryPath, resolveMediaAssetUrl, resolveMediaThumbUrl } from "./mediaLibrary";
 import { toAssetUrl } from "./tauriBridge";
+import {
+  autoFitAndSplitSlideText,
+  DEFAULT_OUTPUT_RESOLUTION,
+  OutputResolution,
+} from "./slideAutoFit";
 
 function mergeStyleRule(
   base: ThemeStyleRule,
@@ -137,8 +142,68 @@ export function buildScriptureSlides(
     customScriptureText?: string;
     textColorOverride?: string;
     accentColorOverride?: string;
+    autoFit?: boolean;
+    resolution?: OutputResolution;
   }
 ): RenderedSlide[] {
+  const useAutoFit = overrides?.autoFit !== false;
+  const resolution = overrides?.resolution ?? DEFAULT_OUTPUT_RESOLUTION;
+
+  const emitFittedScriptureSlides = (
+    baseId: string,
+    label: string,
+    heading: string,
+    body: string,
+    footer: string,
+    slideRef: ScriptureRef
+  ): RenderedSlide[] => {
+    if (!useAutoFit) {
+      return [
+        {
+          id: baseId,
+          kind: "scripture",
+          label,
+          heading,
+          body,
+          footer,
+          theme,
+          scriptureRef: slideRef,
+          textColorOverride: overrides?.textColorOverride,
+          accentColorOverride: overrides?.accentColorOverride,
+          autoFitApplied: false,
+        },
+      ];
+    }
+
+    const chunks = autoFitAndSplitSlideText({
+      text: body,
+      kind: "scripture",
+      theme,
+      hasHeading: Boolean(heading),
+      hasFooter: Boolean(footer),
+      resolution,
+    });
+
+    return chunks.map((chunk, partIdx) => {
+      const partSuffix = chunks.length > 1 ? ` (${partIdx + 1}/${chunks.length})` : "";
+      return {
+        id: chunks.length > 1 ? `${baseId}-p${partIdx + 1}` : baseId,
+        kind: "scripture",
+        label: `${label}${partSuffix}`,
+        heading,
+        body: chunk.body,
+        arrangedBody: chunk.arrangedBody,
+        fittedFontSizePx: chunk.referenceFontSizePx,
+        autoFitApplied: true,
+        footer: `${footer}${partSuffix}`,
+        theme,
+        scriptureRef: slideRef,
+        textColorOverride: overrides?.textColorOverride,
+        accentColorOverride: overrides?.accentColorOverride,
+      };
+    });
+  };
+
   // Non-destructive custom wording override placed directly on a schedule item (PRD v1.3)
   if (overrides?.customScriptureText && overrides.customScriptureText.trim()) {
     const refLabel = formatReferenceLabel(ref.book, ref.chapter, ref.verseStart, ref.verseEnd);
@@ -146,18 +211,16 @@ export function buildScriptureSlides(
       .split(/\n\s*\n/)
       .map((b) => b.trim())
       .filter(Boolean);
-    return blocks.map((body, idx) => ({
-      id: `scr-custom-${ref.translation}-${ref.book}-${ref.chapter}-${ref.verseStart}-${idx}`,
-      kind: "scripture",
-      label: `${refLabel} (${ref.translation}) • Edited`,
-      heading: refLabel,
-      body,
-      footer: `${refLabel} (${ref.translation})`,
-      theme,
-      scriptureRef: ref,
-      textColorOverride: overrides.textColorOverride,
-      accentColorOverride: overrides.accentColorOverride,
-    }));
+    return blocks.flatMap((body, idx) =>
+      emitFittedScriptureSlides(
+        `scr-custom-${ref.translation}-${ref.book}-${ref.chapter}-${ref.verseStart}-${idx}`,
+        `${refLabel} (${ref.translation}) • Edited`,
+        refLabel,
+        body,
+        `${refLabel} (${ref.translation})`,
+        ref
+      )
+    );
   }
 
   const verses = bibleStore.getVerseRange(ref);
@@ -192,22 +255,20 @@ export function buildScriptureSlides(
         ? bucket[0].text
         : bucket.map((v) => `${v.verse} ${v.text}`).join("  ");
 
-    slides.push({
-      id: `scr-${ref.translation}-${ref.book}-${ref.chapter}-${firstV}-${lastV}`,
-      kind: "scripture",
-      label: `${refLabel} (${ref.translation})`,
-      heading: refLabel,
-      body,
-      footer: `${refLabel} (${ref.translation})`,
-      theme,
-      scriptureRef: {
-        ...ref,
-        verseStart: firstV,
-        verseEnd: lastV,
-      },
-      textColorOverride: overrides?.textColorOverride,
-      accentColorOverride: overrides?.accentColorOverride,
-    });
+    slides.push(
+      ...emitFittedScriptureSlides(
+        `scr-${ref.translation}-${ref.book}-${ref.chapter}-${firstV}-${lastV}`,
+        `${refLabel} (${ref.translation})`,
+        refLabel,
+        body,
+        `${refLabel} (${ref.translation})`,
+        {
+          ...ref,
+          verseStart: firstV,
+          verseEnd: lastV,
+        }
+      )
+    );
     bucket = [];
     bucketChars = 0;
   };
@@ -234,32 +295,81 @@ export function buildSongSlides(
     textColorOverride?: string;
     accentColorOverride?: string;
     itemStyleOverride?: SlideStyleOverride;
+    autoFit?: boolean;
+    resolution?: OutputResolution;
   }
 ): RenderedSlide[] {
-  return song.sections.map((section, idx) => {
+  const resolution = overrides?.resolution ?? DEFAULT_OUTPUT_RESOLUTION;
+  const itemManualFont = Boolean(overrides?.itemStyleOverride?.fontSizePx);
+
+  return song.sections.flatMap((section, idx): RenderedSlide[] => {
     const resolvedTheme = applyStyleOverridesToTheme(
       theme,
       "song",
       overrides?.itemStyleOverride,
       section.styleOverride
     );
-    return {
-      id: `${song.id}-${section.id}-${idx}`,
+    const footer =
+      idx === 0 ? `${song.title}${song.author ? ` — ${song.author}` : ""}` : song.title;
+    const label = section.label || `Slide ${idx + 1}`;
+    const textColorOverride =
+      section.styleOverride?.textColor ??
+      overrides?.itemStyleOverride?.textColor ??
+      overrides?.textColorOverride;
+    const accentColorOverride =
+      section.styleOverride?.accentColor ??
+      overrides?.itemStyleOverride?.accentColor ??
+      overrides?.accentColorOverride;
+
+    const sectionManualFont = Boolean(section.styleOverride?.fontSizePx);
+    const useAutoFit = overrides?.autoFit !== false && !itemManualFont && !sectionManualFont;
+
+    if (!useAutoFit) {
+      return [
+        {
+          id: `${song.id}-${section.id}-${idx}`,
+          kind: "song",
+          label,
+          heading: undefined,
+          body: section.lines,
+          footer,
+          theme: resolvedTheme,
+          textColorOverride,
+          accentColorOverride,
+          autoFitApplied: false,
+        },
+      ];
+    }
+
+    const chunks = autoFitAndSplitSlideText({
+      text: section.lines,
       kind: "song",
-      label: section.label || `Slide ${idx + 1}`,
-      heading: undefined,
-      body: section.lines,
-      footer: idx === 0 ? `${song.title}${song.author ? ` — ${song.author}` : ""}` : song.title,
       theme: resolvedTheme,
-      textColorOverride:
-        section.styleOverride?.textColor ??
-        overrides?.itemStyleOverride?.textColor ??
-        overrides?.textColorOverride,
-      accentColorOverride:
-        section.styleOverride?.accentColor ??
-        overrides?.itemStyleOverride?.accentColor ??
-        overrides?.accentColorOverride,
-    };
+      hasHeading: false,
+      hasFooter: Boolean(footer),
+      resolution,
+    });
+
+    return chunks.map((chunk, partIdx) => {
+      const partSuffix = chunks.length > 1 ? ` (${partIdx + 1}/${chunks.length})` : "";
+      return {
+        id:
+          chunks.length > 1
+            ? `${song.id}-${section.id}-${idx}-p${partIdx + 1}`
+            : `${song.id}-${section.id}-${idx}`,
+        kind: "song",
+        label: `${label}${partSuffix}`,
+        heading: undefined,
+        body: chunk.body,
+        arrangedBody: chunk.arrangedBody,
+        fittedFontSizePx: chunk.referenceFontSizePx,
+        autoFitApplied: true,
+        footer,
+        theme: resolvedTheme,
+        textColorOverride,
+        accentColorOverride,
+      };
+    });
   });
 }
 
@@ -269,9 +379,12 @@ export function renderScheduleItemSlides(
   media: MediaAsset[],
   themes: ThemeConfig[],
   defaultThemeOrAssignments: ThemeConfig | ThemeAssignments = JEWEL_CITY_ROYAL_THEME,
-  libraryPath: string | null = null
+  libraryPath: string | null = null,
+  resolution: OutputResolution = DEFAULT_OUTPUT_RESOLUTION
 ): RenderedSlide[] {
   const isAssignments = !("background" in defaultThemeOrAssignments);
+  // Item 17: Auto-fit defaults ON unless explicitly turned OFF or a manual fontSizePx override is set
+  const itemAutoFitEnabled = item.autoFit !== false && !item.styleOverride?.fontSizePx;
 
   const pickTheme = (kind: SlideKind, itemThemeId?: string) => {
     if (isAssignments) {
@@ -305,6 +418,8 @@ export function renderScheduleItemSlides(
       textColorOverride: item.textColorOverride,
       accentColorOverride: item.accentColorOverride,
       itemStyleOverride: item.styleOverride,
+      autoFit: itemAutoFitEnabled,
+      resolution,
     });
   }
 
@@ -315,6 +430,8 @@ export function renderScheduleItemSlides(
       customScriptureText: item.customScriptureText,
       textColorOverride: item.styleOverride?.textColor ?? item.textColorOverride,
       accentColorOverride: item.styleOverride?.accentColor ?? item.accentColorOverride,
+      autoFit: itemAutoFitEnabled,
+      resolution,
     });
   }
 
@@ -332,12 +449,13 @@ export function renderScheduleItemSlides(
         mediaKind: asset?.kind ?? "image",
         mediaPosterSrc: asset ? resolveMediaThumbUrl(asset, libraryPath) ?? undefined : undefined,
         theme,
+        isPresentationSlide: asset?.kind === "document",
       },
     ];
   }
 
   const baseTheme = pickTheme(item.kind, item.themeId);
-  return (item.customSlides ?? []).map((s, idx) => {
+  return (item.customSlides ?? []).flatMap((s, idx): RenderedSlide[] => {
     const slideTheme = applyStyleOverridesToTheme(
       baseTheme,
       item.kind,
@@ -348,20 +466,74 @@ export function renderScheduleItemSlides(
       ? toAssetUrl(joinLibraryPath(libraryPath, s.mediaRelativePath))
       : s.mediaSrc;
     const isMediaSlide = Boolean(resolvedSlideMedia);
-    return {
-      id: s.id || `${item.id}-slide-${idx}`,
-      kind: isMediaSlide ? "media" : item.kind,
-      label: s.heading || `${item.title} (${idx + 1})`,
-      heading: s.heading,
-      body: s.body,
-      footer: s.footer,
-      mediaSrc: resolvedSlideMedia,
-      mediaKind: isMediaSlide ? s.mediaKind ?? "image" : undefined,
+    const textColorOverride =
+      s.styleOverride?.textColor ?? item.styleOverride?.textColor ?? item.textColorOverride;
+    const accentColorOverride =
+      s.styleOverride?.accentColor ?? item.styleOverride?.accentColor ?? item.accentColorOverride;
+
+    if (isMediaSlide) {
+      return [
+        {
+          id: s.id || `${item.id}-slide-${idx}`,
+          kind: "media" as const,
+          label: s.heading || `${item.title} (${idx + 1})`,
+          heading: s.heading,
+          body: s.body,
+          footer: s.footer,
+          mediaSrc: resolvedSlideMedia,
+          mediaKind: s.mediaKind ?? "image",
+          theme: slideTheme,
+          textColorOverride,
+          accentColorOverride,
+          isPresentationSlide: true,
+        },
+      ];
+    }
+
+    const slideAutoFit = itemAutoFitEnabled && !s.styleOverride?.fontSizePx;
+    if (!slideAutoFit || !s.body.trim()) {
+      return [
+        {
+          id: s.id || `${item.id}-slide-${idx}`,
+          kind: item.kind,
+          label: s.heading || `${item.title} (${idx + 1})`,
+          heading: s.heading,
+          body: s.body,
+          footer: s.footer,
+          theme: slideTheme,
+          textColorOverride,
+          accentColorOverride,
+          autoFitApplied: false,
+        },
+      ];
+    }
+
+    const chunks = autoFitAndSplitSlideText({
+      text: s.body,
+      kind: item.kind,
       theme: slideTheme,
-      textColorOverride:
-        s.styleOverride?.textColor ?? item.styleOverride?.textColor ?? item.textColorOverride,
-      accentColorOverride:
-        s.styleOverride?.accentColor ?? item.styleOverride?.accentColor ?? item.accentColorOverride,
-    };
+      hasHeading: Boolean(s.heading),
+      hasFooter: Boolean(s.footer),
+      resolution,
+    });
+
+    return chunks.map((chunk, partIdx) => {
+      const partSuffix = chunks.length > 1 ? ` (${partIdx + 1}/${chunks.length})` : "";
+      const baseId = s.id || `${item.id}-slide-${idx}`;
+      return {
+        id: chunks.length > 1 ? `${baseId}-p${partIdx + 1}` : baseId,
+        kind: item.kind,
+        label: `${s.heading || `${item.title} (${idx + 1})`}${partSuffix}`,
+        heading: s.heading,
+        body: chunk.body,
+        arrangedBody: chunk.arrangedBody,
+        fittedFontSizePx: chunk.referenceFontSizePx,
+        autoFitApplied: true,
+        footer: s.footer,
+        theme: slideTheme,
+        textColorOverride,
+        accentColorOverride,
+      };
+    });
   });
 }

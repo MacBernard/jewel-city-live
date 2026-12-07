@@ -56,8 +56,14 @@ import {
   StageTimer,
   ThemeAssignments,
   ThemeConfig,
+  TranscriptHistorySegment,
   VerseDetectionEvent,
 } from "../types/domain";
+import {
+  buildTranscriptSessionRecord,
+  persistTranscriptSession,
+} from "../lib/transcriptHistory";
+import { DEFAULT_OUTPUT_RESOLUTION, OutputResolution } from "../lib/slideAutoFit";
 import { bibleStore } from "../lib/bibleStore";
 import { formatReferenceLabel, parseScriptureReference } from "../lib/bibleParser";
 import { presentationBus } from "../lib/eventBus";
@@ -282,6 +288,13 @@ export const OperatorDeck: React.FC = () => {
   const [sessionTranscriptLines, setSessionTranscriptLines] = useState<string[]>([]);
   const [sessionProjectedRefs, setSessionProjectedRefs] = useState<string[]>([]);
   const [sermonArchives, setSermonArchives] = useState<SermonArchive[]>([]);
+  const [transcriptHistoryVersion, setTranscriptHistoryVersion] = useState(0);
+  const activeTranscriptSessionRef = useRef<{
+    sessionId: string;
+    startedAtMs: number;
+    engine: string;
+    segments: TranscriptHistorySegment[];
+  } | null>(null);
   const lastVoiceCmdAtRef = useRef<number>(0);
   const lastLyricTurnAtRef = useRef<number>(0);
 
@@ -457,12 +470,29 @@ export const OperatorDeck: React.FC = () => {
 
   const selectedItem = previewOverrideItem ?? activeSchedule?.items[selectedItemIndex] ?? null;
 
+  // Derive active projection output resolution from connected secondary display (Item 17)
+  const outputResolution: OutputResolution = useMemo(() => {
+    const secondary = displays.find((d) => !d.is_primary) ?? displays[0];
+    if (secondary && secondary.width >= 640 && secondary.height >= 360) {
+      return { width: secondary.width, height: secondary.height };
+    }
+    return DEFAULT_OUTPUT_RESOLUTION;
+  }, [displays]);
+
   const previewSlides = useMemo(() => {
     if (!selectedItem) return [];
     // Re-evaluate once KJV finishes loading
     void kjvReady;
-    return renderScheduleItemSlides(selectedItem, songs, media, themes, themeAssignments, libraryPath);
-  }, [selectedItem, songs, media, themes, themeAssignments, kjvReady, libraryPath]);
+    return renderScheduleItemSlides(
+      selectedItem,
+      songs,
+      media,
+      themes,
+      themeAssignments,
+      libraryPath,
+      outputResolution
+    );
+  }, [selectedItem, songs, media, themes, themeAssignments, kjvReady, libraryPath, outputResolution]);
 
   const previewSlide = previewSlides[previewSlideIndex] ?? previewSlides[0] ?? null;
   const liveSlide = liveSlides[liveSlideIndex] ?? null;
@@ -655,7 +685,7 @@ export const OperatorDeck: React.FC = () => {
       setPreviewSlideIndex(0);
 
       const theme = resolveThemeForKind("scripture", themes, themeAssignments);
-      const slides = buildScriptureSlides(ref, theme);
+      const slides = buildScriptureSlides(ref, theme, { resolution: outputResolution });
       pushLive(slides, 0, label, nextPreviewItem.id);
     },
     [
@@ -664,6 +694,7 @@ export const OperatorDeck: React.FC = () => {
       previewSlideIndex,
       themes,
       themeAssignments,
+      outputResolution,
       pushLive,
     ]
   );
@@ -729,7 +760,7 @@ export const OperatorDeck: React.FC = () => {
       setPreviewSlideIndex(0);
 
       const theme = resolveThemeForKind("song", themes, themeAssignments, song.themeId);
-      const slides = buildSongSlides(song, theme);
+      const slides = buildSongSlides(song, theme, { resolution: outputResolution });
       pushLive(slides, 0, song.title, nextPreviewItem.id);
     },
     [
@@ -738,6 +769,7 @@ export const OperatorDeck: React.FC = () => {
       previewSlideIndex,
       themes,
       themeAssignments,
+      outputResolution,
       pushLive,
     ]
   );
@@ -1051,6 +1083,62 @@ export const OperatorDeck: React.FC = () => {
     module3TranscriptRef.current = handleModule3Transcript;
   }, [handleModule3Transcript]);
 
+  // Item 15: Persist every Listen session's raw segmented transcript to daily JSON file (append-only per service day)
+  const flushActiveTranscriptSession = useCallback(async (finalize = false) => {
+    const active = activeTranscriptSessionRef.current;
+    if (!active) return;
+    if (active.segments.length === 0) {
+      if (finalize) activeTranscriptSessionRef.current = null;
+      return;
+    }
+    const record = buildTranscriptSessionRecord({
+      id: active.sessionId,
+      startedAtMs: active.startedAtMs,
+      endedAtMs: Date.now(),
+      engine: active.engine,
+      segments: active.segments,
+    });
+    if (finalize) {
+      activeTranscriptSessionRef.current = null;
+    }
+    await persistTranscriptSession(record);
+    setTranscriptHistoryVersion((v) => v + 1);
+  }, []);
+
+  const recordTranscriptHistorySegment = useCallback(
+    (seg: TranscriptSegment) => {
+      if (!seg.isFinal || seg.engine === "Simulator") return;
+      const clean = seg.text.trim();
+      if (!clean) return;
+      const now = seg.timestampMs || Date.now();
+      if (!activeTranscriptSessionRef.current) {
+        activeTranscriptSessionRef.current = {
+          sessionId: `session-${crypto.randomUUID()}`,
+          startedAtMs: now,
+          engine: seg.engine,
+          segments: [],
+        };
+      }
+      const active = activeTranscriptSessionRef.current;
+      active.engine = seg.engine || active.engine;
+      if (active.segments.some((s) => s.id === seg.id)) return;
+      active.segments.push({
+        id: seg.id,
+        text: clean,
+        timestampMs: now,
+        offsetMs: Math.max(0, now - active.startedAtMs),
+        engine: seg.engine,
+      });
+      void flushActiveTranscriptSession(false);
+    },
+    [flushActiveTranscriptSession]
+  );
+
+  const recordTranscriptHistoryRef = useRef(recordTranscriptHistorySegment);
+  useEffect(() => {
+    recordTranscriptHistoryRef.current = recordTranscriptHistorySegment;
+  }, [recordTranscriptHistorySegment]);
+
   // Initialize Module 1 PipelineRunner once and stop cleanly on unmount
   useEffect(() => {
     const runner = new PipelineRunner(pipelineSettings, {
@@ -1065,6 +1153,7 @@ export const OperatorDeck: React.FC = () => {
           }
           return [seg, ...prev].slice(0, 40);
         });
+        recordTranscriptHistoryRef.current(seg);
         module3TranscriptRef.current(seg);
       },
       onDetection: ({ detection, latencyMs }) => {
@@ -1115,7 +1204,14 @@ export const OperatorDeck: React.FC = () => {
       setWorkerDiagnostics((prev) => {
         // Keep live active worker counters if the worker is actively running THIS exact model
         if (prev && prev.workerActive && prev.activeWorkerModelId === diag.activeWorkerModelId && prev.modelId === diag.modelId) {
-          return { ...prev, modelExists: diag.modelExists, modelPath: diag.modelPath };
+          return {
+            ...prev,
+            modelExists: diag.modelExists,
+            modelPath: diag.modelPath,
+            modelSizeBytes: diag.modelSizeBytes,
+            modelExpectedBytes: diag.modelExpectedBytes,
+            modelIntegrityOk: diag.modelIntegrityOk,
+          };
         }
         return diag;
       });
@@ -1243,10 +1339,23 @@ export const OperatorDeck: React.FC = () => {
     if (!runner) return;
     if (runner.isRunning()) {
       await runner.stop();
+      await flushActiveTranscriptSession(true);
     } else {
+      const engineLabel =
+        pipelineSettings.sttMode === "offline_whisper"
+          ? `Whisper ${pipelineSettings.whisperModel}`
+          : pipelineSettings.sttMode === "online_deepgram"
+          ? "Deepgram Nova-3"
+          : "Gemini Audio";
+      activeTranscriptSessionRef.current = {
+        sessionId: `session-${crypto.randomUUID()}`,
+        startedAtMs: Date.now(),
+        engine: engineLabel,
+        segments: [],
+      };
       await runner.start(pipelineSettings);
     }
-  }, [pipelineSettings]);
+  }, [pipelineSettings, flushActiveTranscriptSession]);
 
   const handleSimulateTranscript = useCallback((text: string) => {
     const clean = text.trim();
@@ -2714,6 +2823,7 @@ export const OperatorDeck: React.FC = () => {
                     setSelectedItemIndex(activeSchedule.items.length);
                     setPreviewSlideIndex(0);
                   }}
+                  transcriptHistoryVersion={transcriptHistoryVersion}
                 />
               </section>
             );
@@ -2957,10 +3067,45 @@ export const OperatorDeck: React.FC = () => {
                     (selectedModelInfo
                       ? !selectedModelInfo.installed
                       : !workerDiagnostics.modelExists);
+                  const selectedModelCorrupt =
+                    isTauriRuntime() &&
+                    pipelineSettings.sttMode === "offline_whisper" &&
+                    workerDiagnostics?.localWhisperCompiled &&
+                    !selectedModelMissing &&
+                    ((selectedModelInfo?.installed && selectedModelInfo.integrityOk === false) ||
+                      (workerDiagnostics.modelExists &&
+                        workerDiagnostics.modelIntegrityOk === false));
                   const activeWorkerModel =
                     workerDiagnostics?.workerActive && workerDiagnostics.activeWorkerModelId
                       ? workerDiagnostics.activeWorkerModelId
                       : null;
+                  const loadElapsedSec = Math.round((workerDiagnostics?.loadElapsedMs ?? 0) / 1000);
+                  const workerLoadBadge = (() => {
+                    if (!workerDiagnostics) return { label: "IDLE", tone: "text-blue-300" };
+                    if (workerDiagnostics.modelLoaded && activeWorkerModel) {
+                      return { label: "LIVE", tone: "text-emerald-400" };
+                    }
+                    if (
+                      workerDiagnostics.loadState === "stuck" ||
+                      (workerDiagnostics.loadState === "loading" &&
+                        (workerDiagnostics.loadElapsedMs ?? 0) >= 60_000)
+                    ) {
+                      return {
+                        label: `STUCK${loadElapsedSec > 0 ? ` ${loadElapsedSec}s` : ""}`,
+                        tone: "text-red-400",
+                      };
+                    }
+                    if (workerDiagnostics.loadState === "failed") {
+                      return { label: "FAILED", tone: "text-red-400" };
+                    }
+                    if (activeWorkerModel || workerDiagnostics.loadState === "loading") {
+                      return {
+                        label: `LOADING${loadElapsedSec > 0 ? ` ${loadElapsedSec}s` : ""}`,
+                        tone: "text-amber-300",
+                      };
+                    }
+                    return { label: "IDLE", tone: "text-blue-300" };
+                  })();
 
                   return (
                 <section className="flex flex-1 min-h-0 flex-col gap-2 overflow-hidden p-3 bg-neutral-950/90">
@@ -3232,6 +3377,45 @@ export const OperatorDeck: React.FC = () => {
                       </div>
                     )}
 
+                  {selectedModelCorrupt && (
+                    <div className="shrink-0 rounded-lg border border-red-500/70 bg-red-950/60 px-2.5 py-2 text-[11px] text-red-100 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 font-bold text-red-300">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          Model Incomplete / Corrupt: {pipelineSettings.whisperModel}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={downloadingModelId !== null}
+                          onClick={() =>
+                            void handleDownloadWhisperModel(pipelineSettings.whisperModel)
+                          }
+                          className="flex shrink-0 items-center gap-1 rounded-md bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-red-400 disabled:opacity-50"
+                        >
+                          <Download className="h-3 w-3" />
+                          {downloadingModelId === pipelineSettings.whisperModel
+                            ? "Re-downloading..."
+                            : `Re-download ${pipelineSettings.whisperModel}`}
+                        </button>
+                      </div>
+                      <div className="font-mono text-[9.5px] text-red-200/90">
+                        File on disk is{" "}
+                        {(
+                          selectedModelInfo?.actualBytes ??
+                          workerDiagnostics?.modelSizeBytes ??
+                          0
+                        ).toLocaleString()}{" "}
+                        bytes (expected{" "}
+                        {(
+                          selectedModelInfo?.expectedBytes ??
+                          workerDiagnostics?.modelExpectedBytes ??
+                          0
+                        ).toLocaleString()}{" "}
+                        bytes). Re-download before starting Listen.
+                      </div>
+                    </div>
+                  )}
+
                   {modelDownloadNote && (
                     <div className="shrink-0 rounded-md border border-emerald-500/40 bg-emerald-950/40 px-2 py-1 text-[10px] text-emerald-200 flex items-center justify-between gap-2">
                       <span className="truncate">{modelDownloadNote}</span>
@@ -3317,15 +3501,16 @@ export const OperatorDeck: React.FC = () => {
                       Worker:{" "}
                       <strong
                         className={
-                          activeWorkerModel && workerDiagnostics?.modelLoaded
-                            ? "text-emerald-400"
-                            : selectedModelMissing
+                          selectedModelMissing || selectedModelCorrupt
                             ? "text-red-400"
-                            : "text-blue-300"
+                            : workerLoadBadge.tone
                         }
                       >
                         {activeWorkerModel
-                          ? `${workerDiagnostics?.workerInstanceId ? `${workerDiagnostics.workerInstanceId} ` : ""}${activeWorkerModel} (${workerDiagnostics?.modelLoaded ? "LIVE" : "LOADING"})`
+                          ? `${workerDiagnostics?.workerInstanceId ? `${workerDiagnostics.workerInstanceId} ` : ""}${activeWorkerModel} (${workerLoadBadge.label})`
+                          : workerDiagnostics?.loadState === "failed" ||
+                            workerDiagnostics?.loadState === "stuck"
+                          ? `${workerDiagnostics?.workerInstanceId ? `${workerDiagnostics.workerInstanceId} ` : ""}${pipelineSettings.whisperModel} (${workerLoadBadge.label})`
                           : `IDLE (sel: ${pipelineSettings.whisperModel})`}
                       </strong>
                     </span>

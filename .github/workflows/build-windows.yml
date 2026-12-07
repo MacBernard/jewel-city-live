@@ -60,6 +60,10 @@ jobs:
           }
           echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
 
+      - name: Run Rust unit tests (cargo test --lib)
+        shell: pwsh
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+
       - name: Build Tauri 2 Windows Installer (.exe & .msi)
         shell: pwsh
         run: |
