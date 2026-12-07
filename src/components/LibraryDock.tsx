@@ -2,6 +2,8 @@
 import {
   AlertTriangle,
   BookOpen,
+  ChevronDown,
+  ChevronUp,
   Download,
   Globe,
   Image as ImageIcon,
@@ -20,6 +22,7 @@ import {
 import {
   AlertBanner,
   AuditLogEntry,
+  DetectedVerseHistoryItem,
   DragItemPayload,
   MediaAsset,
   RawBibleBook,
@@ -118,6 +121,7 @@ interface LibraryDockProps {
   voiceCommandLog: { id: string; time: string; label: string; phrase: string }[];
   sessionTranscriptText: string;
   sessionProjectedRefs: string[];
+  sessionDetectedVerses: DetectedVerseHistoryItem[];
   sermonArchives: SermonArchive[];
   onSaveArchive: (archive: SermonArchive) => void;
   onDeleteArchive: (id: string) => void;
@@ -183,6 +187,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   voiceCommandLog,
   sessionTranscriptText,
   sessionProjectedRefs,
+  sessionDetectedVerses,
   sermonArchives,
   onSaveArchive,
   onDeleteArchive,
@@ -204,6 +209,25 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
     e.dataTransfer.effectAllowed = "copy";
   };
   const [showTranslationManager, setShowTranslationManager] = useState(false);
+  const [translationsBarCollapsed, setTranslationsBarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("jcl_v1_scripture_tr_collapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleTranslationsBar = () => {
+    setTranslationsBarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("jcl_v1_scripture_tr_collapsed", next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      if (next) setShowTranslationManager(false);
+      return next;
+    });
+  };
   const [apiBibleKey, setApiBibleKey] = useState(() => loadApiBibleKey());
   const [apiStatusMsg, setApiStatusMsg] = useState<string | null>(null);
   const [translationMsg, setTranslationMsg] = useState<string | null>(null);
@@ -476,39 +500,33 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
 
   return (
     <div className="flex h-full flex-col bg-neutral-950 border-t border-neutral-800 overflow-hidden">
-      {/* Tab Header */}
-      <div className="flex items-center justify-between border-b border-neutral-800 bg-neutral-900/70 px-2">
-        <div className="flex items-center gap-0.5 overflow-x-auto">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => onTabChange(tab.id)}
-              className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition whitespace-nowrap ${
-                activeTab === tab.id
-                  ? "border-blue-500 text-blue-300 bg-neutral-950/60"
-                  : "border-transparent text-neutral-400 hover:text-neutral-200"
-              }`}
-            >
-              {tab.icon}
-              {tab.label}
-            </button>
-          ))}
-        </div>
-        <div className="hidden sm:flex items-center gap-2 pr-2 text-[11px] text-neutral-500">
-          {activeTab === "scripture" && (
-            <span>{kjvReady ? `${translation} Offline Ready` : "Loading KJV..."}</span>
-          )}
-        </div>
+      {/* Tab Header — compact wrap-safe so all 7 labels (incl. Agentic Studio) never truncate at 1366x768 or half-screen */}
+      <div className="flex flex-wrap items-center gap-x-0.5 gap-y-0 border-b border-neutral-800 bg-neutral-900/70 px-1.5 shrink-0">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => onTabChange(tab.id)}
+            className={`flex shrink-0 items-center gap-1 border-b-2 px-2 py-1.5 text-[11px] font-medium transition whitespace-nowrap ${
+              activeTab === tab.id
+                ? "border-blue-500 text-blue-300 bg-neutral-950/60"
+                : "border-transparent text-neutral-400 hover:text-neutral-200"
+            }`}
+          >
+            {tab.icon}
+            <span>{tab.label}</span>
+          </button>
+        ))}
       </div>
 
       {/* Tab Content */}
-      <div className="flex-1 overflow-hidden p-2.5">
+      <div className="flex-1 overflow-hidden p-2.5 min-w-0">
         {/* === SCRIPTURE TAB === */}
         {activeTab === "scripture" && (
-          <div className="flex h-full flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex-1 min-w-[260px]">
+          <div className="flex h-full flex-col gap-1.5 min-w-0 overflow-hidden">
+            {/* Row 1: Full-width Quick-Find Bar (never collides with translation selector) */}
+            <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+              <div className="flex-1 min-w-0">
                 <QuickFindBar
                   state={quickFind}
                   onStateChange={setQuickFind}
@@ -516,7 +534,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   kjvReady={kjvReady}
                   focusTrigger={quickFindFocusTrigger}
                   compact
-                  placeholder='Quick-Find: "gen" ␣ "1" ␣ "26" ↵  •  or keyword search'
+                  placeholder='Quick-Find: "gen" ␣ "1" ␣ "26" ↵  •  or keyword'
                   onSelectionSync={(ref) => {
                     setSelectedBook(ref.book);
                     setSelectedChapter(ref.chapter);
@@ -539,63 +557,96 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   }}
                 />
               </div>
-
-              <select
-                value={translation}
-                onChange={(e) => handleSelectTranslationFromDropdown(e.target.value)}
-                disabled={downloadProgress !== null}
-                title="Switch active Bible translation (Shortcut: T). Selecting an API.Bible translation downloads & caches it offline."
-                className="rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1.5 text-xs text-blue-300 focus:border-blue-500 focus:outline-none disabled:opacity-60"
-              >
-                <optgroup label={`Offline Ready (${translations.length})`}>
-                  {translations.map((t) => (
-                    <option key={t.code} value={t.code}>
-                      {t.code} — {t.name}
-                    </option>
-                  ))}
-                </optgroup>
-                {fullCatalog.some(
-                  (c) => !c.installed && bibleStore.getStatus(c.code, Boolean(apiBibleKey.trim())) === "ready_to_download"
-                ) && (
-                  <optgroup label="API.Bible — Click to Download & Cache">
-                    {fullCatalog
-                      .filter(
-                        (c) =>
-                          !c.installed &&
-                          bibleStore.getStatus(c.code, Boolean(apiBibleKey.trim())) === "ready_to_download"
-                      )
-                      .map((c) => (
-                        <option key={c.code} value={c.code}>
-                          ⬇ {c.code} — {c.name} (Download)
-                        </option>
-                      ))}
-                  </optgroup>
-                )}
-              </select>
-
-              <label className="flex items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-900 px-2 py-1.5 text-[11px] text-neutral-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={searchAllTranslations}
-                  onChange={(e) => setSearchAllTranslations(e.target.checked)}
-                  className="accent-blue-500"
-                />
-                <span>All ({translations.length})</span>
-              </label>
-
               <button
                 type="button"
-                onClick={() => setShowTranslationManager((v) => !v)}
-                className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs transition ${
-                  showTranslationManager
-                    ? "border-blue-500 bg-blue-950/40 text-blue-300"
-                    : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-blue-500/50 hover:text-white"
-                }`}
+                onClick={toggleTranslationsBar}
+                title={
+                  translationsBarCollapsed
+                    ? "Expand Translations toolbar"
+                    : "Minimize Translations toolbar for more picker space"
+                }
+                className="flex shrink-0 items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-900 px-2 py-1 text-[11px] font-medium text-neutral-300 hover:border-blue-500/50 hover:text-white"
               >
-                <Globe className="h-3.5 w-3.5" />
-                <span>Translations ({translations.length}/{fullCatalog.length})</span>
+                <Globe className="h-3.5 w-3.5 text-blue-400" />
+                <span className="font-mono font-semibold text-blue-300">{translation}</span>
+                {translationsBarCollapsed ? (
+                  <ChevronDown className="h-3 w-3 text-neutral-400" />
+                ) : (
+                  <ChevronUp className="h-3 w-3 text-neutral-400" />
+                )}
               </button>
             </div>
+
+            {/* Row 2: Dedicated Collapsible Translations Toolbar */}
+            {!translationsBarCollapsed && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-neutral-800/80 bg-neutral-900/40 px-2 py-1.5 min-w-0 shrink-0">
+                <select
+                  value={translation}
+                  onChange={(e) => handleSelectTranslationFromDropdown(e.target.value)}
+                  disabled={downloadProgress !== null}
+                  title="Switch active Bible translation (Shortcut: T). Selecting an API.Bible translation downloads & caches it offline."
+                  className="min-w-[150px] flex-1 max-w-sm rounded-md border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-blue-300 focus:border-blue-500 focus:outline-none disabled:opacity-60"
+                >
+                  <optgroup label={`Offline Ready (${translations.length})`}>
+                    {translations.map((t) => (
+                      <option key={t.code} value={t.code}>
+                        {t.code} — {t.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                  {fullCatalog.some(
+                    (c) =>
+                      !c.installed &&
+                      bibleStore.getStatus(c.code, Boolean(apiBibleKey.trim())) ===
+                        "ready_to_download"
+                  ) && (
+                    <optgroup label="API.Bible — Click to Download & Cache">
+                      {fullCatalog
+                        .filter(
+                          (c) =>
+                            !c.installed &&
+                            bibleStore.getStatus(c.code, Boolean(apiBibleKey.trim())) ===
+                              "ready_to_download"
+                        )
+                        .map((c) => (
+                          <option key={c.code} value={c.code}>
+                            ⬇ {c.code} — {c.name} (Download)
+                          </option>
+                        ))}
+                    </optgroup>
+                  )}
+                </select>
+
+                <label className="flex shrink-0 items-center gap-1 rounded-md border border-neutral-800 bg-neutral-900 px-2 py-1 text-[11px] text-neutral-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={searchAllTranslations}
+                    onChange={(e) => setSearchAllTranslations(e.target.checked)}
+                    className="accent-blue-500"
+                  />
+                  <span>Search All ({translations.length})</span>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => setShowTranslationManager((v) => !v)}
+                  className={`flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                    showTranslationManager
+                      ? "border-blue-500 bg-blue-950/40 text-blue-300"
+                      : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-blue-500/50 hover:text-white"
+                  }`}
+                >
+                  <Globe className="h-3 w-3" />
+                  <span>
+                    Manage ({translations.length}/{fullCatalog.length})
+                  </span>
+                </button>
+
+                <span className="ml-auto hidden lg:inline text-[10px] text-neutral-500">
+                  {kjvReady ? `${translation} Offline Ready` : "Loading Bibles..."}
+                </span>
+              </div>
+            )}
 
             {downloadProgress && (
               <div className="rounded-lg border border-blue-500/50 bg-blue-950/40 px-3 py-1.5 text-[11px] text-neutral-100 space-y-1">
@@ -921,7 +972,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             ) : (
               <div className="grid flex-1 grid-cols-12 gap-2 overflow-hidden">
                 {/* Books */}
-                <div className="col-span-3 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/50 p-1">
+                <div className="col-span-3 min-w-0 overflow-y-auto overflow-x-hidden rounded-lg border border-neutral-800 bg-neutral-900/50 p-1">
                   {CANONICAL_BOOKS.map((b) => (
                     <button
                       key={b.canonical}
@@ -939,7 +990,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                           translation,
                         });
                       }}
-                      className={`block w-full rounded px-2 py-1 text-left text-xs transition ${
+                      className={`block w-full truncate rounded px-2 py-1 text-left text-xs transition ${
                         selectedBook === b.canonical
                           ? "bg-blue-950/50 font-semibold text-blue-300"
                           : "text-neutral-300 hover:bg-neutral-800"
@@ -951,11 +1002,11 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                 </div>
 
                 {/* Chapters */}
-                <div className="col-span-2 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/50 p-1.5">
-                  <div className="mb-1 text-[10px] font-semibold uppercase text-neutral-500">
+                <div className="col-span-2 min-w-0 overflow-y-auto overflow-x-hidden rounded-lg border border-neutral-800 bg-neutral-900/50 p-1.5">
+                  <div className="mb-1 truncate text-[10px] font-semibold uppercase text-neutral-500">
                     Ch ({chapterCount})
                   </div>
-                  <div className="grid grid-cols-3 gap-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1">
                     {Array.from({ length: chapterCount }, (_, idx) => idx + 1).map((ch) => (
                       <button
                         key={ch}
@@ -985,8 +1036,8 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                 </div>
 
                 {/* Verses */}
-                <div className="col-span-7 flex flex-col overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/50">
-                  <div className="flex items-center justify-between border-b border-neutral-800 px-2.5 py-1.5 text-xs">
+                <div className="col-span-7 flex flex-col overflow-hidden min-w-0 rounded-lg border border-neutral-800 bg-neutral-900/50">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-neutral-800 px-2.5 py-1.5 text-xs min-w-0">
                     <span
                       draggable
                       onDragStart={(e) =>
@@ -1003,14 +1054,14 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         })
                       }
                       title="Drag onto Schedule or Preview Monitor"
-                      className="cursor-grab font-semibold text-blue-300 hover:underline active:cursor-grabbing"
+                      className="cursor-grab truncate font-semibold text-blue-300 hover:underline active:cursor-grabbing"
                     >
                       ⋮⋮ {formatReferenceLabel(selectedBook, selectedChapter, verseStart, verseEnd)} (
                       {translation})
                     </span>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] text-neutral-400">
-                        Click verse (Shift+Click for range)
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="hidden xl:inline text-[10px] text-neutral-400">
+                        Click verse (Shift+Click range)
                       </span>
                       <button
                         type="button"
@@ -1301,9 +1352,9 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
 
         {/* === THEMES TAB (SEPARATE THEME SETS PER ITEM TYPE — PRD v1.3) === */}
         {activeTab === "themes" && activeTheme && (
-          <div className="grid h-full grid-cols-12 gap-3 overflow-hidden">
+          <div className="grid h-full grid-cols-1 lg:grid-cols-12 gap-2.5 overflow-y-auto lg:overflow-hidden min-w-0">
             {/* Left: Per-Item-Type Theme Assignment + Theme Presets */}
-            <div className="col-span-5 flex flex-col gap-2 overflow-y-auto pr-1">
+            <div className="lg:col-span-5 flex flex-col gap-2 min-w-0 lg:overflow-y-auto pr-1">
               <div className="rounded-lg border border-neutral-800 bg-neutral-900/70 p-2 space-y-1.5">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-blue-300">
                   Default Theme Per Item Type
@@ -1373,7 +1424,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             </div>
 
             {/* Right: Per-Item-Type Typography, Colour, Alignment & Background Editor */}
-            <div className="col-span-7 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/50 p-3 space-y-2.5 text-xs">
+            <div className="lg:col-span-7 min-w-0 lg:overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/50 p-3 space-y-2.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-blue-300">
                   Edit: {activeTheme.name}
@@ -1534,12 +1585,13 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
           </div>
         )}
 
-        {/* === ALERTS & STAGE TAB === */}
+        {/* === ALERTS & STAGE TAB (Bug 11: strictly contained cards, flex-wrap rows, auto-rows-max so cards NEVER clip vertically) === */}
         {activeTab === "alerts" && (
-          <div className="grid h-full grid-cols-12 gap-3 overflow-y-auto">
+          <div className="h-full overflow-y-auto pr-0.5 min-h-0">
+            <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-12 auto-rows-max gap-2.5">
             {/* Congregation Urgent Alert */}
-            <div className="col-span-12 md:col-span-5 rounded-lg border border-neutral-800 bg-neutral-900/60 p-3 space-y-2">
-              <div className="flex items-center justify-between">
+            <div className="xl:col-span-5 min-w-0 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/60 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <span className="text-xs font-semibold text-blue-300">
                   Urgent Congregation Alert (All Screens)
                 </span>
@@ -1547,23 +1599,23 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   <button
                     type="button"
                     onClick={() => onSetCongregationAlert(null)}
-                    className="rounded bg-red-900/60 px-2 py-0.5 text-[11px] text-red-200 hover:bg-red-800"
+                    className="shrink-0 rounded bg-red-900/60 px-2 py-0.5 text-[11px] text-red-200 hover:bg-red-800"
                   >
                     Clear Alert
                   </button>
                 )}
               </div>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                 <input
                   value={alertInput}
                   onChange={(e) => setAlertInput(e.target.value)}
                   placeholder="e.g., Black Corolla GMB-214-AA blocking gate..."
-                  className="flex-1 rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
+                  className="min-w-[140px] flex-1 rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
                 />
                 <select
                   value={alertSeverity}
                   onChange={(e) => setAlertSeverity(e.target.value as "urgent" | "info")}
-                  className="rounded border border-neutral-700 bg-neutral-950 px-2 text-xs text-neutral-200"
+                  className="shrink-0 rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-xs text-neutral-200"
                 >
                   <option value="urgent">Urgent</option>
                   <option value="info">Info</option>
@@ -1580,22 +1632,22 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                     });
                     setAlertInput("");
                   }}
-                  className="flex items-center gap-1 rounded bg-blue-600 px-2.5 py-1.5 text-xs font-bold text-white"
+                  className="flex shrink-0 items-center gap-1 rounded bg-blue-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-blue-500"
                 >
                   <Send className="h-3.5 w-3.5" />
                   Push
                 </button>
               </div>
               {congregationAlert && (
-                <div className="rounded bg-blue-950/50 px-2.5 py-1.5 text-xs text-neutral-100">
+                <div className="rounded bg-blue-950/50 px-2.5 py-1.5 text-xs text-neutral-100 break-words">
                   Active: {congregationAlert.message}
                 </div>
               )}
             </div>
 
             {/* Stage-Only Preacher Note */}
-            <div className="col-span-12 md:col-span-4 rounded-lg border border-neutral-800 bg-neutral-900/60 p-3 space-y-2">
-              <div className="flex items-center justify-between">
+            <div className="xl:col-span-4 min-w-0 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/60 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <span className="text-xs font-semibold text-neutral-200">
                   Stage Display Note (Preacher Only)
                 </span>
@@ -1603,18 +1655,18 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   <button
                     type="button"
                     onClick={() => onSetStageNote(null)}
-                    className="rounded bg-neutral-800 px-2 py-0.5 text-[11px] text-neutral-300"
+                    className="shrink-0 rounded bg-neutral-800 px-2 py-0.5 text-[11px] text-neutral-300"
                   >
                     Clear
                   </button>
                 )}
               </div>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                 <input
                   value={stageNoteInput}
                   onChange={(e) => setStageNoteInput(e.target.value)}
                   placeholder='e.g., "5 minutes remaining"'
-                  className="flex-1 rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
+                  className="min-w-[140px] flex-1 rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
                 />
                 <button
                   type="button"
@@ -1627,21 +1679,21 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                     });
                     setStageNoteInput("");
                   }}
-                  className="rounded bg-neutral-100 px-2.5 py-1.5 text-xs font-bold text-neutral-950"
+                  className="shrink-0 rounded bg-blue-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-blue-500"
                 >
                   Send
                 </button>
               </div>
               {stageNote && (
-                <div className="rounded bg-neutral-800 px-2.5 py-1.5 text-xs text-blue-300">
+                <div className="rounded bg-neutral-800 px-2.5 py-1.5 text-xs text-blue-300 break-words">
                   On Stage: {stageNote.message}
                 </div>
               )}
             </div>
 
             {/* Stage Countdown Timer */}
-            <div className="col-span-12 md:col-span-3 rounded-lg border border-neutral-800 bg-neutral-900/60 p-3 space-y-2">
-              <div className="flex items-center justify-between">
+            <div className="lg:col-span-2 xl:col-span-3 min-w-0 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/60 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <span className="flex items-center gap-1 text-xs font-semibold text-neutral-200">
                   <Timer className="h-3.5 w-3.5 text-blue-400" />
                   Stage Timer
@@ -1650,17 +1702,18 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   <button
                     type="button"
                     onClick={() => onSetStageTimer(null)}
-                    className="rounded bg-neutral-800 px-2 py-0.5 text-[11px] text-neutral-300"
+                    className="shrink-0 rounded bg-neutral-800 px-2 py-0.5 text-[11px] text-neutral-300"
                   >
                     Stop
                   </button>
                 )}
               </div>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                 <input
                   value={timerLabel}
                   onChange={(e) => setTimerLabel(e.target.value)}
-                  className="w-24 rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-white"
+                  placeholder="Label"
+                  className="min-w-[80px] flex-1 rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-xs text-white"
                 />
                 <input
                   type="number"
@@ -1668,7 +1721,8 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   max={180}
                   value={timerMinutes}
                   onChange={(e) => setTimerMinutes(Number(e.target.value))}
-                  className="w-16 rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-white"
+                  aria-label="Timer minutes"
+                  className="w-16 shrink-0 rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-xs text-white"
                 />
                 <button
                   type="button"
@@ -1679,11 +1733,12 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                       running: true,
                     })
                   }
-                  className="flex-1 rounded bg-blue-600 px-2 py-1 text-xs font-bold text-white"
+                  className="shrink-0 rounded bg-blue-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-blue-500"
                 >
                   Start
                 </button>
               </div>
+            </div>
             </div>
           </div>
         )}
@@ -1720,6 +1775,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             voiceCommandLog={voiceCommandLog}
             sessionTranscriptText={sessionTranscriptText}
             sessionProjectedRefs={sessionProjectedRefs}
+            sessionDetectedVerses={sessionDetectedVerses}
             sermonArchives={sermonArchives}
             onSaveArchive={onSaveArchive}
             onDeleteArchive={onDeleteArchive}

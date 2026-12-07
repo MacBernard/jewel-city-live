@@ -119,7 +119,7 @@ export const QuickFindBar: React.FC<QuickFindBarProps> = ({
   return (
     <div
       onClick={() => inputRef.current?.focus()}
-      className={`flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 focus-within:border-blue-500 transition ${
+      className={`flex min-w-0 w-full items-center gap-1.5 overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900 focus-within:border-blue-500 transition ${
         compact ? "px-2 py-1" : "px-3 py-2"
       }`}
     >
@@ -145,7 +145,7 @@ export const QuickFindBar: React.FC<QuickFindBarProps> = ({
             });
             inputRef.current?.focus();
           }}
-          className="shrink-0 rounded bg-blue-950/50 border border-blue-500/50 px-1.5 py-0.5 text-xs font-bold text-blue-300 hover:bg-[#63142a]"
+          className="shrink-0 rounded bg-blue-950/50 border border-blue-500/50 px-1.5 py-0.5 text-xs font-bold text-blue-300 hover:bg-blue-900/60"
           title="Click or Backspace to change Book"
         >
           {state.selectedBook}
@@ -173,7 +173,7 @@ export const QuickFindBar: React.FC<QuickFindBarProps> = ({
       )}
 
       {/* Input with inline EasyWorship ghost autocomplete */}
-      <div className="relative flex-1 min-w-[90px]">
+      <div className="relative flex-1 min-w-[70px] overflow-hidden">
         {state.stage === "book" && ghostSuffix && (
           <div className="pointer-events-none absolute inset-0 flex items-center text-xs whitespace-pre overflow-hidden">
             <span className="invisible">{state.bookInput}</span>
@@ -208,7 +208,7 @@ export const QuickFindBar: React.FC<QuickFindBarProps> = ({
       )}
 
       {/* Book / Chapter / Verse Mode Indicator */}
-      <div className="hidden sm:flex shrink-0 items-center gap-0.5 rounded-md bg-neutral-950 p-0.5 text-[9px] font-bold uppercase tracking-wider border border-neutral-800">
+      <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-neutral-950 p-0.5 text-[9px] font-bold uppercase tracking-wider border border-neutral-800">
         {(["book", "chapter", "verse"] as const).map((s) => (
           <span
             key={s}

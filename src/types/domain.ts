@@ -127,6 +127,8 @@ export interface Schedule {
   items: ScheduleItem[];
   activeItemIndex: number;
   activeSlideIndex: number;
+  /** Persistent AI-detected scripture history for this service (newest first, stacked by ref). */
+  detectedVerses?: DetectedVerseHistoryItem[];
   updatedAt: string;
 }
 
@@ -178,6 +180,28 @@ export interface VerseDetectionEvent {
   transcriptSnippet: string;
   matchedTranslation?: string;
   detectedAt: string;
+}
+
+export type DetectedVerseStatus = "live" | "dismissed" | "pending";
+
+export interface DetectedVerseHistoryItem {
+  id: string;
+  /** Canonical deduplication key: `${book}:${chapter}:${verseStart}-${verseEnd}` */
+  refKey: string;
+  book: string;
+  chapter: number;
+  verseStart: number;
+  verseEnd: number;
+  referenceLabel: string;
+  translation: string;
+  pass: VerseDetectionEvent["pass"];
+  confidence: number;
+  transcriptSnippet: string;
+  status: DetectedVerseStatus;
+  count: number;
+  lastEventId?: string;
+  firstDetectedAt: string;
+  lastDetectedAt: string;
 }
 
 export interface AuditLogEntry {
@@ -318,6 +342,8 @@ export interface SermonArchive {
   series: string;
   transcriptText: string;
   projectedRefs: string[];
+  /** Complete AI-detected verse history captured during the service. */
+  detectedVerses?: DetectedVerseHistoryItem[];
   generatedNotesMd?: string;
   generatedQuizMd?: string;
   generatedDevotionalMd?: string;

@@ -14,7 +14,13 @@ import {
   Trash2,
   Wand2,
 } from "lucide-react";
-import { ScheduleItem, SermonArchive, ServiceType } from "../types/domain";
+import {
+  DetectedVerseHistoryItem,
+  ScheduleItem,
+  SermonArchive,
+  ServiceType,
+} from "../types/domain";
+import { mergeDetectedVersesIntoArchiveRefs } from "../lib/detectedVersesHistory";
 import {
   GeneratedSermonSlide,
   generateSermonSlides,
@@ -38,6 +44,7 @@ interface AgenticPanelProps {
   voiceCommandLog: { id: string; time: string; label: string; phrase: string }[];
   sessionTranscriptText: string;
   sessionProjectedRefs: string[];
+  sessionDetectedVerses: DetectedVerseHistoryItem[];
   sermonArchives: SermonArchive[];
   onSaveArchive: (archive: SermonArchive) => void;
   onDeleteArchive: (id: string) => void;
@@ -59,6 +66,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
   voiceCommandLog,
   sessionTranscriptText,
   sessionProjectedRefs,
+  sessionDetectedVerses,
   sermonArchives,
   onSaveArchive,
   onDeleteArchive,
@@ -126,6 +134,10 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
   };
 
   const handleSaveCurrentService = () => {
+    const mergedRefs = mergeDetectedVersesIntoArchiveRefs(
+      sessionProjectedRefs,
+      sessionDetectedVerses
+    );
     const newArchive: SermonArchive = {
       id: `arch-${crypto.randomUUID()}`,
       serviceDate: new Date().toISOString().slice(0, 10),
@@ -136,13 +148,16 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
       transcriptText:
         sessionTranscriptText.trim() ||
         "Recorded service transcript. Paste or dictate sermon transcript here to generate notes, quizzes, and devotionals.",
-      projectedRefs: Array.from(new Set(sessionProjectedRefs)),
+      projectedRefs: mergedRefs,
+      detectedVerses: [...sessionDetectedVerses],
       updatedAt: new Date().toISOString(),
     };
     onSaveArchive(newArchive);
     setSelectedArchiveId(newArchive.id);
     setArchiveTitle("");
-    setArtifactStatus("Service saved to local Sermon Archive.");
+    setArtifactStatus(
+      `Service saved to local Sermon Archive (${mergedRefs.length} scripture refs, ${sessionDetectedVerses.length} AI-detected).`
+    );
   };
 
   const handleGenerateArtifact = async (kind: SermonArtifactKind) => {
@@ -194,13 +209,13 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
 
   return (
     <div className="flex h-full flex-col gap-2 overflow-hidden">
-      {/* Sub-tab bar */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1">
+      {/* Sub-tab bar — wrap-safe at 1366x768 and half-screen */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1 min-w-0">
           <button
             type="button"
             onClick={() => setSubTab("assist")}
-            className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
+            className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap ${
               subTab === "assist"
                 ? "bg-blue-950/50 text-blue-300 border border-blue-500/50"
                 : "bg-neutral-900 text-neutral-400 hover:text-white"
@@ -212,7 +227,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
           <button
             type="button"
             onClick={() => setSubTab("slides")}
-            className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
+            className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap ${
               subTab === "slides"
                 ? "bg-blue-950/50 text-blue-300 border border-blue-500/50"
                 : "bg-neutral-900 text-neutral-400 hover:text-white"
@@ -224,7 +239,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
           <button
             type="button"
             onClick={() => setSubTab("archive")}
-            className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
+            className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap ${
               subTab === "archive"
                 ? "bg-blue-950/50 text-blue-300 border border-blue-500/50"
                 : "bg-neutral-900 text-neutral-400 hover:text-white"
@@ -234,18 +249,19 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
             Archive &amp; Devotionals ({sermonArchives.length})
           </button>
         </div>
-        <span className="hidden md:inline text-[10px] text-neutral-500">
+        <span className="hidden xl:inline text-[10px] text-neutral-500">
           {geminiApiKey.trim()
             ? "Gemini AI Active • Offline Fallback Ready"
-            : "Offline Mode (Add Gemini Key in AI Pipeline for full AI generation)"}
+            : "Offline Mode (Add Gemini Key in Settings for full AI generation)"}
         </span>
       </div>
 
       {/* === SUBTAB 1: LIVE ASSIST (LYRIC FOLLOWING + VOICE COMMANDS + OBS ALPHA) === */}
       {subTab === "assist" && (
-        <div className="grid flex-1 grid-cols-12 gap-2.5 overflow-y-auto">
-          {/* Lyric Following */}
-          <div className="col-span-12 md:col-span-4 rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5 space-y-2">
+        <div className="flex-1 overflow-y-auto pr-0.5 min-h-0">
+          <div className="grid grid-cols-1 xl:grid-cols-12 auto-rows-max gap-2.5">
+            {/* Lyric Following */}
+            <div className="xl:col-span-4 min-w-0 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5 space-y-2">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-xs font-semibold text-blue-300">
                 <Music className="h-3.5 w-3.5" />
@@ -276,8 +292,8 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
             </div>
           </div>
 
-          {/* Toggleable Voice Commands */}
-          <div className="col-span-12 md:col-span-4 rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5 space-y-2">
+            {/* Toggleable Voice Commands */}
+            <div className="xl:col-span-4 min-w-0 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5 space-y-2">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-xs font-semibold text-blue-300">
                 <Mic className="h-3.5 w-3.5" />
@@ -318,47 +334,48 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
             )}
           </div>
 
-          {/* OBS Alpha Lower Thirds Fast-Follow */}
-          <div className="col-span-12 md:col-span-4 rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-blue-300">
-                OBS Alpha Lower Thirds
-              </span>
-              <span className="rounded bg-emerald-950 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300 border border-emerald-800/60">
-                ALPHA READY
-              </span>
+            {/* OBS Alpha Lower Thirds Fast-Follow */}
+            <div className="xl:col-span-4 min-w-0 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <span className="text-xs font-semibold text-blue-300">
+                  OBS Alpha Lower Thirds
+                </span>
+                <span className="shrink-0 rounded bg-emerald-950 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300 border border-emerald-800/60">
+                  ALPHA READY
+                </span>
+              </div>
+              <p className="text-[11px] text-neutral-400">
+                Add this URL as a 1920×1080 Browser Source in OBS Studio for transparent maroon &amp; gold lower thirds synced live.
+              </p>
+              <div className="flex flex-wrap items-center gap-1 min-w-0">
+                <input
+                  readOnly
+                  value={obsUrl}
+                  className="min-w-[110px] flex-1 truncate rounded border border-neutral-800 bg-neutral-950 px-2 py-1 font-mono text-[10px] text-neutral-300"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(obsUrl);
+                    setCopiedObs(true);
+                    window.setTimeout(() => setCopiedObs(false), 1500);
+                  }}
+                  className="shrink-0 rounded bg-neutral-800 p-1.5 text-neutral-200 hover:bg-neutral-700"
+                  title="Copy OBS Browser Source URL"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void tauriOpenDisplay("obs", 0, false)}
+                  className="flex shrink-0 items-center gap-1 rounded bg-blue-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-blue-500"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  Open
+                </button>
+              </div>
+              {copiedObs && <div className="text-[10px] text-emerald-300">OBS URL copied!</div>}
             </div>
-            <p className="text-[11px] text-neutral-400">
-              Add this URL as a 1920×1080 Browser Source in OBS Studio for transparent maroon &amp; gold lower thirds synced live.
-            </p>
-            <div className="flex items-center gap-1">
-              <input
-                readOnly
-                value={obsUrl}
-                className="flex-1 truncate rounded border border-neutral-800 bg-neutral-950 px-2 py-1 font-mono text-[10px] text-neutral-300"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(obsUrl);
-                  setCopiedObs(true);
-                  window.setTimeout(() => setCopiedObs(false), 1500);
-                }}
-                className="rounded bg-neutral-800 p-1.5 text-neutral-200 hover:bg-neutral-700"
-                title="Copy OBS Browser Source URL"
-              >
-                <Copy className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => void tauriOpenDisplay("obs", 0, false)}
-                className="flex items-center gap-1 rounded bg-blue-600 px-2 py-1 text-[11px] font-bold text-white"
-              >
-                <ExternalLink className="h-3 w-3" />
-                Open
-              </button>
-            </div>
-            {copiedObs && <div className="text-[10px] text-emerald-300">OBS URL copied!</div>}
           </div>
         </div>
       )}
@@ -513,6 +530,9 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
                       <div className="truncate font-semibold text-neutral-100">{arch.title}</div>
                       <div className="truncate text-[10px] text-neutral-400">
                         {arch.serviceDate} • {arch.preacher} • {arch.projectedRefs.length} refs
+                        {arch.detectedVerses && arch.detectedVerses.length > 0
+                          ? ` (${arch.detectedVerses.length} AI)`
+                          : ""}
                       </div>
                     </div>
                     <button

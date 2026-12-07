@@ -261,7 +261,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
         </div>
 
         {/* Engine, Whisper Model & Projection Gate */}
-        <div className="grid grid-cols-3 gap-1.5 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-xs min-w-0">
           <label className="flex flex-col gap-0.5">
             <span className="text-[10px] text-neutral-400">STT Engine</span>
             <select
@@ -599,8 +599,8 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
       </div>
 
       {/* RIGHT: CALIBRATION SIMULATOR & DETECTION AUDIT LOG */}
-      <div className="col-span-12 lg:col-span-5 flex flex-col gap-2 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5">
-        <div className="flex gap-1.5">
+      <div className="col-span-12 lg:col-span-5 flex flex-col gap-2 min-w-0 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5">
+        <div className="flex flex-wrap gap-1.5 min-w-0">
           <input
             value={simInput}
             onChange={(e) => setSimInput(e.target.value)}
@@ -610,7 +610,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
               }
             }}
             placeholder='Test Pass A ("Rom 8:28"), Pass B2 offline paraphrase, or Pass B...'
-            className="flex-1 rounded border border-neutral-800 bg-neutral-950 px-2.5 py-1 text-xs text-white"
+            className="min-w-[140px] flex-1 rounded border border-neutral-800 bg-neutral-950 px-2.5 py-1 text-xs text-white"
           />
           <button
             type="button"

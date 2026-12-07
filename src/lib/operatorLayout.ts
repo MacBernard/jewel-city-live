@@ -6,6 +6,8 @@ export interface OperatorLayoutConfig {
   leftWidthPct: number;
   rightWidthPct: number;
   slideGridHeightPct: number;
+  /** Vertical split (%) in left column: Service Schedule on top, Detected Verses history below. */
+  leftScheduleHeightPct: number;
   /** Vertical split (%) in right column: LIVE OUTPUT on top, LIVE TRANSCRIPTION below. */
   rightLiveHeightPct: number;
   libraryPosition: "bottom" | "top";
@@ -28,6 +30,7 @@ export const DEFAULT_OPERATOR_LAYOUT: OperatorLayoutConfig = {
   leftWidthPct: 22,
   rightWidthPct: 29,
   slideGridHeightPct: 46,
+  leftScheduleHeightPct: 58,
   rightLiveHeightPct: 50,
   libraryPosition: "bottom",
   previewViewMode: "grid",
@@ -48,6 +51,7 @@ export const BUILTIN_LAYOUT_PRESETS: SavedLayoutPreset[] = [
       leftWidthPct: 29,
       rightWidthPct: 22,
       slideGridHeightPct: 46,
+      leftScheduleHeightPct: 58,
       rightLiveHeightPct: 50,
       libraryPosition: "bottom",
       previewViewMode: "grid",
@@ -62,6 +66,7 @@ export const BUILTIN_LAYOUT_PRESETS: SavedLayoutPreset[] = [
       leftWidthPct: 20,
       rightWidthPct: 33,
       slideGridHeightPct: 44,
+      leftScheduleHeightPct: 55,
       rightLiveHeightPct: 40,
       libraryPosition: "bottom",
       previewViewMode: "single",
@@ -81,6 +86,7 @@ export function clampLayout(cfg: OperatorLayoutConfig): OperatorLayoutConfig {
     leftWidthPct: Math.max(15, Math.min(38, Math.round(cfg.leftWidthPct))),
     rightWidthPct: Math.max(18, Math.min(42, Math.round(cfg.rightWidthPct))),
     slideGridHeightPct: Math.max(25, Math.min(72, Math.round(cfg.slideGridHeightPct))),
+    leftScheduleHeightPct: Math.max(28, Math.min(78, Math.round(cfg.leftScheduleHeightPct ?? 58))),
     rightLiveHeightPct: Math.max(26, Math.min(76, Math.round(cfg.rightLiveHeightPct ?? 50))),
     previewViewMode: VALID_VIEW_MODES.includes(cfg.previewViewMode)
       ? cfg.previewViewMode

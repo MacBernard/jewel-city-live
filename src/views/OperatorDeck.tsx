@@ -35,6 +35,7 @@ import {
 import {
   AlertBanner,
   AuditLogEntry,
+  DetectedVerseHistoryItem,
   DisplayInfo,
   DragItemPayload,
   LivePresentationState,
@@ -107,7 +108,13 @@ import {
 import { LibraryInfo } from "../lib/librarySettings";
 import { SlideCanvas } from "../components/SlideCanvas";
 import { QuickJumpModal } from "../components/QuickJumpModal";
+import { DetectedVersesPanel } from "../components/DetectedVersesPanel";
 import { DockTab, LibraryDock } from "../components/LibraryDock";
+import {
+  makeVerseRefKey,
+  markDetectedVerseLive,
+  recordDetectedVerse,
+} from "../lib/detectedVersesHistory";
 import { AudioSignalTelemetry, IDLE_TELEMETRY } from "../lib/pipeline/audioCapture";
 import {
   loadPipelineSettings,
@@ -200,6 +207,7 @@ export const OperatorDeck: React.FC = () => {
   const [shortcutMap, setShortcutMap] = useState<ShortcutMap>(() => loadShortcutMap());
   const [quickFindFocusTrigger, setQuickFindFocusTrigger] = useState(0);
   const workspaceRowRef = useRef<HTMLDivElement | null>(null);
+  const leftColRef = useRef<HTMLElement | null>(null);
   const centerColRef = useRef<HTMLDivElement | null>(null);
   const rightColRef = useRef<HTMLDivElement | null>(null);
 
@@ -846,7 +854,28 @@ export const OperatorDeck: React.FC = () => {
     [liveSlides, liveSlideIndex, handleGoLiveScripture]
   );
 
-  // Handle Module 1 Pipeline detection (Pass A or Pass B)
+  const updateActiveScheduleDetectedVerses = useCallback(
+    (updater: (prev: DetectedVerseHistoryItem[]) => DetectedVerseHistoryItem[]) => {
+      setSchedules((prevSchedules) => {
+        const targetId = activeScheduleId || prevSchedules[0]?.id;
+        const idx = prevSchedules.findIndex((s) => s.id === targetId);
+        if (idx === -1) return prevSchedules;
+        const target = prevSchedules[idx];
+        const nextVerses = updater(target.detectedVerses ?? []);
+        const updatedSchedule: Schedule = {
+          ...target,
+          detectedVerses: nextVerses,
+          updatedAt: new Date().toISOString(),
+        };
+        const nextSchedules = prevSchedules.map((s, i) => (i === idx ? updatedSchedule : s));
+        void saveCollectionItem("schedules", updatedSchedule, nextSchedules);
+        return nextSchedules;
+      });
+    },
+    [activeScheduleId]
+  );
+
+  // Handle Module 1 Pipeline detection (Pass A, Pass B2, or Pass B)
   const handlePipelineDetection = useCallback(
     (ev: VerseDetectionEvent, latencyMs: number) => {
       if (
@@ -860,6 +889,9 @@ export const OperatorDeck: React.FC = () => {
           verseEnd: ev.verseEnd,
           translation,
         });
+        updateActiveScheduleDetectedVerses((prev) =>
+          recordDetectedVerse(prev, { event: ev, translation, status: "live" })
+        );
         const entry: AuditLogEntry = {
           id: crypto.randomUUID(),
           timestamp: new Date().toISOString(),
@@ -876,10 +908,19 @@ export const OperatorDeck: React.FC = () => {
           return updated;
         });
       } else {
+        updateActiveScheduleDetectedVerses((prev) =>
+          recordDetectedVerse(prev, { event: ev, translation, status: "pending" })
+        );
         setPendingDetection({ event: ev, latencyMs });
       }
     },
-    [pipelineSettings.confirmMode, pipelineSettings.autoProjectThreshold, handleGoLiveScripture, translation]
+    [
+      pipelineSettings.confirmMode,
+      pipelineSettings.autoProjectThreshold,
+      handleGoLiveScripture,
+      translation,
+      updateActiveScheduleDetectedVerses,
+    ]
   );
 
   const detectionHandlerRef = useRef(handlePipelineDetection);
@@ -1056,6 +1097,13 @@ export const OperatorDeck: React.FC = () => {
           translation,
         });
       }
+      updateActiveScheduleDetectedVerses((prev) =>
+        recordDetectedVerse(prev, {
+          event,
+          translation,
+          status: action === "accepted" ? "live" : "dismissed",
+        })
+      );
       const entry: AuditLogEntry = {
         id: crypto.randomUUID(),
         timestamp: new Date().toISOString(),
@@ -1073,7 +1121,7 @@ export const OperatorDeck: React.FC = () => {
       });
       setPendingDetection(null);
     },
-    [pendingDetection, handleGoLiveScripture, translation]
+    [pendingDetection, handleGoLiveScripture, translation, updateActiveScheduleDetectedVerses]
   );
 
   // Editable Keyboard-first Booth Shortcuts (PRD v1.3)
@@ -1342,6 +1390,23 @@ export const OperatorDeck: React.FC = () => {
     window.addEventListener("mouseup", onUp);
   };
 
+  const startLeftVerticalResize = (startEvent: React.MouseEvent) => {
+    startEvent.preventDefault();
+    const container = leftColRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const onMove = (ev: MouseEvent) => {
+      const pctFromTop = ((ev.clientY - rect.top) / rect.height) * 100;
+      updateLayout({ ...layout, leftScheduleHeightPct: pctFromTop });
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
   const startRightVerticalResize = (startEvent: React.MouseEvent) => {
     startEvent.preventDefault();
     const container = rightColRef.current;
@@ -1448,8 +1513,8 @@ export const OperatorDeck: React.FC = () => {
 
   return (
     <div className="app-chrome flex h-screen w-screen flex-col bg-neutral-950 text-neutral-100 overflow-hidden">
-      {/* === TOP BOOTH HEADER === */}
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-neutral-800 bg-neutral-900 px-3 gap-2">
+      {/* === TOP BOOTH HEADER (wrap-safe at 1366x768 and half-screen) === */}
+      <header className="flex min-h-12 shrink-0 flex-wrap items-center justify-between border-b border-neutral-800 bg-neutral-900 px-3 py-1 gap-x-2 gap-y-1">
         {/* Brand + Active Service Selector */}
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex items-center gap-2 shrink-0">
@@ -1475,7 +1540,7 @@ export const OperatorDeck: React.FC = () => {
                 setSelectedItemIndex(0);
                 setPreviewSlideIndex(0);
               }}
-              className="max-w-[230px] truncate rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1 text-xs font-medium text-neutral-100 focus:border-blue-500 focus:outline-none"
+              className="max-w-[160px] xl:max-w-[230px] truncate rounded-lg border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs font-medium text-neutral-100 focus:border-blue-500 focus:outline-none"
             >
               {schedules.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -1495,7 +1560,7 @@ export const OperatorDeck: React.FC = () => {
         </div>
 
         {/* Center Quick Jump + Output Mode Controls */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
             onClick={() => setQuickJumpOpen(true)}
@@ -1791,41 +1856,57 @@ export const OperatorDeck: React.FC = () => {
             ) : null;
 
           if (colId === "schedule") {
+            const previewDetectedRefKey =
+              previewOverrideItem?.kind === "scripture" && previewOverrideItem.scriptureRef
+                ? makeVerseRefKey(
+                    previewOverrideItem.scriptureRef.book,
+                    previewOverrideItem.scriptureRef.chapter,
+                    previewOverrideItem.scriptureRef.verseStart,
+                    previewOverrideItem.scriptureRef.verseEnd
+                  )
+                : null;
+
             return (
               <React.Fragment key="col-schedule">
                 <aside
+                  ref={leftColRef}
                   style={widthStyle}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = dragIndex !== null ? "move" : "copy";
-                    setIsDraggingOverSchedule(true);
-                  }}
-                  onDragLeave={() => setIsDraggingOverSchedule(false)}
-                  onDrop={(e) => handleDropOnSchedule(e)}
-                  className={`flex flex-col bg-neutral-950 overflow-hidden transition ${
-                    isDraggingOverSchedule ? "ring-2 ring-inset ring-blue-500/70 bg-blue-950/50/15" : ""
-                  }`}
+                  className="flex flex-col bg-neutral-950 overflow-hidden min-w-0"
                 >
-                  <div className="flex items-center justify-between border-b border-neutral-800 px-3 py-2">
-                    <div>
-                      <div className="text-xs font-semibold uppercase tracking-wider text-blue-300">
-                        Service Schedule
+                  {/* TOP: SERVICE SCHEDULE (Drag target for libraries & Detected Verses) */}
+                  <div
+                    style={{ height: `${layout.leftScheduleHeightPct}%` }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = dragIndex !== null ? "move" : "copy";
+                      setIsDraggingOverSchedule(true);
+                    }}
+                    onDragLeave={() => setIsDraggingOverSchedule(false)}
+                    onDrop={(e) => handleDropOnSchedule(e)}
+                    className={`flex shrink-0 flex-col overflow-hidden transition ${
+                      isDraggingOverSchedule ? "ring-2 ring-inset ring-blue-500/70 bg-blue-950/20" : ""
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5 border-b border-neutral-800 px-3 py-2 shrink-0">
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold uppercase tracking-wider text-blue-300">
+                          Service Schedule
+                        </div>
+                        <div className="truncate text-[10px] text-neutral-500">
+                          {activeSchedule?.items.length ?? 0} items • drag or reorder
+                        </div>
                       </div>
-                      <div className="text-[10px] text-neutral-500">
-                        {activeSchedule?.items.length ?? 0} items • drag from libraries or reorder
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowNewSlideModal(true)}
+                        className="flex shrink-0 items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-[11px] text-neutral-200 hover:border-blue-500/50"
+                      >
+                        <Plus className="h-3 w-3 text-blue-400" />
+                        Slide
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowNewSlideModal(true)}
-                      className="flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-[11px] text-neutral-200 hover:border-blue-500/50"
-                    >
-                      <Plus className="h-3 w-3 text-blue-400" />
-                      Slide
-                    </button>
-                  </div>
 
-                  <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
+                    <div className="flex-1 overflow-y-auto p-1.5 space-y-1 min-h-0">
                     {activeSchedule?.items.map((item, idx) => {
                       const isSelected = !previewOverrideItem && idx === selectedItemIndex;
                       const isLive = item.id === liveItemId && outputMode === "live";
@@ -1963,6 +2044,43 @@ export const OperatorDeck: React.FC = () => {
                         </div>
                       );
                     })}
+                    </div>
+                  </div>
+
+                  {/* RESIZABLE HORIZONTAL SPLITTER BETWEEN SCHEDULE AND DETECTED VERSES */}
+                  <div
+                    onMouseDown={startLeftVerticalResize}
+                    title="Drag to resize Service Schedule & Detected Verses panels"
+                    className="h-1 shrink-0 cursor-row-resize bg-neutral-800 hover:bg-blue-600/70 transition"
+                  />
+
+                  {/* BOTTOM: DOCKED DETECTED VERSES HISTORY */}
+                  <div className="flex-1 overflow-hidden min-h-0">
+                    <DetectedVersesPanel
+                      items={activeSchedule?.detectedVerses ?? []}
+                      previewRefKey={previewDetectedRefKey}
+                      onPreviewVerse={handlePreviewScripture}
+                      onGoLiveVerse={(ref, refKey) => {
+                        handleGoLiveScripture(ref);
+                        updateActiveScheduleDetectedVerses((prev) =>
+                          markDetectedVerseLive(prev, refKey)
+                        );
+                      }}
+                      onAddVerseToSchedule={(ref) =>
+                        appendItemToSchedule({
+                          id: `item-${crypto.randomUUID()}`,
+                          kind: "scripture",
+                          title: `${formatReferenceLabel(
+                            ref.book,
+                            ref.chapter,
+                            ref.verseStart,
+                            ref.verseEnd
+                          )} (${ref.translation})`,
+                          scriptureRef: ref,
+                        })
+                      }
+                      onClearHistory={() => updateActiveScheduleDetectedVerses(() => [])}
+                    />
                   </div>
                 </aside>
                 {splitterAfter}
@@ -1991,7 +2109,7 @@ export const OperatorDeck: React.FC = () => {
                   isDraggingOverPreview ? "ring-2 ring-inset ring-blue-500 bg-blue-950/50/20" : ""
                 }`}
               >
-                <div className="flex items-center justify-between border-b border-neutral-800 px-3 py-2 gap-2">
+                <div className="flex flex-wrap items-center justify-between border-b border-neutral-800 px-3 py-1.5 gap-1.5 min-w-0">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 truncate text-xs font-semibold text-neutral-100">
                       <span className="rounded bg-blue-950/40 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-blue-300">
@@ -2324,6 +2442,7 @@ export const OperatorDeck: React.FC = () => {
                   voiceCommandLog={voiceCommandLog}
                   sessionTranscriptText={sessionTranscriptLines.join("\n")}
                   sessionProjectedRefs={sessionProjectedRefs}
+                  sessionDetectedVerses={activeSchedule?.detectedVerses ?? []}
                   sermonArchives={sermonArchives}
                   onSaveArchive={(archive) => {
                     const exists = sermonArchives.some((a) => a.id === archive.id);
