@@ -42,9 +42,25 @@ export interface PassB2MatchCandidate {
   matchedTranslation: string;
   confidence: number;
   cosineScore: number;
+  bm25Score: number;
   bigramScore: number;
   verseCoverage: number;
   orderScore: number;
+  exactPhraseHit: boolean;
+  rarityBoost: number;
+}
+
+export interface PassB2NearMiss {
+  reference: string;
+  translation: string;
+  confidence: number;
+  cosineScore: number;
+  bm25Score: number;
+  bigramScore: number;
+  verseCoverage: number;
+  orderScore: number;
+  exactPhraseHit: boolean;
+  rarityBoost: number;
 }
 
 const STOPWORDS = new Set([
@@ -608,13 +624,30 @@ interface VerseEntry {
   verse: number;
   translationIdx: number;
   conceptIds: Uint32Array;
+  rawText: string;
   totalIdf: number;
   vectorNorm: number;
 }
 
 const MAX_POSTING_DF_RATIO = 0.14;
+const ULTRA_RARE_DF_RATIO = 0.0005; // ~0.05% of indexed verses (e.g. <= 62 of 124k verses)
 const STAGE1_CANDIDATE_LIMIT = 100;
+const SHORT_QUERY_CANDIDATE_LIMIT = 180;
 const BIGRAM_WEIGHT = 1.65;
+const BM25_K1 = 1.2;
+const BM25_B = 0.35;
+
+/**
+ * Normalizes a text snippet for fast whole-word exact phrase matching across translations
+ * (folds case, collapses punctuation like "LORD ?" into single spaces).
+ */
+function normalizePhraseText(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9\u00c0-\u024f\u1e00-\u1eff]+/g, " ")
+    .trim();
+}
 
 /**
  * Computes Longest Increasing Subsequence length on matched positions to measure
@@ -677,8 +710,11 @@ class PassB2SemanticIndex {
   private conceptToId = new Map<string, number>();
   private conceptDf: number[] = [];
   private conceptIdf: Float32Array = new Float32Array(0);
+  private conceptBm25Idf: Float32Array = new Float32Array(0);
+  private avgVerseConceptLen = 10;
   private postings: number[][] = [];
   private verses: VerseEntry[] = [];
+  private lastNearMisses: PassB2NearMiss[] = [];
 
   private lastBuildMs = 0;
   private lastUpdatedAt: string | null = null;
@@ -748,10 +784,17 @@ class PassB2SemanticIndex {
     this.conceptToId.clear();
     this.conceptDf = [];
     this.conceptIdf = new Float32Array(0);
+    this.conceptBm25Idf = new Float32Array(0);
+    this.avgVerseConceptLen = 10;
     this.postings = [];
     this.verses = [];
+    this.lastNearMisses = [];
     this.lastBuildMs = 0;
     this.lastUpdatedAt = null;
+  }
+
+  getLastNearMisses(): PassB2NearMiss[] {
+    return this.lastNearMisses;
   }
 
   /**
@@ -913,6 +956,7 @@ class PassB2SemanticIndex {
             verse: v + 1,
             translationIdx: tIdx,
             conceptIds: orderedIds,
+            rawText: ch[v],
             totalIdf: 0,
             vectorNorm: 1,
           });
@@ -926,17 +970,23 @@ class PassB2SemanticIndex {
   private finalizeIdfAndNorms(): void {
     const nVerses = Math.max(1, this.verses.length);
     const idf = new Float32Array(this.conceptDf.length);
+    const bm25Idf = new Float32Array(this.conceptDf.length);
 
     for (let cid = 0; cid < this.conceptDf.length; cid++) {
       const df = Math.max(1, this.conceptDf[cid]);
       idf[cid] = Math.log((nVerses + 1) / (df + 1)) + 1.0;
+      // Robertson-Sparck-Jones BM25 IDF (non-negative)
+      bm25Idf[cid] = Math.log((nVerses - df + 0.5) / (df + 0.5) + 1.0);
     }
     this.conceptIdf = idf;
+    this.conceptBm25Idf = bm25Idf;
 
+    let totalConceptLen = 0;
     for (let i = 0; i < this.verses.length; i++) {
       const entry = this.verses[i];
       const ids = entry.conceptIds;
       const len = ids.length;
+      totalConceptLen += len;
       let sumIdf = 0;
       let sumSq = 0;
       let bigramCount = 0;
@@ -964,6 +1014,8 @@ class PassB2SemanticIndex {
       entry.totalIdf = Math.max(0.001, sumIdf);
       entry.vectorNorm = Math.max(0.001, Math.sqrt(sumSq));
     }
+
+    this.avgVerseConceptLen = Math.max(1, totalConceptLen / nVerses);
   }
 
   /**
@@ -994,11 +1046,49 @@ class PassB2SemanticIndex {
       spans.push(words.slice(-22).join(" "));
     }
 
+    this.lastNearMisses = [];
     let globalBest: PassB2MatchCandidate | null = null;
+    const collectedNearMisses: PassB2NearMiss[] = [];
+
     for (const span of spans) {
-      const hit = this.evaluateSpan(span, options.confidenceThreshold, options.preferredTranslation);
-      if (hit && (!globalBest || hit.confidence > globalBest.confidence)) {
-        globalBest = hit;
+      const { match, nearMisses } = this.evaluateSpan(
+        span,
+        options.confidenceThreshold,
+        options.preferredTranslation
+      );
+      if (match && (!globalBest || match.confidence > globalBest.confidence)) {
+        globalBest = match;
+      }
+      if (nearMisses.length > 0) {
+        collectedNearMisses.push(...nearMisses);
+      }
+    }
+
+    if (!globalBest && collectedNearMisses.length > 0) {
+      // Deduplicate by canonical reference and log top 3 near-miss candidates with component scores
+      const seenRefs = new Set<string>();
+      const topNearMisses: PassB2NearMiss[] = [];
+      collectedNearMisses
+        .sort((a, b) => b.confidence - a.confidence)
+        .forEach((nm) => {
+          if (topNearMisses.length >= 3 || seenRefs.has(nm.reference)) return;
+          seenRefs.add(nm.reference);
+          topNearMisses.push(nm);
+        });
+      this.lastNearMisses = topNearMisses;
+      if (topNearMisses.length > 0) {
+        console.info(
+          `[PassB2 near-miss] query="${fullWindow.slice(0, 80)}" threshold=${options.confidenceThreshold.toFixed(2)}`,
+          topNearMisses.map((m) => ({
+            ref: `${m.reference} (${m.translation})`,
+            conf: Number(m.confidence.toFixed(3)),
+            cosine: Number(m.cosineScore.toFixed(3)),
+            bm25: Number(m.bm25Score.toFixed(3)),
+            cov: Number(m.verseCoverage.toFixed(3)),
+            phrase: m.exactPhraseHit,
+            rarity: Number(m.rarityBoost.toFixed(3)),
+          }))
+        );
       }
     }
 
@@ -1009,9 +1099,9 @@ class PassB2SemanticIndex {
     spanText: string,
     confidenceThreshold: number,
     preferredTranslation?: string
-  ): PassB2MatchCandidate | null {
+  ): { match: PassB2MatchCandidate | null; nearMisses: PassB2NearMiss[] } {
     const concepts = extractSemanticConcepts(spanText);
-    if (concepts.length < 2) return null;
+    if (concepts.length === 0) return { match: null, nearMisses: [] };
 
     const queryIds: number[] = [];
     const queryUnique = new Set<number>();
@@ -1022,7 +1112,16 @@ class PassB2SemanticIndex {
         queryUnique.add(cid);
       }
     }
-    if (queryUnique.size < 2) return null;
+    if (queryUnique.size === 0) return { match: null, nearMisses: [] };
+
+    const nVerses = Math.max(1, this.verses.length);
+    const maxDfAllowed = Math.max(80, Math.floor(nVerses * MAX_POSTING_DF_RATIO));
+    const ultraRareMaxDf = Math.max(12, Math.floor(nVerses * ULTRA_RARE_DF_RATIO));
+
+    let distinctiveQueryTerms = 0;
+    let ultraRareQueryTerms = 0;
+    let queryTotalIdf = 0;
+    let maxIdealBm25 = 0;
 
     const queryBigrams = new Set<number>();
     for (let i = 0; i + 1 < queryIds.length; i++) {
@@ -1030,54 +1129,98 @@ class PassB2SemanticIndex {
         queryBigrams.add(packBigram(queryIds[i], queryIds[i + 1]));
       }
     }
-
-    // Stage 1: Fast unigram inverted-posting accumulation using Float32Array accumulator
-    let queryTotalIdf = 0;
     let querySq = queryBigrams.size * BIGRAM_WEIGHT * BIGRAM_WEIGHT;
-    const maxDfAllowed = Math.max(80, Math.floor(this.verses.length * MAX_POSTING_DF_RATIO));
-    let distinctiveQueryTerms = 0;
-
-    const scoreMap = new Map<number, number>();
 
     for (const cid of queryUnique) {
       const w = this.conceptIdf[cid];
       queryTotalIdf += w;
       querySq += w * w;
+      const bIdf = this.conceptBm25Idf[cid] ?? w;
+      maxIdealBm25 += bIdf * ((BM25_K1 + 1) / (1 + BM25_K1));
 
       const posting = this.postings[cid];
       if (!posting || posting.length === 0) continue;
       if (posting.length <= maxDfAllowed) {
         distinctiveQueryTerms += 1;
-        const boost = w * w;
-        for (let i = 0; i < posting.length; i++) {
-          const vIdx = posting[i];
-          scoreMap.set(vIdx, (scoreMap.get(vIdx) ?? 0) + boost);
-        }
+      }
+      if (posting.length <= ultraRareMaxDf) {
+        ultraRareQueryTerms += 1;
       }
     }
 
-    if (distinctiveQueryTerms < 2 || scoreMap.size === 0) return null;
+    // Bug 14: Rarity-aware entry guard instead of blind count-based guard.
+    // - 1-concept query enters ONLY when that concept is ultra-rare (<= ~0.05% verse frequency, e.g. "schoolmaster")
+    // - 2+-concept query enters when >= 2 distinctive terms, OR >= 1 ultra-rare term,
+    //   OR >= 1 distinctive term paired with a common biblical term (e.g. "hill of the lord")
+    if (queryUnique.size === 1 && ultraRareQueryTerms === 0) {
+      return { match: null, nearMisses: [] };
+    }
+    if (distinctiveQueryTerms === 0 && ultraRareQueryTerms === 0) {
+      return { match: null, nearMisses: [] };
+    }
+
+    const isShortQuery = queryUnique.size <= 3;
+    const candidateLimit = isShortQuery ? SHORT_QUERY_CANDIDATE_LIMIT : STAGE1_CANDIDATE_LIMIT;
+
+    // Stage 1A (Vector TF-IDF postings) + Stage 1B (Lexical BM25 postings) — retrieve top-K from BOTH
+    const vectorScoreMap = new Map<number, number>();
+    const bm25ScoreMap = new Map<number, number>();
+
+    for (const cid of queryUnique) {
+      const posting = this.postings[cid];
+      if (!posting || posting.length === 0 || posting.length > maxDfAllowed) continue;
+
+      const w = this.conceptIdf[cid];
+      const vecBoost = w * w;
+      const bIdf = this.conceptBm25Idf[cid] ?? w;
+
+      for (let i = 0; i < posting.length; i++) {
+        const vIdx = posting[i];
+        vectorScoreMap.set(vIdx, (vectorScoreMap.get(vIdx) ?? 0) + vecBoost);
+
+        const dl = this.verses[vIdx].conceptIds.length;
+        const bm25Term =
+          (bIdf * (BM25_K1 + 1)) /
+          (1 + BM25_K1 * (1 - BM25_B + BM25_B * (dl / this.avgVerseConceptLen)));
+        bm25ScoreMap.set(vIdx, (bm25ScoreMap.get(vIdx) ?? 0) + bm25Term);
+      }
+    }
+
+    if (vectorScoreMap.size === 0 && bm25ScoreMap.size === 0) {
+      return { match: null, nearMisses: [] };
+    }
+
+    const pickTopK = (map: Map<number, number>, k: number): number[] => {
+      const top: Array<[number, number]> = [];
+      let minScore = 0;
+      for (const [vIdx, score] of map.entries()) {
+        if (top.length < k) {
+          top.push([vIdx, score]);
+          if (top.length === k) {
+            top.sort((a, b) => b[1] - a[1]);
+            minScore = top[k - 1][1];
+          }
+        } else if (score > minScore) {
+          top[k - 1] = [vIdx, score];
+          top.sort((a, b) => b[1] - a[1]);
+          minScore = top[k - 1][1];
+        }
+      }
+      return top.map((t) => t[0]);
+    };
+
+    // Union of Vector top-K and Lexical BM25 top-K for hybrid Stage 2 reranking
+    const unionIds = new Set<number>([
+      ...pickTopK(vectorScoreMap, candidateLimit),
+      ...pickTopK(bm25ScoreMap, candidateLimit),
+    ]);
 
     const queryNorm = Math.max(0.001, Math.sqrt(querySq));
+    const normQueryPhrase = normalizePhraseText(spanText);
+    const queryWordCount = normQueryPhrase ? normQueryPhrase.split(" ").length : 0;
+    const checkExactPhrase = queryWordCount >= 2 && normQueryPhrase.length >= 7;
 
-    // Extract top-K Stage 1 candidates without sorting the entire map if large
-    const topStage1: Array<[number, number]> = [];
-    let minTopScore = 0;
-    for (const [vIdx, score] of scoreMap.entries()) {
-      if (topStage1.length < STAGE1_CANDIDATE_LIMIT) {
-        topStage1.push([vIdx, score]);
-        if (topStage1.length === STAGE1_CANDIDATE_LIMIT) {
-          topStage1.sort((a, b) => b[1] - a[1]);
-          minTopScore = topStage1[STAGE1_CANDIDATE_LIMIT - 1][1];
-        }
-      } else if (score > minTopScore) {
-        topStage1[STAGE1_CANDIDATE_LIMIT - 1] = [vIdx, score];
-        topStage1.sort((a, b) => b[1] - a[1]);
-        minTopScore = topStage1[STAGE1_CANDIDATE_LIMIT - 1][1];
-      }
-    }
-
-    // Stage 2: Hybrid dense cosine + on-the-fly semantic bigram + coverage + order reranker
+    // Stage 2: Hybrid Dense Vector Cosine + Lexical BM25 + Exact Phrase + Rarity-Aware Reranker
     const prefUpper = preferredTranslation?.toUpperCase();
     const candidates: Array<{
       vIdx: number;
@@ -1085,18 +1228,23 @@ class PassB2SemanticIndex {
       candidate: PassB2MatchCandidate;
     }> = [];
 
-    for (let c = 0; c < topStage1.length; c++) {
-      const vIdx = topStage1[c][0];
+    for (const vIdx of unionIds) {
       const entry = this.verses[vIdx];
       const ids = entry.conceptIds;
       const vLen = ids.length;
 
       let uniqueVerseConceptCount = 0;
       let matchedConceptCount = 0;
+      let matchedDistinctiveCount = 0;
+      let matchedUltraRareCount = 0;
+      let matchedMinDf = nVerses;
       let matchedIdfSum = 0;
       let dotProduct = 0;
+      let bm25Raw = 0;
       let verseBigramCount = 0;
       let matchedBigramCount = 0;
+
+      const dlNorm = 1 - BM25_B + BM25_B * (vLen / this.avgVerseConceptLen);
 
       for (let i = 0; i < vLen; i++) {
         const cid = ids[i];
@@ -1111,9 +1259,22 @@ class PassB2SemanticIndex {
           uniqueVerseConceptCount += 1;
           if (queryUnique.has(cid)) {
             matchedConceptCount += 1;
+            const df = Math.max(1, this.conceptDf[cid]);
+            if (df <= maxDfAllowed) matchedDistinctiveCount += 1;
+            if (df <= ultraRareMaxDf) matchedUltraRareCount += 1;
+            if (df < matchedMinDf) matchedMinDf = df;
+
             const w = this.conceptIdf[cid];
             matchedIdfSum += w;
             dotProduct += w * w;
+
+            // Count exact term frequency in this verse for BM25
+            let tf = 1;
+            for (let f = i + 1; f < vLen; f++) {
+              if (ids[f] === cid) tf += 1;
+            }
+            const bIdf = this.conceptBm25Idf[cid] ?? w;
+            bm25Raw += (bIdf * (tf * (BM25_K1 + 1))) / (tf + BM25_K1 * dlNorm);
           }
         }
 
@@ -1126,15 +1287,38 @@ class PassB2SemanticIndex {
         }
       }
 
-      const minConceptsRequired = uniqueVerseConceptCount <= 4 ? 2 : 3;
-      if (matchedConceptCount < minConceptsRequired) continue;
-      // Strict guard for 2-concept matches (e.g., "Christ strengtheneth" -> Phil 4:13, "Jesus wept"):
-      // require exact adjacent bigram + high verse coverage so generic 2-word coincidences stay silent.
-      if (matchedConceptCount === 2 && (matchedBigramCount < 1 || uniqueVerseConceptCount > 3)) {
-        continue;
+      if (matchedConceptCount === 0) continue;
+
+      let exactPhraseHit = false;
+      if (checkExactPhrase && matchedConceptCount >= 2) {
+        const normVerse = normalizePhraseText(entry.rawText);
+        if (` ${normVerse} `.includes(` ${normQueryPhrase} `)) {
+          exactPhraseHit = true;
+        }
+      }
+
+      // Rarity-aware minimum concept guard:
+      // 1) Ultra-rare concept (<= 0.05% verse frequency, e.g. "schoolmaster") passes alone on focused queries
+      // 2) Exact biblical phrase match with >= 1 distinctive concept (e.g. "hill of the lord") passes at 2 concepts
+      // 3) Standard non-rare paraphrases keep strict 2-3 concept discipline so ordinary speech stays silent
+      const ultraRareFocusedHit =
+        matchedUltraRareCount >= 1 && (queryUnique.size <= 3 || matchedIdfSum / Math.max(0.001, queryTotalIdf) >= 0.45);
+      const exactShortPhraseHit =
+        exactPhraseHit && matchedConceptCount >= 2 && matchedDistinctiveCount >= 1 && queryUnique.size <= 4;
+
+      if (!ultraRareFocusedHit && !exactShortPhraseHit) {
+        const minConceptsRequired = uniqueVerseConceptCount <= 4 ? 2 : 3;
+        if (matchedConceptCount < minConceptsRequired) continue;
+        if (matchedConceptCount === 2 && (matchedBigramCount < 1 || uniqueVerseConceptCount > 3)) {
+          continue;
+        }
       }
 
       const cosineScore = Math.min(1, dotProduct / (queryNorm * entry.vectorNorm));
+      const bm25Score =
+        maxIdealBm25 > 0
+          ? Math.min(1, bm25Raw / Math.max(2.5, maxIdealBm25 * 0.92))
+          : 0;
       const verseCoverage = Math.min(1, matchedIdfSum / entry.totalIdf);
       const queryCoverage = Math.min(1, matchedIdfSum / Math.max(0.001, queryTotalIdf));
       const bigramScore =
@@ -1143,7 +1327,9 @@ class PassB2SemanticIndex {
           : 0;
       const orderScore = computeOrderedRatio(queryIds, ids);
 
-      if (verseCoverage < 0.36 && queryCoverage < 0.45) continue;
+      if (!ultraRareFocusedHit && !exactShortPhraseHit && verseCoverage < 0.36 && queryCoverage < 0.45) {
+        continue;
+      }
 
       const f1Coverage =
         verseCoverage + queryCoverage > 0
@@ -1154,21 +1340,49 @@ class PassB2SemanticIndex {
         Math.min(verseCoverage * 1.15, queryCoverage * 0.95)
       );
 
+      // Rarity boost: ultra-rare lexical hits (e.g. "schoolmaster" df=2/124k) survive verse-length dilution
+      let rarityBoost = 0;
+      if (ultraRareFocusedHit && queryCoverage >= 0.55) {
+        const rarityStrength = Math.max(0, 1 - matchedMinDf / ultraRareMaxDf); // ~0.97 for df=2
+        rarityBoost = (0.34 + 0.16 * rarityStrength) * queryCoverage;
+      } else if (exactShortPhraseHit && queryCoverage >= 0.7) {
+        // Exact multi-word biblical phrase (e.g. "hill of the lord" in Psalm 24:3)
+        rarityBoost = 0.24 * queryCoverage + (verseCoverage >= 0.28 ? 0.08 : 0);
+      }
+
+      // Blended hybrid score: TF-IDF Vector Cosine + Lexical BM25 + Clause Coverage + Bigram + Order + Rarity
       let rawConfidence =
-        cosineScore * 0.44 +
-        clauseCoverage * 0.34 +
-        bigramScore * 0.14 +
-        orderScore * 0.08;
+        cosineScore * 0.34 +
+        bm25Score * 0.24 +
+        clauseCoverage * 0.24 +
+        bigramScore * 0.12 +
+        orderScore * 0.06 +
+        rarityBoost;
+
+      if (exactPhraseHit && matchedConceptCount >= 2) {
+        rawConfidence += 0.12;
+      }
 
       if (matchedConceptCount >= 4 && matchedBigramCount >= 2 && orderScore >= 0.75) {
         rawConfidence += 0.14;
       } else if (matchedConceptCount >= 3 && matchedBigramCount >= 1 && verseCoverage >= 0.55) {
         rawConfidence += 0.08;
-      } else if (matchedConceptCount === 2 && matchedBigramCount >= 1 && verseCoverage >= 0.85 && queryCoverage >= 0.85) {
+      } else if (
+        matchedConceptCount === 2 &&
+        matchedBigramCount >= 1 &&
+        verseCoverage >= 0.85 &&
+        queryCoverage >= 0.85
+      ) {
         rawConfidence += 0.06;
       }
 
-      if (matchedConceptCount <= 3 && matchedBigramCount === 0 && uniqueVerseConceptCount >= 9) {
+      if (
+        !ultraRareFocusedHit &&
+        !exactPhraseHit &&
+        matchedConceptCount <= 3 &&
+        matchedBigramCount === 0 &&
+        uniqueVerseConceptCount >= 9
+      ) {
         rawConfidence -= 0.12;
       }
 
@@ -1188,17 +1402,52 @@ class PassB2SemanticIndex {
           matchedTranslation: trCode,
           confidence,
           cosineScore,
+          bm25Score,
           bigramScore,
           verseCoverage,
           orderScore,
+          exactPhraseHit,
+          rarityBoost,
         },
       });
     }
 
-    if (candidates.length === 0) return null;
+    if (candidates.length === 0) return { match: null, nearMisses: [] };
+
+    // Multi-translation consensus: if the same canonical verse matches across multiple translations
+    // (e.g. Psalm 24:3 matches "hill of the lord" in both KJV & BBE), grant a small tie-breaking boost.
+    const canonicalHitCounts = new Map<string, number>();
+    for (const c of candidates) {
+      canonicalHitCounts.set(c.canonicalKey, (canonicalHitCounts.get(c.canonicalKey) ?? 0) + 1);
+    }
+    for (const c of candidates) {
+      const count = canonicalHitCounts.get(c.canonicalKey) ?? 1;
+      if (count >= 2 && (c.candidate.exactPhraseHit || c.candidate.rarityBoost > 0)) {
+        c.candidate.confidence = Math.min(0.99, c.candidate.confidence + 0.03);
+      }
+    }
 
     candidates.sort((a, b) => b.candidate.confidence - a.candidate.confidence);
-    const best = candidates[0];
+
+    // Adjacent introducing-verse tie-breaker for single ultra-rare word queries
+    // (e.g. "schoolmaster" appears in Galatians 3:24 and 3:25 — prefer introducing verse 3:24)
+    let best = candidates[0];
+    if (queryUnique.size === 1 && ultraRareQueryTerms === 1 && candidates.length > 1) {
+      const bestEntryTmp = this.verses[best.vIdx];
+      const earlierAdjacent = candidates.find((c) => {
+        const e = this.verses[c.vIdx];
+        return (
+          e.bookIdx === bestEntryTmp.bookIdx &&
+          e.chapter === bestEntryTmp.chapter &&
+          e.verse === bestEntryTmp.verse - 1 &&
+          best.candidate.confidence - c.candidate.confidence < 0.08
+        );
+      });
+      if (earlierAdjacent) {
+        best = earlierAdjacent;
+      }
+    }
+
     const bestEntry = this.verses[best.vIdx];
 
     // Canonical ambiguity margin (ignoring other translations of same verse & adjacent verses)
@@ -1218,16 +1467,40 @@ class PassB2SemanticIndex {
     let finalConf = best.candidate.confidence;
     if (runnerUp) {
       const margin = best.candidate.confidence - runnerUp.candidate.confidence;
-      if (margin < 0.03 && best.candidate.cosineScore < 0.72) {
+      if (margin < 0.03 && best.candidate.cosineScore < 0.72 && !best.candidate.exactPhraseHit) {
         finalConf -= 0.08;
       }
     }
 
-    if (finalConf < confidenceThreshold) return null;
+    if (finalConf < confidenceThreshold) {
+      const nearMisses: PassB2NearMiss[] = [];
+      const seen = new Set<string>();
+      for (const c of candidates) {
+        if (seen.has(c.canonicalKey)) continue;
+        seen.add(c.canonicalKey);
+        nearMisses.push({
+          reference: formatReferenceLabel(
+            c.candidate.book,
+            c.candidate.chapter,
+            c.candidate.verseStart,
+            c.candidate.verseEnd
+          ),
+          translation: c.candidate.matchedTranslation,
+          confidence: c.candidate.confidence,
+          cosineScore: c.candidate.cosineScore,
+          bm25Score: c.candidate.bm25Score,
+          bigramScore: c.candidate.bigramScore,
+          verseCoverage: c.candidate.verseCoverage,
+          orderScore: c.candidate.orderScore,
+          exactPhraseHit: c.candidate.exactPhraseHit,
+          rarityBoost: c.candidate.rarityBoost,
+        });
+        if (nearMisses.length >= 3) break;
+      }
+      return { match: null, nearMisses };
+    }
 
     // O(1) adjacent multi-verse span check (both backward v-1 and forward v+1, e.g. Psalm 23:1-2).
-    // Uses ONLY residual query concepts NOT already covered by `bestEntry`, preventing duplicate
-    // refrain verses like John 3:15 from merging into a single-verse John 3:16 quote.
     const bestConceptSet = new Set<number>(bestEntry.conceptIds);
     const residualQueryUnique = new Set<number>();
     for (const cid of queryUnique) {
@@ -1281,10 +1554,13 @@ class PassB2SemanticIndex {
     }
 
     return {
-      ...best.candidate,
-      verseStart,
-      verseEnd,
-      confidence: Number(Math.max(0, Math.min(0.99, finalConf)).toFixed(3)),
+      match: {
+        ...best.candidate,
+        verseStart,
+        verseEnd,
+        confidence: Number(Math.max(0, Math.min(0.99, finalConf)).toFixed(3)),
+      },
+      nearMisses: [],
     };
   }
 }
@@ -1299,7 +1575,7 @@ export async function detectScripturePassB2(
   options: PassB2Options
 ): Promise<VerseDetectionEvent | null> {
   const windowText = options.transcriptWindow.trim();
-  if (windowText.length < 12) return null;
+  if (windowText.length < 4) return null;
 
   const match = passB2SemanticIndex.searchBestMatch(options);
   if (!match) return null;

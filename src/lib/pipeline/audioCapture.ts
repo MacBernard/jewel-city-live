@@ -1,4 +1,10 @@
-export type SignalHealthStatus = "idle" | "good" | "low" | "clipping" | "disconnected";
+export type SignalHealthStatus =
+  | "idle"
+  | "good"
+  | "below_gate"
+  | "low"
+  | "clipping"
+  | "disconnected";
 
 export interface AudioSignalTelemetry {
   deviceName: string;
@@ -6,6 +12,9 @@ export interface AudioSignalTelemetry {
   peakDb: number;
   status: SignalHealthStatus;
   speechActive: boolean;
+  vadThresholdDb?: number;
+  noiseFloorDb?: number;
+  pcmSendFailures?: number;
 }
 
 export interface AudioInputDeviceOption {
@@ -19,7 +28,49 @@ export const IDLE_TELEMETRY: AudioSignalTelemetry = {
   peakDb: -60,
   status: "idle",
   speechActive: false,
+  vadThresholdDb: -48,
+  noiseFloorDb: -54,
+  pcmSendFailures: 0,
 };
+
+export function describeSignalHealth(telemetry: AudioSignalTelemetry): {
+  shortBadge: string;
+  hint: string | null;
+  isBelowGate: boolean;
+} {
+  const gate = telemetry.vadThresholdDb ?? -48;
+  switch (telemetry.status) {
+    case "clipping":
+      return {
+        shortBadge: "CLIPPING",
+        hint: "Signal is clipping (>= -1 dBFS) — lower input gain or mixer output.",
+        isBelowGate: false,
+      };
+    case "below_gate":
+    case "low":
+      return {
+        shortBadge: "TOO QUIET FOR GATE",
+        hint: `Too quiet for the voice gate (${telemetry.rmsDb.toFixed(0)} dBFS < gate ${gate.toFixed(
+          0
+        )} dBFS) — raise gain or feed louder.`,
+        isBelowGate: true,
+      };
+    case "good":
+      return {
+        shortBadge: telemetry.speechActive ? "SPEECH" : "GOOD",
+        hint: null,
+        isBelowGate: false,
+      };
+    case "disconnected":
+      return {
+        shortBadge: "DISCONNECTED",
+        hint: "Audio input disconnected — check mixer interface.",
+        isBelowGate: false,
+      };
+    default:
+      return { shortBadge: "IDLE", hint: null, isBelowGate: false };
+  }
+}
 
 export function downsampleFloat32ToInt16(
   input: Float32Array,
@@ -60,15 +111,19 @@ export function analyzeAudioFrame(samples: Float32Array, gain = 1.0): Omit<Audio
   const rmsDb = rms > 1e-6 ? Math.max(-60, Math.min(0, 20 * Math.log10(rms))) : -60;
   const peakDb = peak > 1e-6 ? Math.max(-60, Math.min(0, 20 * Math.log10(peak))) : -60;
 
+  const defaultGateDb = -46;
   let status: SignalHealthStatus = "good";
   if (peakDb >= -1.0) status = "clipping";
-  else if (rmsDb < -42) status = "low";
+  else if (rmsDb < defaultGateDb) status = "below_gate";
 
   return {
     rmsDb,
     peakDb,
     status,
-    speechActive: rmsDb > -36,
+    speechActive: rmsDb >= defaultGateDb,
+    vadThresholdDb: defaultGateDb,
+    noiseFloorDb: -52,
+    pcmSendFailures: 0,
   };
 }
 

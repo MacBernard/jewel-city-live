@@ -47,8 +47,9 @@ import {
 } from "../lib/apiBibleClient";
 import { CANONICAL_BOOKS, formatReferenceLabel, parseScriptureReference } from "../lib/bibleParser";
 import { AudioSignalTelemetry } from "../lib/pipeline/audioCapture";
-import { PipelineSettings } from "../lib/pipeline/pipelineSettings";
+import { PipelineSettings, WhisperModelId } from "../lib/pipeline/pipelineSettings";
 import { ApiKeyValidationResult } from "../lib/pipeline/apiKeyValidator";
+import { ModelDownloadProgress, WhisperModelStatus } from "../lib/tauriBridge";
 import { PipelinePanel } from "./PipelinePanel";
 import { MediaLibraryView } from "./MediaLibraryView";
 import { AgenticPanel, LyricFollowMode } from "./AgenticPanel";
@@ -89,6 +90,11 @@ interface LibraryDockProps {
   activeEngineLabel: string;
   telemetry: AudioSignalTelemetry;
   onSimulateTranscript: (text: string) => void;
+  whisperModels: WhisperModelStatus[];
+  downloadingModelId: WhisperModelId | null;
+  whisperDownloadProgress: ModelDownloadProgress | null;
+  onDownloadWhisperModel: (modelId: WhisperModelId) => Promise<void>;
+  isListening: boolean;
   previewSongId?: string;
   onPreviewScripture: (ref: ScriptureRef) => void;
   onGoLiveScripture: (ref: ScriptureRef) => void;
@@ -156,6 +162,11 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   activeEngineLabel,
   telemetry,
   onSimulateTranscript,
+  whisperModels,
+  downloadingModelId,
+  whisperDownloadProgress,
+  onDownloadWhisperModel,
+  isListening,
   previewSongId,
   onPreviewScripture,
   onGoLiveScripture,
@@ -1757,6 +1768,11 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             telemetry={telemetry}
             auditLog={auditLog}
             onSimulateTranscript={onSimulateTranscript}
+            whisperModels={whisperModels}
+            downloadingModelId={downloadingModelId}
+            downloadProgress={whisperDownloadProgress}
+            onDownloadWhisperModel={onDownloadWhisperModel}
+            isListening={isListening}
           />
         )}
 

@@ -294,10 +294,23 @@ export interface WhisperModelStatus {
   compiled: boolean;
 }
 
+export interface ModelDownloadProgress {
+  modelId: string;
+  filename: string;
+  downloadedBytes: number;
+  totalBytes: number;
+  downloadedMb: number;
+  totalMb: number;
+  percent: number;
+  status: "downloading" | "completed" | "error";
+}
+
 export interface WorkerDiagnostics {
   activeCargoFeatures: string;
   localWhisperCompiled: boolean;
   modelId: string;
+  activeWorkerModelId: string | null;
+  workerActive: boolean;
   modelPath: string;
   modelExists: boolean;
   modelSizeBytes: number;
@@ -305,6 +318,14 @@ export interface WorkerDiagnostics {
   modelLoadError: string | null;
   chunksTotal: number;
   chunksPerSec: number;
+  chunksRawTotal: number;
+  chunksRawPerSec: number;
+  chunksGatedTotal: number;
+  chunksGatedPerSec: number;
+  pcmSendFailures: number;
+  noiseFloorDb: number;
+  vadThresholdDb: number;
+  vadCalibrated: boolean;
   speechWindowsDetected: number;
   inferenceAttempts: number;
   transcriptsEmitted: number;
@@ -367,6 +388,8 @@ export async function tauriWhisperDiagnosticsProbe(
       activeCargoFeatures: "browser-preview",
       localWhisperCompiled: false,
       modelId,
+      activeWorkerModelId: null,
+      workerActive: false,
       modelPath: `(Browser Preview — native models load from Data Library\\models\\ggml-${modelId}.bin)`,
       modelExists: false,
       modelSizeBytes: 0,
@@ -374,6 +397,14 @@ export async function tauriWhisperDiagnosticsProbe(
       modelLoadError: null,
       chunksTotal: 0,
       chunksPerSec: 0,
+      chunksRawTotal: 0,
+      chunksRawPerSec: 0,
+      chunksGatedTotal: 0,
+      chunksGatedPerSec: 0,
+      pcmSendFailures: 0,
+      noiseFloorDb: -54,
+      vadThresholdDb: -48,
+      vadCalibrated: false,
       speechWindowsDetected: 0,
       inferenceAttempts: 0,
       transcriptsEmitted: 0,

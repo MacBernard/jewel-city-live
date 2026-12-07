@@ -286,4 +286,47 @@ describe("Pass B2 Offline Semantic & Paraphrase Detection (Full 4-Bible Vector I
     expect(hit!.verseStart).toBe(16);
     expect(hit!.matchedTranslation).toBe("HAU");
   });
+
+  it("Bug 14 regression: detects short & rare-word queries ('hill of the lord' -> Psalm 24:3, 'schoolmaster' -> Galatians 3:24)", async () => {
+    const hillHit = await detectScripturePassB2({
+      transcriptWindow: "hill of the lord",
+      confidenceThreshold: 0.76,
+    });
+    expect(hillHit, "Expected 'hill of the lord' to detect Psalms 24:3").not.toBeNull();
+    expect(hillHit!.book).toBe("Psalms");
+    expect(hillHit!.chapter).toBe(24);
+    expect(hillHit!.verseStart).toBe(3);
+
+    const schoolmasterHit = await detectScripturePassB2({
+      transcriptWindow: "schoolmaster",
+      confidenceThreshold: 0.76,
+    });
+    expect(schoolmasterHit, "Expected 'schoolmaster' to detect Galatians 3:24").not.toBeNull();
+    expect(schoolmasterHit!.book).toBe("Galatians");
+    expect(schoolmasterHit!.chapter).toBe(3);
+    expect(schoolmasterHit!.verseStart).toBe(24);
+  });
+
+  it("Bug 14 regression: keeps common-concept-only negatives silent ('the people', 'good morning church') and logs top-3 near misses when sub-threshold", async () => {
+    for (const neg of ["the people", "good morning church"]) {
+      const hit = await detectScripturePassB2({
+        transcriptWindow: neg,
+        confidenceThreshold: 0.76,
+      });
+      expect(hit, `Expected silence on "${neg}"`).toBeNull();
+    }
+
+    // Sub-threshold paraphrase logs top-3 near-miss candidates with component scores to console
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const subHit = await detectScripturePassB2({
+      transcriptWindow: "shepherd green pastures waters",
+      confidenceThreshold: 0.995, // force near-miss logging
+    });
+    expect(subHit).toBeNull();
+    const nearMisses = passB2SemanticIndex.getLastNearMisses();
+    expect(nearMisses.length).toBeGreaterThan(0);
+    expect(nearMisses.length).toBeLessThanOrEqual(3);
+    expect(infoSpy).toHaveBeenCalled();
+    infoSpy.mockRestore();
+  });
 });

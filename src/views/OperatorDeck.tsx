@@ -85,6 +85,7 @@ import {
 } from "../lib/storage";
 import {
   isTauriRuntime,
+  ModelDownloadProgress,
   NativeTranscriptError,
   tauriGetAppApiKeys,
   tauriLibraryGetInfo,
@@ -93,8 +94,11 @@ import {
   tauriSetAppApiKeys,
   tauriWhisperDiagnosticsProbe,
   tauriWhisperDownloadModel,
+  tauriWhisperListModels,
+  WhisperModelStatus,
   WorkerDiagnostics,
 } from "../lib/tauriBridge";
+import { listen } from "@tauri-apps/api/event";
 import { loadApiBibleKey, saveApiBibleKey } from "../lib/apiBibleClient";
 import {
   normalizeMediaAsset,
@@ -124,11 +128,16 @@ import {
   markDetectedVerseLive,
   recordDetectedVerse,
 } from "../lib/detectedVersesHistory";
-import { AudioSignalTelemetry, IDLE_TELEMETRY } from "../lib/pipeline/audioCapture";
+import {
+  AudioSignalTelemetry,
+  describeSignalHealth,
+  IDLE_TELEMETRY,
+} from "../lib/pipeline/audioCapture";
 import {
   loadPipelineSettings,
   PipelineSettings,
   savePipelineSettings,
+  WhisperModelId,
 } from "../lib/pipeline/pipelineSettings";
 import { PipelineRunner } from "../lib/pipeline/pipelineRunner";
 import { passB2SemanticIndex } from "../lib/pipeline/passB2Semantic";
@@ -248,7 +257,9 @@ export const OperatorDeck: React.FC = () => {
   const [transcripts, setTranscripts] = useState<TranscriptSegment[]>([]);
   const [workerDiagnostics, setWorkerDiagnostics] = useState<WorkerDiagnostics | null>(null);
   const [transcriptError, setTranscriptError] = useState<NativeTranscriptError | null>(null);
-  const [downloadingWhisperModel, setDownloadingWhisperModel] = useState(false);
+  const [whisperModels, setWhisperModels] = useState<WhisperModelStatus[]>([]);
+  const [downloadingModelId, setDownloadingModelId] = useState<WhisperModelId | null>(null);
+  const [downloadProgress, setDownloadProgress] = useState<ModelDownloadProgress | null>(null);
   const [modelDownloadNote, setModelDownloadNote] = useState<string | null>(null);
   const [pendingDetection, setPendingDetection] = useState<{
     event: VerseDetectionEvent;
@@ -1079,24 +1090,41 @@ export const OperatorDeck: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Probe active Cargo features & exact Whisper model path/existence on boot & model switch (Bug 12/13)
-  useEffect(() => {
-    let cancelled = false;
-    void tauriWhisperDiagnosticsProbe(pipelineSettings.whisperModel)
-      .then((diag) => {
-        if (!cancelled) {
-          setWorkerDiagnostics((prev) =>
-            prev && prev.modelId === diag.modelId && prev.modelLoaded
-              ? { ...prev, modelExists: diag.modelExists, modelPath: diag.modelPath }
-              : diag
-          );
+  // Probe active Cargo features, installed Whisper models, and exact model path on boot & model switch (Bug 13.2)
+  const refreshWhisperModelCatalog = useCallback(async (selectedModel: WhisperModelId) => {
+    const [models, diag] = await Promise.all([
+      tauriWhisperListModels().catch(() => []),
+      tauriWhisperDiagnosticsProbe(selectedModel).catch(() => null),
+    ]);
+    if (models.length > 0) setWhisperModels(models);
+    if (diag) {
+      setWorkerDiagnostics((prev) => {
+        // Keep live active worker counters if the worker is actively running THIS exact model
+        if (prev && prev.workerActive && prev.activeWorkerModelId === diag.activeWorkerModelId && prev.modelId === diag.modelId) {
+          return { ...prev, modelExists: diag.modelExists, modelPath: diag.modelPath };
         }
-      })
-      .catch(() => {});
+        return diag;
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshWhisperModelCatalog(pipelineSettings.whisperModel);
+  }, [pipelineSettings.whisperModel, libraryPath, refreshWhisperModelCatalog]);
+
+  // Listen to live MB download progress emitted by Rust curl download (Bug 13.2)
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let unlisten: (() => void) | null = null;
+    void listen<ModelDownloadProgress>("pipeline://model_download_progress", (ev) => {
+      setDownloadProgress(ev.payload);
+    }).then((fn) => {
+      unlisten = fn;
+    });
     return () => {
-      cancelled = true;
+      if (unlisten) unlisten();
     };
-  }, [pipelineSettings.whisperModel, libraryPath]);
+  }, []);
 
   // Close EasyWorship "+ New" dropdown on outside click
   useEffect(() => {
@@ -1110,39 +1138,91 @@ export const OperatorDeck: React.FC = () => {
     return () => window.removeEventListener("mousedown", onPointerDown);
   }, [newMenuOpen]);
 
-  const handleQuickDownloadWhisperModel = useCallback(async () => {
-    if (downloadingWhisperModel) return;
-    setDownloadingWhisperModel(true);
-    setModelDownloadNote(`Downloading Whisper ${pipelineSettings.whisperModel}...`);
-    try {
-      const info = await tauriWhisperDownloadModel(pipelineSettings.whisperModel);
-      const probed = await tauriWhisperDiagnosticsProbe(pipelineSettings.whisperModel);
-      setWorkerDiagnostics(probed);
-      setTranscriptError(null);
-      setModelDownloadNote(`Downloaded ${info.filename} (${info.sizeMb} MB).`);
-      if (runnerRef.current?.isRunning()) {
-        await runnerRef.current.start(pipelineSettings);
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to download Whisper model";
-      setModelDownloadNote(null);
-      setTranscriptError({
-        stage: "model_download",
-        message: msg,
-        modelId: pipelineSettings.whisperModel,
-        modelPath: workerDiagnostics?.modelPath ?? "",
-        timestampMs: Date.now(),
+  const handleDownloadWhisperModel = useCallback(
+    async (explicitModelId?: WhisperModelId) => {
+      if (downloadingModelId !== null) return;
+      const targetModel: WhisperModelId = explicitModelId ?? pipelineSettings.whisperModel;
+      setDownloadingModelId(targetModel);
+      setDownloadProgress({
+        modelId: targetModel,
+        filename: `ggml-${targetModel}.bin`,
+        downloadedBytes: 0,
+        totalBytes: 1,
+        downloadedMb: 0,
+        totalMb: whisperModels.find((m) => m.id === targetModel)?.sizeMb ?? 0,
+        percent: 0,
+        status: "downloading",
       });
-    } finally {
-      setDownloadingWhisperModel(false);
-    }
-  }, [downloadingWhisperModel, pipelineSettings, workerDiagnostics?.modelPath]);
+      setModelDownloadNote(`Downloading ${targetModel} (ggml-${targetModel}.bin)...`);
+      try {
+        const info = await tauriWhisperDownloadModel(targetModel);
+        const updatedSettings: PipelineSettings = {
+          ...pipelineSettings,
+          whisperModel: targetModel,
+        };
+        setPipelineSettings(updatedSettings);
+        savePipelineSettings(updatedSettings);
+        runnerRef.current?.updateSettings(updatedSettings);
 
-  const handleUpdatePipelineSettings = useCallback((next: PipelineSettings) => {
-    setPipelineSettings(next);
-    savePipelineSettings(next);
-    runnerRef.current?.updateSettings(next);
-  }, []);
+        await refreshWhisperModelCatalog(targetModel);
+        setTranscriptError(null);
+        setModelDownloadNote(`Downloaded ${info.filename} (${info.sizeMb} MB) and selected ${targetModel}.`);
+        if (runnerRef.current?.isRunning()) {
+          await runnerRef.current.start(updatedSettings);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : `Failed to download Whisper ${targetModel}`;
+        setModelDownloadNote(null);
+        setTranscriptError({
+          stage: "model_download",
+          message: msg,
+          modelId: targetModel,
+          modelPath: workerDiagnostics?.modelPath ?? "",
+          timestampMs: Date.now(),
+        });
+      } finally {
+        setDownloadingModelId(null);
+        setDownloadProgress(null);
+      }
+    },
+    [
+      downloadingModelId,
+      pipelineSettings,
+      whisperModels,
+      refreshWhisperModelCatalog,
+      workerDiagnostics?.modelPath,
+    ]
+  );
+
+  const handleUpdatePipelineSettings = useCallback(
+    (next: PipelineSettings) => {
+      // Bug 13.2 refinement: block Whisper model switching while a download is actively running
+      if (downloadingModelId !== null && next.whisperModel !== pipelineSettings.whisperModel) {
+        return;
+      }
+
+      const modelChanged = next.whisperModel !== pipelineSettings.whisperModel;
+      setPipelineSettings(next);
+      savePipelineSettings(next);
+      runnerRef.current?.updateSettings(next);
+
+      if (modelChanged && next.sttMode === "offline_whisper") {
+        const targetInfo = whisperModels.find((m) => m.id === next.whisperModel);
+        if (runnerRef.current?.isRunning()) {
+          if (targetInfo?.installed) {
+            // Active Listen + installed model: cleanly restart worker with the new model immediately
+            void runnerRef.current.start(next);
+          } else {
+            // Active Listen + missing model: stop the old worker cleanly so no stale worker keeps running
+            void runnerRef.current.stop().then(() => refreshWhisperModelCatalog(next.whisperModel));
+          }
+        } else {
+          void refreshWhisperModelCatalog(next.whisperModel);
+        }
+      }
+    },
+    [downloadingModelId, pipelineSettings.whisperModel, whisperModels, refreshWhisperModelCatalog]
+  );
 
   const handleToggleListening = useCallback(async () => {
     const runner = runnerRef.current;
@@ -2487,6 +2567,11 @@ export const OperatorDeck: React.FC = () => {
                   activeEngineLabel={activeEngineLabel}
                   telemetry={telemetry}
                   onSimulateTranscript={handleSimulateTranscript}
+                  whisperModels={whisperModels}
+                  downloadingModelId={downloadingModelId}
+                  whisperDownloadProgress={downloadProgress}
+                  onDownloadWhisperModel={handleDownloadWhisperModel}
+                  isListening={isListening}
                   previewSongId={
                     previewOverrideItem?.kind === "song" ? previewOverrideItem.songId : undefined
                   }
@@ -2838,39 +2923,59 @@ export const OperatorDeck: React.FC = () => {
                 />
 
                 {/* BOTTOM PANEL: ALWAYS-VISIBLE LIVE TRANSCRIPTION CONSOLE */}
+                {(() => {
+                  const liveSignalHealth = describeSignalHealth(telemetry);
+                  const selectedModelInfo = whisperModels.find(
+                    (m) => m.id === pipelineSettings.whisperModel
+                  );
+                  const installedModels = whisperModels.filter((m) => m.installed);
+                  const selectedModelMissing =
+                    isTauriRuntime() &&
+                    pipelineSettings.sttMode === "offline_whisper" &&
+                    workerDiagnostics?.localWhisperCompiled &&
+                    (selectedModelInfo
+                      ? !selectedModelInfo.installed
+                      : !workerDiagnostics.modelExists);
+                  const activeWorkerModel =
+                    workerDiagnostics?.workerActive && workerDiagnostics.activeWorkerModelId
+                      ? workerDiagnostics.activeWorkerModelId
+                      : null;
+
+                  return (
                 <section className="flex flex-1 min-h-0 flex-col gap-2 overflow-hidden p-3 bg-neutral-950/90">
                   <div className="flex items-center justify-between gap-2 shrink-0">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-blue-300">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-blue-300">
                         <span
                           className={`h-2 w-2 rounded-full ${
                             isListening
                               ? telemetry.speechActive
                                 ? "bg-emerald-400 animate-pulse"
-                                : "bg-red-500 animate-pulse"
+                                : "bg-amber-400 animate-pulse"
                               : "bg-neutral-600"
                           }`}
                         />
                         <span>Live Transcription</span>
                         {isListening && (
                           <span
+                            title={liveSignalHealth.hint ?? undefined}
                             className={`rounded px-1 py-0.2 text-[9px] font-semibold ${
                               telemetry.status === "clipping"
                                 ? "bg-red-950 text-red-300"
-                                : telemetry.status === "low"
+                                : telemetry.status === "below_gate" || telemetry.status === "low"
                                 ? "bg-amber-950 text-amber-300"
                                 : "bg-emerald-950 text-emerald-300"
                             }`}
                           >
-                            {telemetry.status === "good" && telemetry.speechActive
-                              ? "SPEECH"
-                              : telemetry.status.toUpperCase()}
+                            {liveSignalHealth.shortBadge}
                           </span>
                         )}
                       </div>
                       <div className="truncate text-[10px] text-neutral-400">
                         {pipelineSettings.sttMode === "offline_whisper"
-                          ? `whisper.cpp (${pipelineSettings.whisperModel}) • Offline-Ready`
+                          ? activeWorkerModel
+                            ? `whisper.cpp active: ${activeWorkerModel} • Offline-Ready`
+                            : `whisper.cpp (${pipelineSettings.whisperModel}) • Idle`
                           : isOnline
                           ? `${activeEngineLabel !== "Idle" ? activeEngineLabel : pipelineSettings.sttMode === "online_deepgram" ? "Deepgram Nova-3" : "Gemini Audio"} • Online`
                           : "Offline Failover • Offline-Ready"}
@@ -2905,6 +3010,13 @@ export const OperatorDeck: React.FC = () => {
                       </button>
                     </div>
                   </div>
+
+                  {/* BUG 13.1: Honest below-gate signal health hint */}
+                  {isListening && liveSignalHealth.hint && (
+                    <div className="shrink-0 rounded-md border border-amber-500/50 bg-amber-950/40 px-2 py-1 text-[10px] text-amber-200">
+                      {liveSignalHealth.hint}
+                    </div>
+                  )}
 
                   {/* INCOMING SCRIPTURE DETECTION CARD (One-key Y Approve / N Dismiss) */}
                   {pendingDetection && (
@@ -3022,32 +3134,80 @@ export const OperatorDeck: React.FC = () => {
                       </div>
                     )}
 
-                  {isTauriRuntime() &&
-                    pipelineSettings.sttMode === "offline_whisper" &&
-                    workerDiagnostics?.localWhisperCompiled &&
-                    !workerDiagnostics.modelExists && (
+                  {selectedModelMissing && (
                       <div className="shrink-0 rounded-lg border border-amber-500/60 bg-amber-950/50 px-2.5 py-2 text-[11px] text-amber-100 space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <span className="flex items-center gap-1.5 font-bold text-amber-300">
                             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                            Whisper Model File Missing ({workerDiagnostics.modelId})
+                            Model Not Downloaded: {pipelineSettings.whisperModel}
                           </span>
                           <button
                             type="button"
-                            disabled={downloadingWhisperModel}
-                            onClick={() => void handleQuickDownloadWhisperModel()}
+                            disabled={downloadingModelId !== null}
+                            onClick={() =>
+                              void handleDownloadWhisperModel(pipelineSettings.whisperModel)
+                            }
                             className="flex shrink-0 items-center gap-1 rounded-md bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-neutral-950 hover:bg-amber-400 disabled:opacity-50"
                           >
                             <Download className="h-3 w-3" />
-                            {downloadingWhisperModel ? "Downloading..." : "Download Model"}
+                            {downloadingModelId === pipelineSettings.whisperModel
+                              ? "Downloading..."
+                              : `Download ${pipelineSettings.whisperModel}${
+                                  selectedModelInfo ? ` (${selectedModelInfo.sizeMb} MB)` : ""
+                                }`}
                           </button>
                         </div>
+                        {downloadProgress &&
+                          downloadProgress.status === "downloading" &&
+                          downloadProgress.modelId === pipelineSettings.whisperModel && (
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between font-mono text-[9.5px] text-amber-200">
+                                <span>Fetching {downloadProgress.filename}</span>
+                                <span>
+                                  {downloadProgress.downloadedMb.toFixed(1)} /{" "}
+                                  {downloadProgress.totalMb.toFixed(0)} MB (
+                                  {Math.round(downloadProgress.percent)}%)
+                                </span>
+                              </div>
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/50">
+                                <div
+                                  className="h-full bg-amber-400 transition-all duration-150"
+                                  style={{
+                                    width: `${Math.min(100, Math.round(downloadProgress.percent))}%`,
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          )}
                         <div
                           className="truncate font-mono text-[9px] text-amber-200/80"
-                          title={workerDiagnostics.modelPath}
+                          title={selectedModelInfo?.path || workerDiagnostics?.modelPath}
                         >
-                          Expected: {workerDiagnostics.modelPath}
+                          Expected: {selectedModelInfo?.path || workerDiagnostics?.modelPath}
                         </div>
+                        {installedModels.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                            <span className="text-[9.5px] text-amber-200/80">
+                              Or switch to installed:
+                            </span>
+                            {installedModels.map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                disabled={downloadingModelId !== null}
+                                onClick={() =>
+                                  handleUpdatePipelineSettings({
+                                    ...pipelineSettings,
+                                    whisperModel: m.id as WhisperModelId,
+                                  })
+                                }
+                                className="rounded border border-amber-500/50 bg-neutral-900 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-200 hover:bg-amber-500 hover:text-neutral-950 disabled:opacity-50"
+                              >
+                                Use {m.id}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -3086,15 +3246,23 @@ export const OperatorDeck: React.FC = () => {
                     </div>
                   )}
 
-                  {/* ONE-LINE WORKER DIAGNOSTICS STRIP (Features • Model • Chunks/s • Windows • Inference • Out) */}
+                  {/* ONE-LINE WORKER DIAGNOSTICS STRIP (Bug 13.1 & 13.2: Active Worker Model • In raw • In gated • Gate • Win • Inf • Out) */}
                   <div
                     title={
                       workerDiagnostics
-                        ? `Features: ${workerDiagnostics.activeCargoFeatures}\nModel Path: ${workerDiagnostics.modelPath} (${
-                            workerDiagnostics.modelExists
-                              ? `${Math.round(workerDiagnostics.modelSizeBytes / 1048576)} MB`
-                              : "MISSING"
-                          })\nBus Topic: ${workerDiagnostics.transcriptTopic}\nLog: ${workerDiagnostics.logPath || "n/a"}`
+                        ? `Features: ${workerDiagnostics.activeCargoFeatures}\nActive Worker: ${
+                            activeWorkerModel ?? "IDLE"
+                          } | Selected Dropdown: ${pipelineSettings.whisperModel}\nModel Path: ${
+                            workerDiagnostics.modelPath
+                          }\nAdaptive VAD: floor ${workerDiagnostics.noiseFloorDb.toFixed(
+                            1
+                          )} dBFS | gate ${workerDiagnostics.vadThresholdDb.toFixed(1)} dBFS (${
+                            workerDiagnostics.vadCalibrated ? "calibrated" : "calibrating"
+                          })\nRaw Chunks Total: ${workerDiagnostics.chunksRawTotal} | Gated Total: ${
+                            workerDiagnostics.chunksGatedTotal
+                          } | PCM Send Failures: ${workerDiagnostics.pcmSendFailures}\nBus Topic: ${
+                            workerDiagnostics.transcriptTopic
+                          }\nLog: ${workerDiagnostics.logPath || "n/a"}`
                         : pipelineStatusMsg
                     }
                     className="shrink-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border border-neutral-800 bg-neutral-900/90 px-2 py-1 font-mono text-[9.5px] text-neutral-300"
@@ -3114,35 +3282,50 @@ export const OperatorDeck: React.FC = () => {
                     </span>
                     <span className="text-neutral-600">•</span>
                     <span>
-                      Model:{" "}
+                      Worker:{" "}
                       <strong
                         className={
-                          workerDiagnostics?.modelLoaded
+                          activeWorkerModel && workerDiagnostics?.modelLoaded
                             ? "text-emerald-400"
-                            : workerDiagnostics?.modelExists
-                            ? "text-blue-300"
-                            : "text-red-400"
+                            : selectedModelMissing
+                            ? "text-red-400"
+                            : "text-blue-300"
                         }
                       >
-                        {workerDiagnostics?.modelLoaded
-                          ? `LOADED (${workerDiagnostics.modelId})`
-                          : workerDiagnostics?.modelExists
-                          ? `ON DISK (${workerDiagnostics.modelId})`
-                          : `MISSING (${pipelineSettings.whisperModel})`}
+                        {activeWorkerModel
+                          ? `${activeWorkerModel} (${workerDiagnostics?.modelLoaded ? "LIVE" : "LOADING"})`
+                          : `IDLE (sel: ${pipelineSettings.whisperModel})`}
                       </strong>
                     </span>
                     <span className="text-neutral-600">•</span>
                     <span>
-                      In:{" "}
+                      In raw:{" "}
                       <strong className="text-neutral-100">
-                        {workerDiagnostics ? `${workerDiagnostics.chunksPerSec.toFixed(1)} ch/s` : "0 ch/s"}
+                        {workerDiagnostics
+                          ? `${(workerDiagnostics.chunksRawPerSec ?? workerDiagnostics.chunksPerSec).toFixed(1)}/s`
+                          : "0.0/s"}
                       </strong>
                     </span>
                     <span className="text-neutral-600">•</span>
                     <span>
-                      Win:{" "}
-                      <strong className="text-neutral-100">
-                        {workerDiagnostics?.speechWindowsDetected ?? 0}
+                      In gated:{" "}
+                      <strong
+                        className={
+                          (workerDiagnostics?.chunksGatedPerSec ?? 0) > 0
+                            ? "text-emerald-400"
+                            : "text-neutral-300"
+                        }
+                      >
+                        {workerDiagnostics
+                          ? `${(workerDiagnostics.chunksGatedPerSec ?? 0).toFixed(1)}/s`
+                          : "0.0/s"}
+                      </strong>
+                    </span>
+                    <span className="text-neutral-600">•</span>
+                    <span>
+                      Gate:{" "}
+                      <strong className="text-neutral-200">
+                        {(workerDiagnostics?.vadThresholdDb ?? telemetry.vadThresholdDb ?? -48).toFixed(0)}dB
                       </strong>
                     </span>
                     <span className="text-neutral-600">•</span>
@@ -3161,6 +3344,14 @@ export const OperatorDeck: React.FC = () => {
                           : transcripts.length}
                       </strong>
                     </span>
+                    {(workerDiagnostics?.pcmSendFailures ?? telemetry.pcmSendFailures ?? 0) > 0 && (
+                      <>
+                        <span className="text-neutral-600">•</span>
+                        <span className="font-bold text-red-400">
+                          Drop: {workerDiagnostics?.pcmSendFailures ?? telemetry.pcmSendFailures}
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   {/* SCROLLING LIVE TRANSCRIPT FEED (Renders BOTH partial & final segments) */}
@@ -3198,6 +3389,8 @@ export const OperatorDeck: React.FC = () => {
                     )}
                   </div>
                 </section>
+                  );
+                })()}
               </aside>
               {splitterAfter}
             </React.Fragment>

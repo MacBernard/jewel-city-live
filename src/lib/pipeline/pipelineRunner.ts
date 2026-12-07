@@ -127,6 +127,9 @@ export class PipelineRunner {
           peak_db: number;
           status: AudioSignalTelemetry["status"];
           speech_active: boolean;
+          vad_threshold_db?: number;
+          noise_floor_db?: number;
+          pcm_send_failures?: number;
         }>("pipeline://telemetry", (ev) => {
           this.callbacks.onTelemetry({
             deviceName: ev.payload.device_name,
@@ -134,6 +137,9 @@ export class PipelineRunner {
             peakDb: ev.payload.peak_db,
             status: ev.payload.status,
             speechActive: ev.payload.speech_active,
+            vadThresholdDb: ev.payload.vad_threshold_db,
+            noiseFloorDb: ev.payload.noise_floor_db,
+            pcmSendFailures: ev.payload.pcm_send_failures,
           });
         });
         await engine.start(this.settings, engineCallbacks);

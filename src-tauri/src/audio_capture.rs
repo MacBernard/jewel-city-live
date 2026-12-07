@@ -1,7 +1,7 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde::{Deserialize, Serialize};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
     Arc, Mutex,
 };
 use tauri::{AppHandle, Emitter};
@@ -20,8 +20,56 @@ pub struct AudioTelemetryEvent {
     pub device_name: String,
     pub rms_db: f32,
     pub peak_db: f32,
-    pub status: String, // "idle" | "good" | "low" | "clipping" | "disconnected"
+    /// "idle" | "good" | "below_gate" | "low" | "clipping" | "disconnected"
+    pub status: String,
     pub speech_active: bool,
+    pub vad_threshold_db: f32,
+    pub noise_floor_db: f32,
+    pub pcm_send_failures: u64,
+}
+
+/// Lock-free shared adaptive VAD gate and channel health shared between WASAPI capture
+/// and the Whisper worker so signal health is always honest against the active voice gate.
+pub struct SharedVadState {
+    noise_floor_db_x10: AtomicI32,
+    vad_threshold_db_x10: AtomicI32,
+    calibrated: AtomicBool,
+    pcm_send_failures: AtomicU64,
+}
+
+impl SharedVadState {
+    pub fn new() -> Self {
+        Self {
+            noise_floor_db_x10: AtomicI32::new(-540), // -54.0 dBFS default before calibration
+            vad_threshold_db_x10: AtomicI32::new(-480), // -48.0 dBFS default before calibration
+            calibrated: AtomicBool::new(false),
+            pcm_send_failures: AtomicU64::new(0),
+        }
+    }
+
+    pub fn noise_floor_db(&self) -> f32 {
+        self.noise_floor_db_x10.load(Ordering::Relaxed) as f32 / 10.0
+    }
+
+    pub fn vad_threshold_db(&self) -> f32 {
+        self.vad_threshold_db_x10.load(Ordering::Relaxed) as f32 / 10.0
+    }
+
+    pub fn update_gate(&self, noise_floor_db: f32, vad_threshold_db: f32, calibrated: bool) {
+        self.noise_floor_db_x10
+            .store((noise_floor_db * 10.0).round() as i32, Ordering::Relaxed);
+        self.vad_threshold_db_x10
+            .store((vad_threshold_db * 10.0).round() as i32, Ordering::Relaxed);
+        self.calibrated.store(calibrated, Ordering::Relaxed);
+    }
+
+    pub fn record_send_failure(&self) -> u64 {
+        self.pcm_send_failures.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    pub fn send_failures(&self) -> u64 {
+        self.pcm_send_failures.load(Ordering::Relaxed)
+    }
 }
 
 /// Enumerates all Windows WASAPI audio input devices (mixer line-in, USB interfaces, mics).
@@ -35,7 +83,9 @@ pub fn list_audio_input_devices() -> Result<Vec<AudioInputDeviceInfo>, String> {
     let devices = host.input_devices().map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     for (idx, dev) in devices.enumerate() {
-        let name = dev.name().unwrap_or_else(|_| format!("Audio Input {}", idx + 1));
+        let name = dev
+            .name()
+            .unwrap_or_else(|_| format!("Audio Input {}", idx + 1));
         let cfg = dev.default_input_config().ok();
         let sample_rate = cfg.as_ref().map(|c| c.sample_rate().0).unwrap_or(48000);
         let channels = cfg.as_ref().map(|c| c.channels()).unwrap_or(1);
@@ -86,7 +136,13 @@ pub fn downmix_and_resample_to_16k(
     resampled
 }
 
-pub fn compute_signal_health(samples: &[f32]) -> (f32, f32, String, bool) {
+/// Honest signal-health evaluation against the live adaptive VAD gate (Bug 13.1):
+/// Any level below `vad_threshold_db` reports `"below_gate"` (never `"good"`),
+/// so operators immediately know to raise gain or feed louder instead of seeing a misleading GOOD badge.
+pub fn compute_signal_health_with_gate(
+    samples: &[f32],
+    vad_threshold_db: f32,
+) -> (f32, f32, String, bool) {
     if samples.is_empty() {
         return (-60.0, -60.0, "idle".to_string(), false);
     }
@@ -111,20 +167,20 @@ pub fn compute_signal_health(samples: &[f32]) -> (f32, f32, String, bool) {
         -60.0
     };
 
-    let status = if peak_db >= -1.0 {
-        "clipping"
-    } else if rms_db < -42.0 {
-        "low"
+    let (status, speech_active) = if peak_db >= -1.0 {
+        ("clipping", true)
+    } else if rms_db < vad_threshold_db {
+        ("below_gate", false)
     } else {
-        "good"
+        ("good", true)
     };
-    let speech_active = rms_db > -36.0;
     (rms_db, peak_db, status.to_string(), speech_active)
 }
 
 pub struct ActiveCaptureHandle {
     running: Arc<AtomicBool>,
     pub device_name: String,
+    pub model_id: String,
     pub gain: Arc<Mutex<f32>>,
 }
 
@@ -141,11 +197,13 @@ impl ActiveCaptureHandle {
 }
 
 /// Starts a background Windows WASAPI capture thread feeding 16 kHz mono PCM chunks
-/// into `pcm_tx` and emitting live signal-health telemetry to the Operator Deck.
+/// into `pcm_tx` and emitting honest live signal-health telemetry against `shared_vad`.
 pub fn spawn_wasapi_capture(
     app: AppHandle,
     device_name_filter: Option<String>,
     initial_gain: f32,
+    model_id: String,
+    shared_vad: Arc<SharedVadState>,
     pcm_tx: tokio::sync::mpsc::UnboundedSender<Vec<f32>>,
 ) -> Result<ActiveCaptureHandle, String> {
     let host = cpal::default_host();
@@ -157,7 +215,9 @@ pub fn spawn_wasapi_capture(
     } else {
         host.default_input_device()
     }
-    .ok_or_else(|| "No Windows audio input device found. Connect the hall mixer interface.".to_string())?;
+    .ok_or_else(|| {
+        "No Windows audio input device found. Connect the hall mixer interface.".to_string()
+    })?;
 
     let actual_name = device
         .name()
@@ -173,10 +233,13 @@ pub fn spawn_wasapi_capture(
     let gain = Arc::new(Mutex::new(initial_gain.clamp(0.1, 4.0)));
     let gain_cb = gain.clone();
     let name_for_thread = actual_name.clone();
+    let model_for_thread = model_id.clone();
 
     std::thread::spawn(move || {
         let app_cb = app.clone();
         let name_cb = name_for_thread.clone();
+        let model_cb = model_for_thread.clone();
+        let vad_cb = shared_vad.clone();
         let err_fn = |err| eprintln!("[AudioCapture] WASAPI stream error: {}", err);
         let sample_format = supported_config.sample_format();
         let stream_config: cpal::StreamConfig = supported_config.into();
@@ -184,7 +247,31 @@ pub fn spawn_wasapi_capture(
         let process_f32 = move |data: &[f32]| {
             let current_gain = gain_cb.lock().map(|g| *g).unwrap_or(1.0);
             let pcm_16k = downmix_and_resample_to_16k(data, channels, sample_rate, current_gain);
-            let (rms_db, peak_db, status, speech_active) = compute_signal_health(&pcm_16k);
+            let vad_gate = vad_cb.vad_threshold_db();
+            let noise_floor = vad_cb.noise_floor_db();
+            let (rms_db, peak_db, status, speech_active) =
+                compute_signal_health_with_gate(&pcm_16k, vad_gate);
+
+            if pcm_tx.send(pcm_16k).is_err() {
+                let fails = vad_cb.record_send_failure();
+                if fails == 1 || fails % 50 == 0 {
+                    let msg = format!(
+                        "PCM channel broken: Whisper worker ({}) stopped receiving audio ({} chunks dropped). Check model status and restart Listen.",
+                        model_cb, fails
+                    );
+                    eprintln!("[AudioCapture] {}", msg);
+                    let _ = app_cb.emit(
+                        crate::stt_whisper::TRANSCRIPT_ERROR_TOPIC,
+                        crate::stt_whisper::NativeTranscriptErrorPayload {
+                            stage: "pcm_channel".to_string(),
+                            message: msg,
+                            model_id: model_cb.clone(),
+                            model_path: String::new(),
+                            timestamp_ms: chrono::Utc::now().timestamp_millis(),
+                        },
+                    );
+                }
+            }
 
             let _ = app_cb.emit(
                 "pipeline://telemetry",
@@ -194,9 +281,11 @@ pub fn spawn_wasapi_capture(
                     peak_db,
                     status,
                     speech_active,
+                    vad_threshold_db: vad_gate,
+                    noise_floor_db: noise_floor,
+                    pcm_send_failures: vad_cb.send_failures(),
                 },
             );
-            let _ = pcm_tx.send(pcm_16k);
         };
 
         let stream_res = match sample_format {
@@ -250,6 +339,9 @@ pub fn spawn_wasapi_capture(
                         peak_db: -60.0,
                         status: "disconnected".to_string(),
                         speech_active: false,
+                        vad_threshold_db: shared_vad.vad_threshold_db(),
+                        noise_floor_db: shared_vad.noise_floor_db(),
+                        pcm_send_failures: shared_vad.send_failures(),
                     },
                 );
                 eprintln!("[AudioCapture] Failed to start stream: {}", e);
@@ -260,6 +352,7 @@ pub fn spawn_wasapi_capture(
     Ok(ActiveCaptureHandle {
         running,
         device_name: actual_name,
+        model_id,
         gain,
     })
 }

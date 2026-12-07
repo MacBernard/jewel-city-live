@@ -11,9 +11,9 @@ import { bibleStore } from "../../bibleStore";
 import { JEWEL_CITY_TRANSLATION_CATALOG } from "../../bibleCatalog";
 
 describe("Phase 2 Audio Capture DSP & WAV Encoding", () => {
-  it("classifies low, good, and clipping audio signal health accurately", () => {
+  it("classifies below_gate, good, and clipping audio signal health accurately", () => {
     const silence = new Float32Array(1024).fill(0.001);
-    expect(analyzeAudioFrame(silence).status).toBe("low");
+    expect(analyzeAudioFrame(silence).status).toBe("below_gate");
     expect(analyzeAudioFrame(silence).speechActive).toBe(false);
 
     const healthy = new Float32Array(1024).fill(0.15);

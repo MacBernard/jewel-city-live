@@ -15,6 +15,7 @@ import { AuditLogEntry } from "../types/domain";
 import {
   AudioInputDeviceOption,
   AudioSignalTelemetry,
+  describeSignalHealth,
   listBrowserAudioInputs,
 } from "../lib/pipeline/audioCapture";
 import {
@@ -27,6 +28,7 @@ import {
 } from "../lib/pipeline/passB2Semantic";
 import {
   isTauriRuntime,
+  ModelDownloadProgress,
   tauriListAudioDevices,
   tauriWhisperDownloadModel,
   tauriWhisperListModels,
@@ -51,6 +53,11 @@ interface PipelinePanelProps {
   telemetry: AudioSignalTelemetry;
   auditLog: AuditLogEntry[];
   onSimulateTranscript: (text: string) => void;
+  whisperModels?: WhisperModelStatus[];
+  downloadingModelId?: WhisperModelId | null;
+  downloadProgress?: ModelDownloadProgress | null;
+  onDownloadWhisperModel?: (modelId: WhisperModelId) => Promise<void>;
+  isListening?: boolean;
 }
 
 /**
@@ -70,11 +77,20 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
   telemetry,
   auditLog,
   onSimulateTranscript,
+  whisperModels: sharedWhisperModels,
+  downloadingModelId: sharedDownloadingModelId,
+  downloadProgress: sharedDownloadProgress,
+  onDownloadWhisperModel,
+  isListening = false,
 }) => {
   const [devices, setDevices] = useState<AudioInputDeviceOption[]>([]);
-  const [whisperModels, setWhisperModels] = useState<WhisperModelStatus[]>([]);
-  const [downloadingModel, setDownloadingModel] = useState<string | null>(null);
+  const [localWhisperModels, setLocalWhisperModels] = useState<WhisperModelStatus[]>([]);
+  const [localDownloadingModel, setLocalDownloadingModel] = useState<string | null>(null);
   const [modelNotice, setModelNotice] = useState<string | null>(null);
+  const whisperModels = sharedWhisperModels ?? localWhisperModels;
+  const downloadingModel =
+    sharedDownloadingModelId !== undefined ? sharedDownloadingModelId : localDownloadingModel;
+  const downloadProgress = sharedDownloadProgress ?? null;
   const [geminiDraft, setGeminiDraft] = useState(settings.geminiApiKey);
   const [deepgramDraft, setDeepgramDraft] = useState(settings.deepgramApiKey);
   const [geminiSaved, setGeminiSaved] = useState(false);
@@ -110,8 +126,9 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
   };
 
   const refreshWhisperModels = async () => {
+    if (sharedWhisperModels) return;
     const list = await tauriWhisperListModels();
-    setWhisperModels(list);
+    setLocalWhisperModels(list);
   };
 
   useEffect(() => {
@@ -126,20 +143,26 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
   const selectedModelInfo = whisperModels.find((m) => m.id === settings.whisperModel);
 
   const handleDownloadWhisperModel = async () => {
-    setDownloadingModel(settings.whisperModel);
-    setModelNotice(`Downloading ggml-${settings.whisperModel}.bin into Data Library\\models\\...`);
+    const targetModel = settings.whisperModel;
+    if (onDownloadWhisperModel) {
+      await onDownloadWhisperModel(targetModel);
+      return;
+    }
+    setLocalDownloadingModel(targetModel);
+    setModelNotice(`Downloading ggml-${targetModel}.bin into Data Library\\models\\...`);
     try {
-      const installed = await tauriWhisperDownloadModel(settings.whisperModel);
+      const installed = await tauriWhisperDownloadModel(targetModel);
       setModelNotice(`Installed ${installed.filename} — offline whisper.cpp is ready!`);
       await refreshWhisperModels();
     } catch (err) {
       setModelNotice(err instanceof Error ? err.message : "Failed to download Whisper model.");
     } finally {
-      setDownloadingModel(null);
+      setLocalDownloadingModel(null);
     }
   };
 
   const meterPercent = Math.max(0, Math.min(100, Math.round(((telemetry.rmsDb + 60) / 60) * 100)));
+  const signalHealth = describeSignalHealth(telemetry);
 
   const healthBadge = () => {
     switch (telemetry.status) {
@@ -147,6 +170,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
         return "bg-emerald-950 text-emerald-300 border-emerald-700/60";
       case "clipping":
         return "bg-red-950 text-red-300 border-red-600/70 animate-pulse";
+      case "below_gate":
       case "low":
         return "bg-amber-950 text-amber-300 border-amber-700/60";
       case "disconnected":
@@ -219,10 +243,11 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
                 <RefreshCw className="h-3 w-3" />
               </button>
             </div>
-            <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${healthBadge()}`}>
-              {telemetry.status === "good" && telemetry.speechActive
-                ? "SPEECH GOOD"
-                : telemetry.status.toUpperCase()}
+            <span
+              className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${healthBadge()}`}
+              title={signalHealth.hint ?? undefined}
+            >
+              {signalHealth.shortBadge}
             </span>
           </div>
 
@@ -232,7 +257,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
                 className={`h-full transition-all duration-75 ${
                   telemetry.status === "clipping"
                     ? "bg-red-500"
-                    : telemetry.status === "low"
+                    : telemetry.status === "below_gate" || telemetry.status === "low"
                     ? "bg-amber-500"
                     : "bg-emerald-500"
                 }`}
@@ -258,6 +283,11 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
               <span className="w-7 font-mono">{settings.inputGain.toFixed(1)}x</span>
             </label>
           </div>
+          {isListening && signalHealth.hint && (
+            <div className="rounded border border-amber-600/40 bg-amber-950/35 px-2 py-1 text-[10px] text-amber-200">
+              {signalHealth.hint}
+            </div>
+          )}
         </div>
 
         {/* Engine, Whisper Model & Projection Gate */}
@@ -293,10 +323,16 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
             <div className="flex items-center gap-1">
               <select
                 value={settings.whisperModel}
+                disabled={downloadingModel !== null}
                 onChange={(e) =>
                   onUpdateSettings({ ...settings, whisperModel: e.target.value as WhisperModelId })
                 }
-                className="min-w-0 flex-1 rounded border border-neutral-800 bg-neutral-950 px-1.5 py-1 text-[11px] text-neutral-200"
+                title={
+                  downloadingModel
+                    ? `Model switching locked while downloading ${downloadingModel}`
+                    : "Select Whisper model (auto-restarts worker if Listen is active)"
+                }
+                className="min-w-0 flex-1 rounded border border-neutral-800 bg-neutral-950 px-1.5 py-1 text-[11px] text-neutral-200 disabled:opacity-50"
               >
                 <option value="tiny.en">tiny.en (CPU Fast)</option>
                 <option value="base.en">base.en (Balanced)</option>
@@ -331,6 +367,24 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
             </select>
           </label>
         </div>
+
+        {downloadProgress && downloadProgress.status === "downloading" && (
+          <div className="rounded border border-blue-500/40 bg-blue-950/35 px-2.5 py-1.5 text-[10px] text-blue-100 space-y-1">
+            <div className="flex items-center justify-between font-mono">
+              <span>Downloading {downloadProgress.modelId}...</span>
+              <span>
+                {downloadProgress.downloadedMb.toFixed(1)} / {downloadProgress.totalMb.toFixed(0)} MB (
+                {Math.round(downloadProgress.percent)}%)
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-900">
+              <div
+                className="h-full bg-blue-500 transition-all duration-150"
+                style={{ width: `${Math.min(100, Math.round(downloadProgress.percent))}%` }}
+              />
+            </div>
+          </div>
+        )}
 
         {modelNotice && (
           <div className="rounded border border-blue-500/40 bg-blue-950/30 px-2 py-1 text-[10px] text-neutral-100">

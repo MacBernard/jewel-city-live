@@ -11,6 +11,7 @@ mod stt_whisper;
 
 use audio_capture::{
     list_audio_input_devices, spawn_wasapi_capture, ActiveCaptureHandle, AudioInputDeviceInfo,
+    SharedVadState,
 };
 use db::{AuditLogEntry, Database};
 use displays::{
@@ -36,10 +37,10 @@ use pipeline::{PipelineCoordinator, PipelineStatus};
 use remote_server::{build_remote_info, spawn_mobile_remote_http, RemoteServerInfo};
 use serde_json::Value;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use stt_whisper::{
-    download_whisper_model, list_whisper_models, probe_whisper_diagnostics, spawn_whisper_worker,
-    WhisperModelInfo, WorkerDiagnosticsPayload,
+    download_whisper_model, emit_diagnostics, emit_loud_error_public, list_whisper_models,
+    probe_whisper_diagnostics, spawn_whisper_worker, WhisperModelInfo, WorkerDiagnosticsPayload,
 };
 use tauri::{AppHandle, Manager, State};
 
@@ -353,18 +354,31 @@ fn whisper_diagnostics_probe(
     model_id: Option<String>,
 ) -> WorkerDiagnosticsPayload {
     let library_dir = state.current_library_dir();
-    probe_whisper_diagnostics(&library_dir, model_id.as_deref().unwrap_or("base.en"))
+    let active_worker_model = state
+        .active_capture
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|h| h.model_id.clone()));
+    probe_whisper_diagnostics(
+        &library_dir,
+        model_id.as_deref().unwrap_or("base.en"),
+        active_worker_model,
+    )
 }
 
 #[tauri::command]
 async fn whisper_download_model(
+    app: AppHandle,
     state: State<'_, AppState>,
     model_id: String,
 ) -> Result<WhisperModelInfo, String> {
     let models_dir = state.current_library_dir().join("models");
-    tauri::async_runtime::spawn_blocking(move || download_whisper_model(&models_dir, &model_id))
-        .await
-        .map_err(|e| format!("Model download task failed: {}", e))?
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        download_whisper_model(&app_clone, &models_dir, &model_id)
+    })
+    .await
+    .map_err(|e| format!("Model download task failed: {}", e))?
 }
 
 #[tauri::command]
@@ -380,24 +394,59 @@ fn audio_start_capture(
         prev.stop();
     }
     let library_dir = state.current_library_dir();
+    let chosen_model = whisper_model.unwrap_or_else(|| "base.en".to_string());
+
+    // Bug 13.2: Validate compiled feature & model file BEFORE starting WASAPI capture.
+    // Never start capturing and silently drain the channel forever when the model is missing.
+    let mut precheck = probe_whisper_diagnostics(&library_dir, &chosen_model, None);
+    if !precheck.local_whisper_compiled {
+        let msg = "Offline whisper.cpp is NOT compiled into this build (Cargo feature `local-whisper` disabled).".to_string();
+        emit_loud_error_public(&app, &library_dir, &mut precheck, "feature_check", msg.clone());
+        return Err(msg);
+    }
+    if !precheck.model_exists {
+        let msg = format!(
+            "Whisper model {} is not downloaded (expected at {}). Click Download {} or switch to an installed model.",
+            precheck.model_id, precheck.model_path, precheck.model_id
+        );
+        emit_loud_error_public(&app, &library_dir, &mut precheck, "model_missing", msg.clone());
+        return Err(msg);
+    }
+
+    let shared_vad = Arc::new(SharedVadState::new());
     let (pcm_tx, pcm_rx) = tokio::sync::mpsc::unbounded_channel();
     spawn_whisper_worker(
         app.clone(),
         library_dir,
-        whisper_model.unwrap_or_else(|| "base.en".to_string()),
+        chosen_model.clone(),
+        shared_vad.clone(),
         pcm_rx,
     );
-    let handle = spawn_wasapi_capture(app, device_name, gain.unwrap_or(1.0), pcm_tx)?;
+    let handle = spawn_wasapi_capture(
+        app,
+        device_name,
+        gain.unwrap_or(1.0),
+        chosen_model,
+        shared_vad,
+        pcm_tx,
+    )?;
     let chosen = handle.device_name.clone();
     *guard = Some(handle);
     Ok(chosen)
 }
 
 #[tauri::command]
-fn audio_stop_capture(state: State<'_, AppState>) -> Result<(), String> {
+fn audio_stop_capture(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let mut guard = state.active_capture.lock().map_err(|e| e.to_string())?;
+    let stopped_model = guard.as_ref().map(|h| h.model_id.clone());
     if let Some(prev) = guard.take() {
         prev.stop();
+    }
+    drop(guard);
+    if let Some(model_id) = stopped_model {
+        let library_dir = state.current_library_dir();
+        let stopped_diag = probe_whisper_diagnostics(&library_dir, &model_id, None);
+        emit_diagnostics(&app, &stopped_diag);
     }
     Ok(())
 }

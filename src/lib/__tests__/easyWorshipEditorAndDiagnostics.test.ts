@@ -14,6 +14,7 @@ import {
 import { DEFAULT_THEMES, JEWEL_CITY_ROYAL_THEME } from "../storage";
 import { ScheduleItem, Song, ThemeAssignments } from "../../types/domain";
 import { tauriWhisperDiagnosticsProbe } from "../tauriBridge";
+import { describeSignalHealth } from "../pipeline/audioCapture";
 
 const EMPTY_ASSIGNMENTS: ThemeAssignments = { ...DEFAULT_THEME_ASSIGNMENTS };
 
@@ -176,12 +177,46 @@ describe("EasyWorship per-item & per-section style overrides (non-destructive)",
   });
 });
 
-describe("Whisper worker diagnostics probe (Bugs 12 & 13)", () => {
-  it("returns explicit feature, model path, and pipeline://transcript topic metadata", async () => {
-    const diag = await tauriWhisperDiagnosticsProbe("base.en");
-    expect(diag.modelId).toBe("base.en");
+describe("Whisper worker diagnostics probe & honest signal health (Bugs 12, 13.1, 13.2)", () => {
+  it("returns explicit feature, active worker model, raw/gated counters, and adaptive VAD metadata", async () => {
+    const diag = await tauriWhisperDiagnosticsProbe("medium.en");
+    expect(diag.modelId).toBe("medium.en");
+    expect(diag.activeWorkerModelId).toBeNull();
+    expect(diag.workerActive).toBe(false);
+    expect(diag.chunksRawPerSec).toBe(0);
+    expect(diag.chunksGatedPerSec).toBe(0);
+    expect(diag.vadThresholdDb).toBeLessThan(0);
     expect(diag.transcriptTopic).toBe("pipeline://transcript");
     expect(diag.activeCargoFeatures).toBeTruthy();
-    expect(diag.modelPath).toContain("ggml-base.en.bin");
+    expect(diag.modelPath).toContain("ggml-medium.en.bin");
+  });
+
+  it("Bug 13.1: labels audio below the adaptive voice gate as 'Too quiet for the voice gate', never GOOD", () => {
+    const quiet = describeSignalHealth({
+      deviceName: "USB Mixer",
+      rmsDb: -42,
+      peakDb: -35,
+      status: "below_gate",
+      speechActive: false,
+      vadThresholdDb: -38,
+      noiseFloorDb: -44,
+    });
+    expect(quiet.isBelowGate).toBe(true);
+    expect(quiet.shortBadge).toBe("TOO QUIET FOR GATE");
+    expect(quiet.hint).toContain("Too quiet for the voice gate");
+    expect(quiet.hint).toContain("raise gain or feed louder");
+
+    const loud = describeSignalHealth({
+      deviceName: "USB Mixer",
+      rmsDb: -28,
+      peakDb: -18,
+      status: "good",
+      speechActive: true,
+      vadThresholdDb: -38,
+      noiseFloorDb: -44,
+    });
+    expect(loud.isBelowGate).toBe(false);
+    expect(loud.shortBadge).toBe("SPEECH");
+    expect(loud.hint).toBeNull();
   });
 });
