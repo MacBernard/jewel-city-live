@@ -13,6 +13,8 @@ export interface ParsedScriptureReference {
   verseEnd: number;
   matchedText: string;
   confidence: number;
+  /** True when Book + Chapter was mentioned without an explicit verse number (e.g. "Genesis 8"). */
+  chapterOnly?: boolean;
 }
 
 interface BookAliasEntry {
@@ -368,6 +370,7 @@ export function parseScriptureReference(
       verseEnd,
       matchedText: match[0].trim(),
       confidence,
+      chapterOnly: !hasExplicitVerse,
     };
   }
 
@@ -409,6 +412,7 @@ export function detectScripturePassA(transcriptSnippet: string): VerseDetectionE
     pass: "pass_a_offline",
     confidence: parsed.confidence,
     transcriptSnippet: transcriptSnippet.trim(),
+    chapterOnly: parsed.chapterOnly,
     detectedAt: new Date().toISOString(),
   };
 }

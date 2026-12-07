@@ -56,6 +56,22 @@ describe("Phase 3 Toggleable Voice Commands", () => {
       type: "next",
     });
   });
+
+  it("supports Pewbeam-style natural translation commands (give me KJV, use King James, NLT please)", () => {
+    expect(parseVoiceCommand("so give me KJV", false)?.action).toEqual({
+      type: "switch_translation",
+      code: "KJV",
+    });
+    expect(parseVoiceCommand("use King James", false)?.action).toEqual({
+      type: "switch_translation",
+      code: "KJV",
+    });
+    expect(parseVoiceCommand("NLT please", false)?.action).toEqual({
+      type: "switch_translation",
+      code: "NLT",
+    });
+    expect(parseVoiceCommand("give me network", false)).toBeNull();
+  });
 });
 
 describe("Phase 3 Sermon-to-Slides & Sermon Archive", () => {

@@ -1023,11 +1023,11 @@ pub fn spawn_whisper_worker(
                 },
             );
 
-            const MIN_FINALIZE_SAMPLES: usize = 5_600;
-            const MIN_PARTIAL_SAMPLES: usize = 16_000;
-            const PARTIAL_STEP_SAMPLES: usize = 19_200;
-            const PAUSE_FINALIZE_SAMPLES: usize = 10_400;
-            const MAX_UTTERANCE_SAMPLES: usize = 16_000 * 5;
+            const MIN_FINALIZE_SAMPLES: usize = 4_800;
+            const MIN_PARTIAL_SAMPLES: usize = 12_800;
+            const PARTIAL_STEP_SAMPLES: usize = 16_000;
+            const PAUSE_FINALIZE_SAMPLES: usize = 8_000;
+            const MAX_UTTERANCE_SAMPLES: usize = 16_000 * 4;
             const HALLUCINATION_FLOOR_MARGIN_DB: f32 = 4.0;
             const HALLUCINATION_PEAK_MARGIN_DB: f32 = 5.0;
             const HALLUCINATION_MIN_VOICED_RATIO: f32 = 0.35;

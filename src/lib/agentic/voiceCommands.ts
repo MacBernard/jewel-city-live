@@ -65,10 +65,12 @@ export function parseVoiceCommand(
     commandText = wakeMatch[1].trim();
   }
 
-  // Translation switch: "switch to Hausa", "switch translation to KJV", "switch translation"
+  // Translation switch:
+  // - "switch to Hausa", "change translation to KJV"
+  // - Pewbeam-style natural commands: "give me KJV", "use King James", "NLT please", "KJV please"
   const switchRegex = requireWakePhrase
-    ? /^(?:switch|change)(?:\s+translation)?\s+to\s+([a-z\s]{2,20})$/
-    : /\b(?:switch|change)(?:\s+translation)?\s+to\s+([a-z\s]{2,20})$/;
+    ? /^(?:(?:switch|change)(?:\s+translation)?\s+to|give\s+me|use)\s+([a-z\s]{2,20})$/
+    : /\b(?:(?:switch|change)(?:\s+translation)?\s+to|give\s+me|use)\s+([a-z\s]{2,20})$/;
   const switchMatch = switchRegex.exec(commandText);
   if (switchMatch) {
     const rawTarget = switchMatch[1].trim();
@@ -79,6 +81,22 @@ export function parseVoiceCommand(
         action: { type: "switch_translation", code },
         label: `Switch Bible → ${code}`,
         matchedPhrase: switchMatch[0],
+      };
+    }
+  }
+
+  const pleaseRegex = requireWakePhrase
+    ? /^([a-z\s]{2,20})\s+please$/
+    : /\b([a-z\s]{2,20})\s+please$/;
+  const pleaseMatch = pleaseRegex.exec(commandText);
+  if (pleaseMatch) {
+    const rawTarget = pleaseMatch[1].trim();
+    if (rawTarget in TRANSLATION_PHRASE_MAP) {
+      const code = TRANSLATION_PHRASE_MAP[rawTarget];
+      return {
+        action: { type: "switch_translation", code },
+        label: `Switch Bible → ${code}`,
+        matchedPhrase: pleaseMatch[0],
       };
     }
   }

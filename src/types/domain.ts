@@ -257,6 +257,8 @@ export interface VerseDetectionEvent {
   confidence: number;
   transcriptSnippet: string;
   matchedTranslation?: string;
+  /** True when the preacher cited a Book + Chapter without a verse (e.g. "Genesis 8") — auto-queues verse 1 without hijacking Live. */
+  chapterOnly?: boolean;
   detectedAt: string;
 }
 

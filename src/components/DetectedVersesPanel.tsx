@@ -13,6 +13,7 @@ import {
   ScriptureRef,
 } from "../types/domain";
 import { formatDetectionTime } from "../lib/detectedVersesHistory";
+import { bibleStore } from "../lib/bibleStore";
 
 interface DetectedVersesPanelProps {
   items: DetectedVerseHistoryItem[];
@@ -100,6 +101,11 @@ export const DetectedVersesPanel: React.FC<DetectedVersesPanelProps> = ({
             const isDismissed = item.status === "dismissed";
             const isLive = item.status === "live";
             const isPreviewed = previewRefKey === item.refKey;
+            const versePreviewText = bibleStore
+              .getVerseRange(ref)
+              .map((v) => v.text)
+              .join(" ")
+              .trim();
 
             return (
               <div
@@ -108,21 +114,30 @@ export const DetectedVersesPanel: React.FC<DetectedVersesPanelProps> = ({
                 onDragStart={(e) => startVerseDrag(e, item)}
                 onClick={() => onPreviewVerse(ref)}
                 onDoubleClick={() => onGoLiveVerse(ref, item.refKey)}
-                title="Click to preview • Double-click to go Live • Drag into Service Schedule at any position"
-                className={`group flex cursor-pointer items-start gap-1.5 rounded-lg border px-2 py-1.5 transition active:cursor-grabbing ${
+                title="Click to preview • Double-click to Present • Drag into Service Schedule"
+                className={`group flex cursor-pointer items-start gap-1.5 rounded-lg border px-2 py-2 transition active:cursor-grabbing ${
                   isPreviewed
                     ? "border-blue-500/70 bg-blue-950/35"
                     : isLive
                     ? "border-emerald-600/50 bg-emerald-950/20 hover:border-emerald-500/70"
                     : isDismissed
                     ? "border-neutral-800/70 bg-neutral-900/35 opacity-60 hover:opacity-100 hover:border-neutral-700"
-                    : "border-neutral-800 bg-neutral-900/60 hover:border-blue-500/40"
+                    : "border-neutral-800 bg-neutral-900/75 hover:border-blue-500/40"
                 }`}
               >
                 <GripVertical className="mt-0.5 h-3.5 w-3.5 shrink-0 text-neutral-600 group-hover:text-neutral-400" />
-                <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-1 min-w-0">
-                    <span className="truncate text-[11px] font-semibold text-neutral-100">
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                        isLive
+                          ? "bg-emerald-400"
+                          : isDismissed
+                          ? "bg-neutral-600"
+                          : "bg-blue-400"
+                      }`}
+                    />
+                    <span className="truncate text-[11.5px] font-semibold text-neutral-100">
                       {item.referenceLabel}
                     </span>
                     <span className="rounded bg-neutral-800 px-1 py-0.2 text-[9px] font-mono text-neutral-300">
@@ -146,52 +161,51 @@ export const DetectedVersesPanel: React.FC<DetectedVersesPanelProps> = ({
                         Dismissed
                       </span>
                     )}
-                    {item.status === "pending" && (
-                      <span className="rounded bg-blue-950 px-1 py-0.2 text-[8px] font-semibold uppercase text-blue-300">
-                        Pending
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[9px] text-neutral-400 font-mono">
-                    <span>{Math.round(item.confidence * 100)}%</span>
-                    <span>•</span>
-                    <span className="inline-flex items-center gap-0.5">
+                    <span className="ml-auto inline-flex items-center gap-0.5 text-[9px] text-neutral-500 font-mono">
                       <Clock className="h-2.5 w-2.5" />
                       {formatDetectionTime(item.lastDetectedAt)}
                     </span>
-                    <span>•</span>
-                    <span className="uppercase text-neutral-500">Pass {passTag(item.pass)}</span>
                   </div>
 
-                  {item.transcriptSnippet && (
+                  {versePreviewText ? (
+                    <div className="line-clamp-2 text-[10.5px] text-neutral-300 leading-snug">
+                      {versePreviewText}
+                    </div>
+                  ) : item.transcriptSnippet ? (
                     <div className="line-clamp-2 text-[10px] italic text-neutral-400 leading-snug">
                       &ldquo;{item.transcriptSnippet}&rdquo;
                     </div>
-                  )}
-                </div>
+                  ) : null}
 
-                {/* Hover quick actions: + Schedule & Live (also recovers dismissed cards!) */}
-                <div
-                  className="flex shrink-0 flex-col gap-0.5 opacity-80 group-hover:opacity-100"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onAddVerseToSchedule(ref)}
-                    title="Add verse to Service Schedule"
-                    className="rounded bg-neutral-800 p-1 text-neutral-300 hover:bg-neutral-700 hover:text-white"
+                  {/* Pewbeam-style one-click Present & + Queue actions */}
+                  <div
+                    className="flex items-center justify-between gap-1.5 pt-0.5"
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    <Plus className="h-2.5 w-2.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onGoLiveVerse(ref, item.refKey)}
-                    title="Project verse Live now"
-                    className="rounded bg-blue-600 p-1 text-white hover:bg-blue-500"
-                  >
-                    <Play className="h-2.5 w-2.5" />
-                  </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onGoLiveVerse(ref, item.refKey)}
+                        title="Project verse Live now"
+                        className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-blue-500 transition"
+                      >
+                        <Play className="h-2.5 w-2.5 fill-current" />
+                        Present
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onAddVerseToSchedule(ref)}
+                        title="Add verse to Service Schedule / Queue"
+                        className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/90 px-2 py-0.5 text-[10px] font-medium text-neutral-200 hover:border-blue-500/50 hover:text-white transition"
+                      >
+                        <Plus className="h-2.5 w-2.5" />
+                        Queue
+                      </button>
+                    </div>
+                    <span className="text-[9px] font-mono text-neutral-500">
+                      {Math.round(item.confidence * 100)}% • P{passTag(item.pass)}
+                    </span>
+                  </div>
                 </div>
               </div>
             );

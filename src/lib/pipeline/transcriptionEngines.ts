@@ -433,13 +433,13 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
     }
     this.activeModel = getCachedOrDefaultGeminiModel(this.apiKey);
     this.emitOnlineDiag();
-    callbacks.onStatus(`Gemini Audio STT active (${this.activeModel} — 3s live streaming)`);
+    callbacks.onStatus(`Gemini Audio STT active (${this.activeModel} — 2s live streaming)`);
     // Proactively discover the exact active Flash model on this API key so the first clip never 404s
     void discoverActiveGeminiFlashModel(this.apiKey).then((resolved) => {
       if (!this.stopped && resolved && resolved !== this.activeModel) {
         this.activeModel = resolved;
         this.emitOnlineDiag();
-        this.callbacks?.onStatus(`Gemini Audio STT active (${this.activeModel} — 3s live streaming)`);
+        this.callbacks?.onStatus(`Gemini Audio STT active (${this.activeModel} — 2s live streaming)`);
       }
     });
   }
@@ -464,15 +464,15 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
     this.pcmBuffer.push(pcm);
     this.bufferedSamples += pcm.length;
 
-    // Cap rolling buffer to 8 seconds max while an HTTP request is in flight so RAM never grows unboundedly
-    const maxSamples = sampleRate * 8;
+    // Cap rolling buffer to 6 seconds max while an HTTP request is in flight so live text never lags behind
+    const maxSamples = sampleRate * 6;
     while (this.bufferedSamples > maxSamples && this.pcmBuffer.length > 1) {
       const dropped = this.pcmBuffer.shift();
       if (dropped) this.bufferedSamples -= dropped.length;
     }
 
-    // Flush every ~3 seconds of audio if speech was detected
-    const targetSamples = sampleRate * 3;
+    // Flush every ~2 seconds of audio if speech was detected for Pewbeam-style snappy phrase streaming
+    const targetSamples = sampleRate * 2;
     if (this.bufferedSamples >= targetSamples && !this.inFlight) {
       const merged = new Int16Array(this.bufferedSamples);
       let offset = 0;

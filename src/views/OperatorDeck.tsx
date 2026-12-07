@@ -22,6 +22,7 @@ import {
   Moon,
   Music,
   Pencil,
+  Play,
   Plus,
   Presentation,
   Radio,
@@ -262,6 +263,9 @@ export const OperatorDeck: React.FC = () => {
   const [activeEngineLabel, setActiveEngineLabel] = useState("Idle");
   const [telemetry, setTelemetry] = useState<AudioSignalTelemetry>(IDLE_TELEMETRY);
   const [transcripts, setTranscripts] = useState<TranscriptSegment[]>([]);
+  const [showTranscriptDiag, setShowTranscriptDiag] = useState(false);
+  const [listenSeconds, setListenSeconds] = useState(0);
+  const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
   const [evaluationWindowText, setEvaluationWindowText] = useState("");
   const [workerDiagnostics, setWorkerDiagnostics] = useState<WorkerDiagnostics | null>(null);
   const [transcriptError, setTranscriptError] = useState<NativeTranscriptError | null>(null);
@@ -938,9 +942,80 @@ export const OperatorDeck: React.FC = () => {
     [activeScheduleId]
   );
 
+  // Live session timer (00:00) & bottom-anchored transcript auto-scroll (Pewbeam-style)
+  useEffect(() => {
+    if (!isListening) {
+      setListenSeconds(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setListenSeconds((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isListening]);
+
+  useEffect(() => {
+    const el = transcriptScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [transcripts]);
+
   // Handle Module 1 Pipeline detection (Pass A, Pass B2, or Pass B)
   const handlePipelineDetection = useCallback(
     (ev: VerseDetectionEvent, latencyMs: number) => {
+      // Pewbeam-style Book + Chapter auto-queue: when the preacher cites a chapter without a verse
+      // (e.g. "Genesis 8"), queue verse 1 into the Service Schedule without hijacking the Live screen.
+      if (ev.chapterOnly) {
+        const queuedRef: ScriptureRef = {
+          book: ev.book,
+          chapter: ev.chapter,
+          verseStart: ev.verseStart,
+          verseEnd: ev.verseEnd,
+          translation,
+        };
+        const title = `${formatReferenceLabel(
+          queuedRef.book,
+          queuedRef.chapter,
+          queuedRef.verseStart,
+          queuedRef.verseEnd
+        )} (${queuedRef.translation})`;
+        setSchedules((prevSchedules) => {
+          const targetId = activeScheduleId || prevSchedules[0]?.id;
+          const idx = prevSchedules.findIndex((s) => s.id === targetId);
+          if (idx === -1) return prevSchedules;
+          const target = prevSchedules[idx];
+          const alreadyQueued = target.items.some(
+            (it) =>
+              it.kind === "scripture" &&
+              it.scriptureRef?.book === queuedRef.book &&
+              it.scriptureRef?.chapter === queuedRef.chapter &&
+              it.scriptureRef?.verseStart === queuedRef.verseStart
+          );
+          if (alreadyQueued) return prevSchedules;
+          const updatedSchedule: Schedule = {
+            ...target,
+            items: [
+              ...target.items,
+              {
+                id: `item-${crypto.randomUUID()}`,
+                kind: "scripture",
+                title,
+                scriptureRef: queuedRef,
+              },
+            ],
+            updatedAt: new Date().toISOString(),
+          };
+          const nextSchedules = prevSchedules.map((s, i) => (i === idx ? updatedSchedule : s));
+          void saveCollectionItem("schedules", updatedSchedule, nextSchedules);
+          return nextSchedules;
+        });
+        updateActiveScheduleDetectedVerses((prev) =>
+          recordDetectedVerse(prev, { event: ev, translation, status: "pending" })
+        );
+        return;
+      }
+
       if (
         pipelineSettings.confirmMode === "auto_project" &&
         ev.confidence >= pipelineSettings.autoProjectThreshold
@@ -982,6 +1057,7 @@ export const OperatorDeck: React.FC = () => {
       pipelineSettings.autoProjectThreshold,
       handleGoLiveScripture,
       translation,
+      activeScheduleId,
       updateActiveScheduleDetectedVerses,
     ]
   );
@@ -3198,45 +3274,79 @@ export const OperatorDeck: React.FC = () => {
                 <section className="flex flex-1 min-h-0 flex-col gap-2 overflow-hidden p-3 bg-neutral-950/90">
                   <div className="flex items-center justify-between gap-2 shrink-0">
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-blue-300">
+                      <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-blue-300">
                         <span
-                          className={`h-2 w-2 rounded-full ${
+                          className={`h-2 w-2 shrink-0 rounded-full ${
                             isListening
                               ? telemetry.speechActive
                                 ? "bg-emerald-400 animate-pulse"
-                                : "bg-amber-400 animate-pulse"
+                                : "bg-blue-400 animate-pulse"
                               : "bg-neutral-600"
                           }`}
                         />
-                        <span>Live Transcription</span>
+                        <span className="truncate">Live Transcript</span>
+                        {/* Compact Pewbeam-style 4-bar live audio signal meter (zero layout shift) */}
+                        <div
+                          title={
+                            isListening
+                              ? liveSignalHealth.hint ??
+                                `Audio level ${telemetry.rmsDb.toFixed(0)} dBFS • gate ${(
+                                  telemetry.vadThresholdDb ?? -48
+                                ).toFixed(0)} dB`
+                              : "Audio meter idle"
+                          }
+                          className="flex items-end gap-[2px] h-3.5 w-5 shrink-0"
+                        >
+                          {[-52, -40, -28, -16].map((thresholdDb, barIdx) => {
+                            const active = isListening && telemetry.rmsDb >= thresholdDb;
+                            const barColor = !active
+                              ? "bg-neutral-800"
+                              : telemetry.status === "clipping" && barIdx === 3
+                              ? "bg-red-400"
+                              : telemetry.status === "below_gate" || telemetry.status === "low"
+                              ? "bg-amber-400"
+                              : "bg-emerald-400";
+                            const barHeights = ["h-1", "h-2", "h-2.5", "h-3.5"];
+                            return (
+                              <span
+                                key={thresholdDb}
+                                className={`w-[3px] rounded-sm transition-colors duration-100 ${barHeights[barIdx]} ${barColor}`}
+                              />
+                            );
+                          })}
+                        </div>
                         {isListening && (
-                          <span
-                            title={liveSignalHealth.hint ?? undefined}
-                            className={`inline-block w-28 truncate text-center rounded px-1 py-0.2 text-[9px] font-semibold ${
-                              telemetry.status === "clipping"
-                                ? "bg-red-950 text-red-300"
-                                : telemetry.status === "below_gate" || telemetry.status === "low"
-                                ? "bg-amber-950 text-amber-300"
-                                : "bg-emerald-950 text-emerald-300"
-                            }`}
-                          >
-                            {liveSignalHealth.shortBadge}
+                          <span className="shrink-0 rounded bg-neutral-900 border border-neutral-800 px-1.5 py-0.2 font-mono text-[9.5px] text-neutral-300 tabular-nums">
+                            {String(Math.floor(listenSeconds / 60)).padStart(2, "0")}:
+                            {String(listenSeconds % 60).padStart(2, "0")}
                           </span>
                         )}
                       </div>
                       <div className="truncate text-[10px] text-neutral-400">
                         {pipelineSettings.sttMode === "offline_whisper"
                           ? activeWorkerModel
-                            ? `whisper.cpp active: ${activeWorkerModel} • Offline-Ready`
-                            : `whisper.cpp (${pipelineSettings.whisperModel}) • Idle`
+                            ? `Offline Whisper (${activeWorkerModel})`
+                            : `Offline Whisper (${pipelineSettings.whisperModel}) • Idle`
                           : isOnline
                           ? `${activeEngineLabel !== "Idle" ? activeEngineLabel : pipelineSettings.sttMode === "online_deepgram" ? "Deepgram Nova-3" : "Gemini Audio"} • Online`
-                          : "Offline Failover • Offline-Ready"}
+                          : "Offline Failover"}
                         {pipelineSettings.passB2Enabled ? " • Pass B2 Local" : ""}
                       </div>
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setShowTranscriptDiag((v) => !v)}
+                        title="Toggle technical STT worker diagnostics"
+                        className={`rounded-md border px-1.5 py-1 text-[9.5px] font-mono transition ${
+                          showTranscriptDiag
+                            ? "border-blue-500/60 bg-blue-950/60 text-blue-300"
+                            : "border-neutral-800 bg-neutral-900 text-neutral-400 hover:border-neutral-700 hover:text-neutral-200"
+                        }`}
+                      >
+                        Diag
+                      </button>
                       <button
                         type="button"
                         onClick={() => setDockTab("pipeline")}
@@ -3245,43 +3355,8 @@ export const OperatorDeck: React.FC = () => {
                       >
                         Config
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleListening()}
-                        className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-bold transition ${
-                          isListening
-                            ? "bg-red-600 text-white hover:bg-red-500"
-                            : "bg-blue-600 text-white hover:bg-blue-500"
-                        }`}
-                      >
-                        {isListening ? (
-                          <MicOff className="h-3 w-3" />
-                        ) : (
-                          <Mic className="h-3 w-3" />
-                        )}
-                        {isListening ? "Stop" : "Listen"}
-                      </button>
                     </div>
                   </div>
-
-                  {/* Fixed-height single-line signal hint slot — never bounces layout while speaking */}
-                  {isListening && (
-                    <div
-                      title={liveSignalHealth.hint ?? undefined}
-                      className={`shrink-0 h-4 leading-4 truncate text-[10px] ${
-                        telemetry.status === "clipping"
-                          ? "text-red-300"
-                          : liveSignalHealth.hint
-                          ? "text-amber-300"
-                          : "text-neutral-500"
-                      }`}
-                    >
-                      {liveSignalHealth.hint ??
-                        `Audio level healthy (${telemetry.rmsDb.toFixed(0)} dBFS • gate ${(
-                          telemetry.vadThresholdDb ?? -48
-                        ).toFixed(0)} dB)`}
-                    </div>
-                  )}
 
                   {/* INCOMING SCRIPTURE DETECTION CARD (One-key Y Approve / N Dismiss) */}
                   {pendingDetection && (
@@ -3578,7 +3653,10 @@ export const OperatorDeck: React.FC = () => {
                     </div>
                   )}
 
-                  {/* ONE-LINE WORKER DIAGNOSTICS STRIP (Bug 13.1, 13.2 & Dec 7 Hardening: Worker ID • Active Model • In raw • In gated • Gate • Inf • Out) */}
+                  {/* COLLAPSIBLE TECHNICAL DIAGNOSTICS STRIP (hidden by default for clean Pewbeam-style transcript view; click Diag or auto-shows on error) */}
+                  {(showTranscriptDiag ||
+                    workerDiagnostics?.loadState === "stuck" ||
+                    workerDiagnostics?.loadState === "failed") && (
                   <div
                     title={
                       workerDiagnostics
@@ -3690,41 +3768,92 @@ export const OperatorDeck: React.FC = () => {
                       </>
                     )}
                   </div>
+                  )}
 
-                  {/* SCROLLING LIVE TRANSCRIPT FEED (Renders BOTH partial & final segments) */}
-                  <div className="flex-1 min-h-0 overflow-y-auto rounded-lg border border-neutral-800/80 bg-black/60 px-2.5 py-2 text-[11px] space-y-1.5">
-                    {transcripts.length === 0 ? (
-                      <div className="text-[11px] text-neutral-500">
-                        {isListening
-                          ? pipelineStatusMsg ||
-                            "Listening for sermon speech — live transcript & detected verses will stream here..."
-                          : `Click Listen above to start live transcription, or configure engines in the AI Pipeline tab.`}
-                      </div>
-                    ) : (
-                      transcripts.slice(0, 30).map((seg, i) => (
-                        <div
-                          key={seg.id}
-                          className={`leading-snug ${
-                            !seg.isFinal
-                              ? "text-blue-300 italic"
-                              : i === 0
-                              ? "text-neutral-100 font-medium"
-                              : "text-neutral-400"
-                          }`}
-                        >
-                          <span className="mr-1.5 rounded bg-neutral-900 px-1 py-0.2 text-[9px] text-neutral-500">
-                            {seg.engine}
-                          </span>
-                          {!seg.isFinal && (
-                            <span className="mr-1 rounded bg-blue-950 px-1 py-0.2 text-[8.5px] font-bold uppercase text-blue-300">
-                              Live
-                            </span>
-                          )}
-                          {seg.text}
-                        </div>
-                      ))
+                  {/* PEWBEAM-STYLE BOTTOM-ANCHORED LIVE TRANSCRIPT FEED */}
+                  <div className="relative flex-1 min-h-0 overflow-hidden rounded-lg border border-neutral-800/80 bg-black/70">
+                    {/* Subtle top fade so older lines melt upward cleanly */}
+                    {transcripts.length > 2 && (
+                      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-gradient-to-b from-black/90 to-transparent" />
                     )}
+                    <div
+                      ref={transcriptScrollRef}
+                      className="h-full overflow-y-auto px-3 py-2.5"
+                    >
+                      {transcripts.length === 0 ? (
+                        <div className="flex h-full flex-col items-center justify-center gap-2 text-center px-3">
+                          <div className="flex h-9 w-9 items-center justify-center rounded-full border border-neutral-800 bg-neutral-900/90 text-neutral-400">
+                            <Mic
+                              className={`h-4 w-4 ${
+                                isListening ? "text-emerald-400 animate-pulse" : "text-neutral-500"
+                              }`}
+                            />
+                          </div>
+                          <div className="text-[11px] text-neutral-400 leading-relaxed max-w-[240px]">
+                            {isListening
+                              ? "Listening… speak naturally and live transcription will stream here in real time."
+                              : "Click below to start live transcription and follow along in real time."}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex min-h-full flex-col justify-end space-y-2">
+                          {[...transcripts]
+                            .slice(0, 40)
+                            .reverse()
+                            .map((seg, idx, arr) => {
+                              const isLatest = idx === arr.length - 1;
+                              if (isLatest) {
+                                return (
+                                  <div
+                                    key={seg.id}
+                                    className="rounded-lg border border-blue-500/45 bg-neutral-900/95 px-2.5 py-2 text-[12px] font-medium leading-relaxed text-white shadow-sm"
+                                  >
+                                    <span>{seg.text}</span>
+                                    {isListening && (
+                                      <span
+                                        aria-label="Live listening indicator"
+                                        className="ml-1.5 inline-block h-2 w-2 rounded-full bg-red-500 align-middle animate-pulse"
+                                      />
+                                    )}
+                                  </div>
+                                );
+                              }
+                              return (
+                                <div
+                                  key={seg.id}
+                                  className="px-1 text-[11.5px] leading-relaxed text-neutral-400"
+                                >
+                                  {seg.text}
+                                </div>
+                              );
+                            })}
+                        </div>
+                      )}
+                    </div>
                   </div>
+
+                  {/* PEWBEAM-STYLE BOTTOM START / STOP TRANSCRIBING BUTTON */}
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleListening()}
+                    className={`shrink-0 flex w-full items-center justify-center gap-2 rounded-lg py-2 text-xs font-semibold transition ${
+                      isListening
+                        ? "border border-red-500/50 bg-red-950/60 text-red-300 hover:bg-red-900/70 hover:text-white"
+                        : "bg-blue-600 text-white hover:bg-blue-500 shadow-sm"
+                    }`}
+                  >
+                    {isListening ? (
+                      <>
+                        <span className="h-2 w-2 rounded-sm bg-red-400" />
+                        Stop transcribing
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        Start transcribing
+                      </>
+                    )}
+                  </button>
                 </section>
                   );
                 })()}
