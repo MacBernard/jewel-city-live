@@ -309,6 +309,7 @@ export interface WorkerDiagnostics {
   activeCargoFeatures: string;
   localWhisperCompiled: boolean;
   modelId: string;
+  workerInstanceId: string | null;
   activeWorkerModelId: string | null;
   workerActive: boolean;
   modelPath: string;
@@ -326,6 +327,8 @@ export interface WorkerDiagnostics {
   noiseFloorDb: number;
   vadThresholdDb: number;
   vadCalibrated: boolean;
+  calibrationWarning: string | null;
+  utterancesDroppedSilence: number;
   speechWindowsDetected: number;
   inferenceAttempts: number;
   transcriptsEmitted: number;
@@ -388,6 +391,7 @@ export async function tauriWhisperDiagnosticsProbe(
       activeCargoFeatures: "browser-preview",
       localWhisperCompiled: false,
       modelId,
+      workerInstanceId: null,
       activeWorkerModelId: null,
       workerActive: false,
       modelPath: `(Browser Preview — native models load from Data Library\\models\\ggml-${modelId}.bin)`,
@@ -405,6 +409,8 @@ export async function tauriWhisperDiagnosticsProbe(
       noiseFloorDb: -54,
       vadThresholdDb: -48,
       vadCalibrated: false,
+      calibrationWarning: null,
+      utterancesDroppedSilence: 0,
       speechWindowsDetected: 0,
       inferenceAttempts: 0,
       transcriptsEmitted: 0,

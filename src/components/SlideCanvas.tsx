@@ -3,6 +3,7 @@ import { AlertBanner, OutputMode, RenderedSlide, ThemeStyleRule } from "../types
 import { JEWEL_CITY_ROYAL_THEME } from "../lib/storage";
 import { parseFeedEmbed } from "../lib/mediaLibrary";
 import { renderRichSlideText, stripRichMarkup } from "../lib/richText";
+import { JewelDiamondLogo } from "./JewelDiamondLogo";
 
 interface SlideCanvasProps {
   slide: RenderedSlide | null;
@@ -242,23 +243,13 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       {mode === "logo" && (
         <div className="absolute inset-0 flex flex-col items-center justify-center p-[6%] text-center">
           <div
-            className="flex items-center justify-center rounded-full border-2 border-[#D4AF37]/70 bg-[#4A0E1E]/80 shadow-2xl"
+            className="flex items-center justify-center drop-shadow-2xl"
             style={{
-              width: scale === "fullscreen" ? 136 : scale === "monitor" ? 48 : 26,
-              height: scale === "fullscreen" ? 136 : scale === "monitor" ? 48 : 26,
+              width: scale === "fullscreen" ? 148 : scale === "monitor" ? 52 : 28,
+              height: scale === "fullscreen" ? 148 : scale === "monitor" ? 52 : 28,
             }}
           >
-            <svg
-              viewBox="0 0 64 64"
-              className="h-[62%] w-[62%] text-[#D4AF37]"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-            >
-              <polygon points="32,6 54,24 32,58 10,24" fill="rgba(212,175,55,0.16)" />
-              <polyline points="10,24 54,24" />
-              <polyline points="22,24 32,6 42,24 32,58 22,24" />
-            </svg>
+            <JewelDiamondLogo className="h-full w-full" />
           </div>
           <div
             className="mt-[2.5%] font-bold tracking-[0.22em] text-[#FBF7F0]"

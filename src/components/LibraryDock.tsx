@@ -46,6 +46,7 @@ import {
   saveApiBibleKey,
 } from "../lib/apiBibleClient";
 import { CANONICAL_BOOKS, formatReferenceLabel, parseScriptureReference } from "../lib/bibleParser";
+import { passB2SemanticIndex } from "../lib/pipeline/passB2Semantic";
 import { AudioSignalTelemetry } from "../lib/pipeline/audioCapture";
 import { PipelineSettings, WhisperModelId } from "../lib/pipeline/pipelineSettings";
 import { ApiKeyValidationResult } from "../lib/pipeline/apiKeyValidator";
@@ -311,12 +312,21 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   const scriptureSearchHits = useMemo(() => {
     if (!kjvReady || quickFind.stage !== "book" || rawQuickFindQuery.length < 2) return [];
     if (parsedQuickScripture || autocompleteBibleBook(rawQuickFindQuery)) return [];
-    return bibleStore.searchKeyword(
-      rawQuickFindQuery,
-      searchAllTranslations ? "ALL" : translation,
-      30
-    );
-  }, [kjvReady, quickFind.stage, rawQuickFindQuery, parsedQuickScripture, translation, searchAllTranslations]);
+    return passB2SemanticIndex.searchVersesConceptBoosted(rawQuickFindQuery, {
+      preferredBook: selectedBook,
+      translationCode: translation,
+      searchAllTranslations,
+      limit: 40,
+    });
+  }, [
+    kjvReady,
+    quickFind.stage,
+    rawQuickFindQuery,
+    parsedQuickScripture,
+    selectedBook,
+    translation,
+    searchAllTranslations,
+  ]);
 
   const filteredSongs = useMemo(() => {
     const q = songQuery.trim().toLowerCase();
@@ -901,84 +911,153 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
               </div>
             )}
 
-            {/* Keyword search results OR 3-column Book / Chapter / Verse browser */}
+            {/* Book-boosted concept search results (Books column stays clickable to re-boost) OR 3-column Book / Chapter / Verse browser */}
             {scriptureSearchHits.length > 0 ? (
-              <div className="flex-1 overflow-y-auto space-y-1 pr-1">
-                {scriptureSearchHits.map((hit) => (
-                  <div
-                    key={`${hit.book}-${hit.chapter}-${hit.verse}`}
-                    draggable
-                    onDragStart={(e) =>
-                      startLibraryDrag(e, {
-                        source: "library",
-                        kind: "scripture",
-                        scriptureRef: {
-                          book: hit.book,
-                          chapter: hit.chapter,
-                          verseStart: hit.verse,
-                          verseEnd: hit.verse,
-                          translation: hit.translation,
-                        },
-                      })
-                    }
-                    onClick={() => {
-                      setSelectedBook(hit.book);
-                      setSelectedChapter(hit.chapter);
-                      setVerseStart(hit.verse);
-                      setVerseEnd(hit.verse);
-                      onPreviewScripture({
-                        book: hit.book,
-                        chapter: hit.chapter,
-                        verseStart: hit.verse,
-                        verseEnd: hit.verse,
-                        translation: hit.translation,
-                      });
-                    }}
-                    className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-neutral-800/80 bg-neutral-900/60 px-3 py-2 hover:border-blue-500/40"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-blue-300">
-                        {hit.book} {hit.chapter}:{hit.verse} ({hit.translation})
-                      </div>
-                      <div className="truncate text-xs text-neutral-300">{hit.text}</div>
-                    </div>
-                    <div
-                      className="flex shrink-0 gap-1"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onAddScriptureToSchedule({
-                            book: hit.book,
-                            chapter: hit.chapter,
-                            verseStart: hit.verse,
-                            verseEnd: hit.verse,
-                            translation: hit.translation,
-                          })
-                        }
-                        className="rounded bg-neutral-800 px-2 py-1 text-[11px] text-neutral-200 hover:bg-neutral-700"
-                      >
-                        + Sched
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onGoLiveScripture({
-                            book: hit.book,
-                            chapter: hit.chapter,
-                            verseStart: hit.verse,
-                            verseEnd: hit.verse,
-                            translation: hit.translation,
-                          })
-                        }
-                        className="rounded bg-blue-600 px-2 py-1 text-[11px] font-bold text-white"
-                      >
-                        Live
-                      </button>
-                    </div>
+              <div className="grid flex-1 grid-cols-12 gap-2 overflow-hidden">
+                {/* Books column stays live so clicking any book immediately boosts its matches to top */}
+                <div className="col-span-3 min-w-0 overflow-y-auto overflow-x-hidden rounded-lg border border-neutral-800 bg-neutral-900/50 p-1">
+                  <div className="px-2 py-1 text-[9.5px] font-semibold uppercase tracking-wider text-neutral-400">
+                    Boost Book
                   </div>
-                ))}
+                  {CANONICAL_BOOKS.map((b) => (
+                    <button
+                      key={`boost-${b.canonical}`}
+                      type="button"
+                      onClick={() => {
+                        setSelectedBook(b.canonical);
+                        setSelectedChapter(1);
+                        setVerseStart(1);
+                        setVerseEnd(1);
+                      }}
+                      className={`w-full truncate rounded px-2 py-1 text-left text-[11px] transition ${
+                        selectedBook === b.canonical
+                          ? "bg-blue-600/25 font-semibold text-blue-300"
+                          : "text-neutral-300 hover:bg-neutral-800"
+                      }`}
+                    >
+                      {b.canonical}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Ranked results: Selected Book first, then Rest of Bible below */}
+                <div className="col-span-9 flex flex-col min-w-0 overflow-hidden">
+                  <div className="mb-1 flex items-center justify-between px-1 text-[10px] text-neutral-400 shrink-0">
+                    <span>
+                      Boosting <strong className="text-blue-300">{selectedBook}</strong> first, then rest of Bible ({scriptureSearchHits.length} hits • concept-normalized)
+                    </span>
+                  </div>
+                  <div className="flex-1 overflow-y-auto space-y-1 pr-1">
+                    {scriptureSearchHits.map((hit, idx) => {
+                      const prevHit = idx > 0 ? scriptureSearchHits[idx - 1] : null;
+                      const showRestDivider =
+                        prevHit && prevHit.inPreferredBook && !hit.inPreferredBook;
+                      return (
+                        <React.Fragment key={`${hit.book}-${hit.chapter}-${hit.verse}-${hit.translation}`}>
+                          {showRestDivider && (
+                            <div className="flex items-center gap-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+                              <div className="h-px flex-1 bg-neutral-800" />
+                              <span>Rest of Bible</span>
+                              <div className="h-px flex-1 bg-neutral-800" />
+                            </div>
+                          )}
+                          <div
+                            draggable
+                            onDragStart={(e) =>
+                              startLibraryDrag(e, {
+                                source: "library",
+                                kind: "scripture",
+                                scriptureRef: {
+                                  book: hit.book,
+                                  chapter: hit.chapter,
+                                  verseStart: hit.verse,
+                                  verseEnd: hit.verse,
+                                  translation: hit.translation,
+                                },
+                              })
+                            }
+                            onClick={() => {
+                              setSelectedBook(hit.book);
+                              setSelectedChapter(hit.chapter);
+                              setVerseStart(hit.verse);
+                              setVerseEnd(hit.verse);
+                              onPreviewScripture({
+                                book: hit.book,
+                                chapter: hit.chapter,
+                                verseStart: hit.verse,
+                                verseEnd: hit.verse,
+                                translation: hit.translation,
+                              });
+                            }}
+                            className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2 transition ${
+                              hit.inPreferredBook
+                                ? "border-blue-500/45 bg-blue-950/20 hover:border-blue-400"
+                                : "border-neutral-800/80 bg-neutral-900/60 hover:border-blue-500/40"
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-blue-300">
+                                <span>
+                                  {hit.book} {hit.chapter}:{hit.verse} ({hit.translation})
+                                </span>
+                                <span
+                                  className={`rounded px-1.5 py-0.2 text-[9px] font-semibold ${
+                                    hit.inPreferredBook
+                                      ? "bg-blue-600/30 text-blue-200 border border-blue-500/40"
+                                      : "bg-neutral-800 text-neutral-400"
+                                  }`}
+                                >
+                                  {hit.inPreferredBook ? `${hit.book} • Ch ${hit.chapter}` : `${hit.book} Ch ${hit.chapter}`}
+                                </span>
+                                {hit.matchedByConcept && (
+                                  <span className="rounded bg-cyan-950/70 border border-cyan-700/40 px-1 py-0.2 text-[9px] text-cyan-300">
+                                    Concept
+                                  </span>
+                                )}
+                              </div>
+                              <div className="truncate text-xs text-neutral-300">{hit.text}</div>
+                            </div>
+                            <div
+                              className="flex shrink-0 gap-1"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onAddScriptureToSchedule({
+                                    book: hit.book,
+                                    chapter: hit.chapter,
+                                    verseStart: hit.verse,
+                                    verseEnd: hit.verse,
+                                    translation: hit.translation,
+                                  })
+                                }
+                                className="rounded bg-neutral-800 px-2 py-1 text-[11px] text-neutral-200 hover:bg-neutral-700"
+                              >
+                                + Sched
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onGoLiveScripture({
+                                    book: hit.book,
+                                    chapter: hit.chapter,
+                                    verseStart: hit.verse,
+                                    verseEnd: hit.verse,
+                                    translation: hit.translation,
+                                  })
+                                }
+                                className="rounded bg-blue-600 px-2 py-1 text-[11px] font-bold text-white"
+                              >
+                                Live
+                              </button>
+                            </div>
+                          </div>
+                        </React.Fragment>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             ) : (
               <div className="grid flex-1 grid-cols-12 gap-2 overflow-hidden">

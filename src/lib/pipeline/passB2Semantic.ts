@@ -63,6 +63,17 @@ export interface PassB2NearMiss {
   rarityBoost: number;
 }
 
+export interface ConceptScriptureSearchHit {
+  book: string;
+  chapter: number;
+  verse: number;
+  translation: string;
+  text: string;
+  score: number;
+  inPreferredBook: boolean;
+  matchedByConcept: boolean;
+}
+
 const STOPWORDS = new Set([
   "a", "an", "the", "and", "or", "but", "if", "so", "as", "at", "by", "in", "on", "of",
   "to", "up", "it", "is", "be", "am", "are", "was", "were", "been", "being", "do", "does",
@@ -71,7 +82,7 @@ const STOPWORDS = new Set([
   "wilt", "art", "wert", "for", "from", "into", "onto", "unto", "upon", "with", "within",
   "without", "out", "off", "over", "under", "about", "after", "before", "between", "through",
   "during", "that", "this", "these", "those", "there", "here", "where", "when", "while",
-  "then", "than", "thus", "also", "even", "just", "very", "too", "yet", "now", "still",
+  "then", "than", "thus", "also", "even", "just", "very", "too", "yet", "now",
   "because", "therefore", "wherefore", "moreover", "nevertheless", "though", "although",
   "i", "me", "my", "mine", "myself", "we", "us", "our", "ours", "you", "your", "yours",
   "ye", "thou", "thee", "thy", "thine", "he", "him", "his", "himself", "she", "her", "hers",
@@ -85,7 +96,7 @@ const STOPWORDS = new Set([
   "makes", "making", "let", "lets", "put", "set", "take", "took", "taken", "behold",
   "verily", "truly", "surely", "lo", "yea", "nay", "oh", "o", "amen", "hallelujah",
   "please", "church", "tonight", "today", "morning", "evening", "brother", "sister",
-  "brothers", "sisters", "pastor", "preacher", "bible", "scripture", "verse", "chapter",
+  "brothers", "sisters", "preacher", "bible", "scripture", "verse", "chapter",
 ]);
 
 /**
@@ -144,29 +155,55 @@ const SEMANTIC_CONCEPTS: Record<string, string> = {
   hope: "hope",
 
   shepherd: "shepherd",
+  shepherds: "shepherd",
+  pastor: "shepherd",
+  pastors: "shepherd",
+  caretaker: "shepherd",
   want: "lack",
   lack: "lack",
+  lacking: "lack",
   need: "lack",
   pastures: "pasture",
   pasture: "pasture",
-  maketh: "lie",
-  lie: "lie",
-  lay: "lie",
+  meadow: "pasture",
+  meadows: "pasture",
+  grasslands: "pasture",
+  maketh: "rest",
+  lie: "rest",
+  lies: "rest",
+  lay: "rest",
+  rests: "rest",
+  resting: "rest",
   leadeth: "lead",
   leads: "lead",
   guides: "lead",
+  guide: "lead",
+  guiding: "lead",
   still: "still",
   quiet: "still",
+  calm: "still",
+  tranquil: "still",
   peaceful: "still",
   waters: "water",
   water: "water",
+  streams: "water",
+  stream: "water",
+  brooks: "water",
   restoreth: "restore",
   restores: "restore",
   refreshes: "restore",
+  renews: "restore",
+  revives: "restore",
   valley: "valley",
   shadow: "shadow",
   darkest: "shadow",
   death: "death",
+
+  schoolmaster: "schoolmaster",
+  tutor: "schoolmaster",
+  tutors: "schoolmaster",
+  custodian: "schoolmaster",
+  pedagogue: "schoolmaster",
 
   fear: "fear",
   fearful: "fear",
@@ -1350,21 +1387,37 @@ class PassB2SemanticIndex {
         rarityBoost = 0.24 * queryCoverage + (verseCoverage >= 0.28 ? 0.08 : 0);
       }
 
-      // Blended hybrid score: TF-IDF Vector Cosine + Lexical BM25 + Clause Coverage + Bigram + Order + Rarity
+      // Blended hybrid score: TF-IDF Vector Cosine + Lexical BM25 + Clause Coverage
+      // + Elevated Concept-Level Order-of-Appearance (18% weight) + Bigram + Rarity
       let rawConfidence =
-        cosineScore * 0.34 +
-        bm25Score * 0.24 +
-        clauseCoverage * 0.24 +
-        bigramScore * 0.12 +
-        orderScore * 0.06 +
+        cosineScore * 0.28 +
+        bm25Score * 0.22 +
+        clauseCoverage * 0.22 +
+        orderScore * 0.18 +
+        bigramScore * 0.10 +
         rarityBoost;
 
       if (exactPhraseHit && matchedConceptCount >= 2) {
         rawConfidence += 0.12;
       }
 
-      if (matchedConceptCount >= 4 && matchedBigramCount >= 2 && orderScore >= 0.75) {
-        rawConfidence += 0.14;
+      // Strong concept-level order-of-appearance coherence boost over few paraphrased keywords
+      // (e.g. "the lord is my pastor I will not lack" -> Psalm 23:1 even with different wording)
+      if (
+        matchedConceptCount >= 4 &&
+        orderScore >= 0.85 &&
+        matchedDistinctiveCount >= 2 &&
+        queryCoverage >= 0.5
+      ) {
+        rawConfidence += 0.15;
+      } else if (
+        matchedConceptCount >= 3 &&
+        orderScore >= 0.85 &&
+        matchedDistinctiveCount >= 2 &&
+        queryCoverage >= 0.55 &&
+        verseCoverage >= 0.36
+      ) {
+        rawConfidence += 0.11;
       } else if (matchedConceptCount >= 3 && matchedBigramCount >= 1 && verseCoverage >= 0.55) {
         rawConfidence += 0.08;
       } else if (
@@ -1562,6 +1615,161 @@ class PassB2SemanticIndex {
       },
       nearMisses: [],
     };
+  }
+
+  /**
+   * Book-boosted concept-normalized Scripture Browser search:
+   * - Does NOT filter out other books; ranks matches in `preferredBook` first, then the rest of the Bible below.
+   * - Uses concept-normalized matching (synonyms & archaic forms like pastor↔shepherd, tutor↔schoolmaster,
+   *   charity↔love, strengtheneth↔empowers) combined with exact phrase/substring matching and order-of-appearance.
+   */
+  searchVersesConceptBoosted(
+    query: string,
+    options: {
+      preferredBook?: string;
+      translationCode?: string;
+      searchAllTranslations?: boolean;
+      limit?: number;
+    } = {}
+  ): ConceptScriptureSearchHit[] {
+    const cleanQuery = query.trim();
+    if (cleanQuery.length < 2) return [];
+
+    if (this.verses.length === 0) {
+      if (bibleStore.getLoadedTranslationsSnapshot().length === 0) return [];
+      this.buildIndexSync();
+      if (this.verses.length === 0) return [];
+    }
+
+    const limit = options.limit ?? 40;
+    const prefBookLower = options.preferredBook?.trim().toLowerCase() ?? "";
+    const prefTrUpper = options.translationCode?.toUpperCase() ?? "KJV";
+    const normQuery = normalizePhraseText(cleanQuery);
+    const queryConcepts = extractSemanticConcepts(cleanQuery);
+    const queryIds: number[] = [];
+    const queryUnique = new Set<number>();
+
+    for (const c of queryConcepts) {
+      const cid = this.conceptToId.get(c);
+      if (cid !== undefined) {
+        queryIds.push(cid);
+        queryUnique.add(cid);
+      }
+    }
+
+    const candidateIndices = new Set<number>();
+
+    // 1. Gather concept-normalized posting candidates (synonyms & archaic forms included)
+    for (const cid of queryUnique) {
+      const posting = this.postings[cid];
+      if (!posting) continue;
+      for (let i = 0; i < posting.length; i++) {
+        candidateIndices.add(posting[i]);
+      }
+    }
+
+    // 2. Fallback raw substring scan if query had no indexed concepts (e.g. proper name / short word)
+    if (candidateIndices.size === 0 && normQuery.length >= 2) {
+      for (let i = 0; i < this.verses.length; i++) {
+        if (this.verses[i].rawText.toLowerCase().includes(normQuery)) {
+          candidateIndices.add(i);
+          if (candidateIndices.size >= 400) break;
+        }
+      }
+    }
+
+    if (candidateIndices.size === 0) return [];
+
+    // Deduplicate by canonical book:chapter:verse (keeping active translation when available,
+    // or best-scoring translation when searching across all translations)
+    const bestByCanonical = new Map<string, ConceptScriptureSearchHit>();
+
+    for (const vIdx of candidateIndices) {
+      const entry = this.verses[vIdx];
+      const trCode = this.translationCodes[entry.translationIdx];
+      const isPreferredTr = trCode === prefTrUpper;
+
+      // If single-translation mode, prefer active translation but still allow cross-translation hits
+      // at a slight tie-break discount so rare terms like "schoolmaster" work regardless of active Bible
+      const bookName = this.bookNames[entry.bookIdx];
+      const inPreferredBook = Boolean(prefBookLower && bookName.toLowerCase() === prefBookLower);
+
+      const normVerse = normalizePhraseText(entry.rawText);
+      const exactPhrase = normQuery.length >= 2 && ` ${normVerse} `.includes(` ${normQuery} `);
+      const exactSubstr = !exactPhrase && normQuery.length >= 3 && normVerse.includes(normQuery);
+
+      let matchedConcepts = 0;
+      let bm25Raw = 0;
+      const dlNorm = 1 - BM25_B + BM25_B * (entry.conceptIds.length / this.avgVerseConceptLen);
+
+      for (const cid of queryUnique) {
+        let tf = 0;
+        for (let k = 0; k < entry.conceptIds.length; k++) {
+          if (entry.conceptIds[k] === cid) tf += 1;
+        }
+        if (tf > 0) {
+          matchedConcepts += 1;
+          const bIdf = this.conceptBm25Idf[cid] ?? this.conceptIdf[cid] ?? 1;
+          bm25Raw += (bIdf * (tf * (BM25_K1 + 1))) / (tf + BM25_K1 * dlNorm);
+        }
+      }
+
+      if (!exactPhrase && !exactSubstr && matchedConcepts === 0) continue;
+
+      const queryCov = queryUnique.size > 0 ? matchedConcepts / queryUnique.size : 0;
+      // For multi-concept browser queries, require at least half the concepts (or exact phrase)
+      if (!exactPhrase && queryUnique.size >= 2 && queryCov < 0.5) continue;
+
+      const orderScore = queryIds.length >= 2 ? computeOrderedRatio(queryIds, entry.conceptIds) : 1;
+      const matchedByConcept = !exactPhrase && !exactSubstr && matchedConcepts > 0;
+
+      let score = bm25Raw + queryCov * 4.0 + orderScore * 2.5;
+      if (exactPhrase) score += 8.0;
+      else if (exactSubstr) score += 3.0;
+      if (isPreferredTr) score += 1.5;
+
+      // If not searching all translations and this isn't the active translation, still keep it as
+      // a concept-normalized match only if it's a strong hit (e.g. exact phrase or all concepts match)
+      if (!options.searchAllTranslations && !isPreferredTr && !exactPhrase && queryCov < 1) {
+        continue;
+      }
+
+      const canonicalKey = `${entry.bookIdx}:${entry.chapter}:${entry.verse}`;
+      const existing = bestByCanonical.get(canonicalKey);
+      if (!existing || score > existing.score) {
+        bestByCanonical.set(canonicalKey, {
+          book: bookName,
+          chapter: entry.chapter,
+          verse: entry.verse,
+          translation: trCode,
+          text: entry.rawText,
+          score,
+          inPreferredBook,
+          matchedByConcept,
+        });
+      }
+    }
+
+    const hits = Array.from(bestByCanonical.values());
+    hits.sort((a, b) => {
+      // Amendment: selected book ALWAYS ranks above the rest of the Bible
+      if (a.inPreferredBook !== b.inPreferredBook) {
+        return a.inPreferredBook ? -1 : 1;
+      }
+      // For closely-scored hits in the same book & chapter (e.g. Galatians 3:24 vs 3:25 for "schoolmaster"),
+      // preserve natural reading order so the introducing verse always leads.
+      if (a.book === b.book && a.chapter === b.chapter && Math.abs(b.score - a.score) < 1.2) {
+        return a.verse - b.verse;
+      }
+      if (Math.abs(b.score - a.score) > 0.001) {
+        return b.score - a.score;
+      }
+      if (a.book !== b.book) return a.book.localeCompare(b.book);
+      if (a.chapter !== b.chapter) return a.chapter - b.chapter;
+      return a.verse - b.verse;
+    });
+
+    return hits.slice(0, limit);
   }
 }
 

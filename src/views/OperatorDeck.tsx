@@ -120,6 +120,7 @@ import {
 } from "../lib/uiTheme";
 import { LibraryInfo } from "../lib/librarySettings";
 import { SlideCanvas } from "../components/SlideCanvas";
+import { JewelDiamondLogo } from "../components/JewelDiamondLogo";
 import { QuickJumpModal } from "../components/QuickJumpModal";
 import { DetectedVersesPanel } from "../components/DetectedVersesPanel";
 import { DockTab, LibraryDock } from "../components/LibraryDock";
@@ -261,6 +262,7 @@ export const OperatorDeck: React.FC = () => {
   const [downloadingModelId, setDownloadingModelId] = useState<WhisperModelId | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<ModelDownloadProgress | null>(null);
   const [modelDownloadNote, setModelDownloadNote] = useState<string | null>(null);
+  const latestWorkerSeqRef = useRef<number>(0);
   const [pendingDetection, setPendingDetection] = useState<{
     event: VerseDetectionEvent;
     latencyMs: number;
@@ -1073,6 +1075,14 @@ export const OperatorDeck: React.FC = () => {
         setActiveEngineLabel(label);
       },
       onDiagnostics: (diag) => {
+        // Dec 7 hardening #3: Reject stale diagnostics from an older worker instance ID
+        // so two workers can NEVER mix their counters into one readout.
+        const seqMatch = diag.workerInstanceId?.match(/^w(\d+)-/);
+        if (seqMatch) {
+          const seq = Number(seqMatch[1]);
+          if (seq < latestWorkerSeqRef.current) return;
+          latestWorkerSeqRef.current = seq;
+        }
         setWorkerDiagnostics(diag);
         if (!diag.lastError) {
           setTranscriptError(null);
@@ -1672,9 +1682,7 @@ export const OperatorDeck: React.FC = () => {
         {/* Brand + Active Service Selector */}
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex items-center gap-2 shrink-0">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-500/60 bg-blue-950/50">
-              <Sparkles className="h-4 w-4 text-blue-400" />
-            </div>
+            <JewelDiamondLogo className="h-7 w-7 shrink-0" />
             <div className="leading-tight">
               <div className="text-xs font-bold tracking-wider text-neutral-100">
                 JEWEL CITY LIVE
@@ -2739,7 +2747,7 @@ export const OperatorDeck: React.FC = () => {
               <aside
                 ref={rightColRef}
                 style={widthStyle}
-                className="flex flex-col bg-[#0C0A0C] overflow-hidden"
+                className="flex flex-col bg-neutral-950 overflow-hidden"
               >
                 {/* TOP PANEL: LIVE OUTPUT (Mirror of Screens — NO Duplicate Preview) */}
                 <section
@@ -3246,11 +3254,20 @@ export const OperatorDeck: React.FC = () => {
                     </div>
                   )}
 
-                  {/* ONE-LINE WORKER DIAGNOSTICS STRIP (Bug 13.1 & 13.2: Active Worker Model • In raw • In gated • Gate • Win • Inf • Out) */}
+                  {workerDiagnostics?.calibrationWarning && (
+                    <div className="shrink-0 rounded-lg border border-amber-500/70 bg-amber-950/60 px-2.5 py-1.5 text-[10px] text-amber-100 flex items-start gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300 mt-0.5" />
+                      <span className="leading-snug">{workerDiagnostics.calibrationWarning}</span>
+                    </div>
+                  )}
+
+                  {/* ONE-LINE WORKER DIAGNOSTICS STRIP (Bug 13.1, 13.2 & Dec 7 Hardening: Worker ID • Active Model • In raw • In gated • Gate • Inf • Out) */}
                   <div
                     title={
                       workerDiagnostics
-                        ? `Features: ${workerDiagnostics.activeCargoFeatures}\nActive Worker: ${
+                        ? `Features: ${workerDiagnostics.activeCargoFeatures}\nWorker Instance: ${
+                            workerDiagnostics.workerInstanceId ?? "none"
+                          }\nActive Worker: ${
                             activeWorkerModel ?? "IDLE"
                           } | Selected Dropdown: ${pipelineSettings.whisperModel}\nModel Path: ${
                             workerDiagnostics.modelPath
@@ -3260,6 +3277,8 @@ export const OperatorDeck: React.FC = () => {
                             workerDiagnostics.vadCalibrated ? "calibrated" : "calibrating"
                           })\nRaw Chunks Total: ${workerDiagnostics.chunksRawTotal} | Gated Total: ${
                             workerDiagnostics.chunksGatedTotal
+                          } | Silence Dropped: ${
+                            workerDiagnostics.utterancesDroppedSilence ?? 0
                           } | PCM Send Failures: ${workerDiagnostics.pcmSendFailures}\nBus Topic: ${
                             workerDiagnostics.transcriptTopic
                           }\nLog: ${workerDiagnostics.logPath || "n/a"}`
@@ -3293,7 +3312,7 @@ export const OperatorDeck: React.FC = () => {
                         }
                       >
                         {activeWorkerModel
-                          ? `${activeWorkerModel} (${workerDiagnostics?.modelLoaded ? "LIVE" : "LOADING"})`
+                          ? `${workerDiagnostics?.workerInstanceId ? `${workerDiagnostics.workerInstanceId} ` : ""}${activeWorkerModel} (${workerDiagnostics?.modelLoaded ? "LIVE" : "LOADING"})`
                           : `IDLE (sel: ${pipelineSettings.whisperModel})`}
                       </strong>
                     </span>

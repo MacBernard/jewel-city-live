@@ -3,7 +3,10 @@ use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, AtomicU64, Ordering},
+    Arc, Mutex,
+};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
@@ -19,6 +22,24 @@ pub const TRANSCRIPT_TOPIC: &str = "pipeline://transcript";
 pub const DIAGNOSTICS_TOPIC: &str = "pipeline://diagnostics";
 pub const TRANSCRIPT_ERROR_TOPIC: &str = "pipeline://transcript_error";
 pub const MODEL_DOWNLOAD_PROGRESS_TOPIC: &str = "pipeline://model_download_progress";
+
+static WORKER_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Generates a short unique, monotonically numbered worker instance ID (e.g. `w1-a4f2`)
+/// so diagnostics emitted by two workers can never be mixed into one readout.
+pub fn next_worker_instance_id() -> String {
+    let seq = WORKER_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    let short_hex = &uuid::Uuid::new_v4().simple().to_string()[..4];
+    format!("w{}-{}", seq, short_hex)
+}
+
+#[derive(Debug, Clone)]
+pub struct LastCalibrationRecord {
+    pub noise_floor_db: f32,
+    pub calibrated_at: Instant,
+    pub worker_instance_id: String,
+    pub model_id: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,6 +98,8 @@ pub struct WorkerDiagnosticsPayload {
     pub local_whisper_compiled: bool,
     /// Selected model id being inspected or started
     pub model_id: String,
+    /// Unique instance ID of the worker emitting this telemetry (e.g. `w1-a4f2`)
+    pub worker_instance_id: Option<String>,
     /// The model the ACTIVE running worker is actually executing (`None` when stopped/failed)
     pub active_worker_model_id: Option<String>,
     pub worker_active: bool,
@@ -102,6 +125,10 @@ pub struct WorkerDiagnosticsPayload {
     /// Adaptive VAD trigger threshold = noise_floor + ~6 dB (dBFS)
     pub vad_threshold_db: f32,
     pub vad_calibrated: bool,
+    /// Loud calibration sanity warning if noise floor jumped > 12 dB within 60s
+    pub calibration_warning: Option<String>,
+    /// Count of near-silence utterances dropped before inference to prevent Whisper hallucinations
+    pub utterances_dropped_silence: u64,
     pub speech_windows_detected: u64,
     pub inference_attempts: u64,
     pub transcripts_emitted: u64,
@@ -166,11 +193,44 @@ impl PipelineLogger {
     }
 }
 
-/// Immediately inspects active Cargo features, exact model path/existence, and active worker model.
+/// Appends a standalone diagnostic line to `logs/transcription_pipeline.log`.
+pub fn append_pipeline_log(library_dir: &Path, line: &str) {
+    let logger = PipelineLogger::new(library_dir);
+    logger.log(line);
+}
+
+/// RAII exit guard guaranteeing EVERY worker thread logs `WORKER EXIT` with its reason
+/// and flips `worker_exited = true` even on early error return or unwind.
+struct WorkerExitGuard {
+    logger: PipelineLogger,
+    worker_id: String,
+    model_id: String,
+    reason: String,
+    exited_flag: Arc<AtomicBool>,
+}
+
+impl WorkerExitGuard {
+    fn set_reason(&mut self, reason: impl Into<String>) {
+        self.reason = reason.into();
+    }
+}
+
+impl Drop for WorkerExitGuard {
+    fn drop(&mut self) {
+        self.logger.log(&format!(
+            "=== WORKER EXIT [worker={} model={}] reason={} ===",
+            self.worker_id, self.model_id, self.reason
+        ));
+        self.exited_flag.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Immediately inspects active Cargo features, exact model path/existence, and active worker model/id.
 pub fn probe_whisper_diagnostics(
     library_dir: &Path,
     model_id: &str,
     active_worker_model_id: Option<String>,
+    worker_instance_id: Option<String>,
 ) -> WorkerDiagnosticsPayload {
     let models_dir = library_dir.join("models");
     let model_file = resolve_model_file(&models_dir, model_id);
@@ -187,6 +247,7 @@ pub fn probe_whisper_diagnostics(
         active_cargo_features: active_cargo_features_label(),
         local_whisper_compiled: is_whisper_compiled(),
         model_id: model_id.to_string(),
+        worker_instance_id,
         active_worker_model_id,
         worker_active,
         model_path: model_file.to_string_lossy().to_string(),
@@ -204,6 +265,8 @@ pub fn probe_whisper_diagnostics(
         noise_floor_db: -54.0,
         vad_threshold_db: -48.0,
         vad_calibrated: false,
+        calibration_warning: None,
+        utterances_dropped_silence: 0,
         speech_windows_detected: 0,
         inference_attempts: 0,
         transcripts_emitted: 0,
@@ -391,8 +454,7 @@ fn chunk_rms_db(samples: &[f32]) -> f32 {
 
 /// Adaptive voice-activity detector (Bug 13.1):
 /// Calibrates a rolling ambient noise floor during the first ~1.2s of audio using the 30th
-/// percentile RMS, then triggers speech at `noise_floor + 6.0 dB` with a `2.5 dB` release hysteresis
-/// so quiet booth feeds still transcribe reliably while ambient room hum stays suppressed.
+/// percentile RMS, then triggers speech at `noise_floor + 6.0 dB` with a `2.5 dB` release hysteresis.
 struct AdaptiveVad {
     calibration_rms: Vec<f32>,
     calibration_samples: usize,
@@ -434,13 +496,11 @@ impl AdaptiveVad {
             (self.trigger_threshold_db - Self::RELEASE_HYSTERESIS_DB).max(-55.0);
     }
 
-    /// Evaluates one chunk against the adaptive gate and updates the rolling noise floor.
     fn evaluate(&mut self, rms_db: f32, sample_count: usize, currently_in_speech: bool) -> bool {
         if !self.calibrated {
             self.calibration_rms.push(rms_db);
             self.calibration_samples += sample_count;
 
-            // Track provisional low percentile even during calibration so immediate speech isn't dropped
             let mut sorted = self.calibration_rms.clone();
             sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
             let p30_idx = ((sorted.len() as f32) * 0.30).floor() as usize;
@@ -462,7 +522,6 @@ impl AdaptiveVad {
         };
         let is_speech = rms_db >= gate;
 
-        // Smoothly adapt noise floor on non-speech chunks so changing room/PA ambient level stays tracked
         if self.calibrated && !currently_in_speech && !is_speech {
             self.noise_floor_db = self.noise_floor_db * 0.96 + rms_db * 0.04;
             self.recompute_gates();
@@ -472,34 +531,46 @@ impl AdaptiveVad {
     }
 }
 
+/// Strips Whisper near-silence sound-effect hallucinations like `(water rushing)`,
+/// `(wind blowing)`, `[BLANK_AUDIO]`, `(static)`, `(sighing)`, etc.
 #[cfg(feature = "local-whisper")]
 fn clean_whisper_text(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return String::new();
     }
-    let lower = trimmed.to_lowercase();
-    const ARTIFACTS: [&str; 10] = [
-        "[blank_audio]",
-        "(blank audio)",
-        "[silence]",
-        "(silence)",
-        "[music]",
-        "(music)",
-        "[applause]",
-        "(applause)",
-        "[inaudible]",
-        "(inaudible)",
+
+    // Remove parenthetical & bracketed non-speech stage/sound hallucinations
+    let mut stripped = String::with_capacity(trimmed.len());
+    let mut paren_depth = 0u32;
+    let mut bracket_depth = 0u32;
+    for ch in trimmed.chars() {
+        match ch {
+            '(' => paren_depth += 1,
+            ')' if paren_depth > 0 => paren_depth -= 1,
+            '[' => bracket_depth += 1,
+            ']' if bracket_depth > 0 => bracket_depth -= 1,
+            _ if paren_depth == 0 && bracket_depth == 0 => stripped.push(ch),
+            _ => {}
+        }
+    }
+
+    let cleaned = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lower = cleaned.to_lowercase();
+    const ARTIFACTS: [&str; 8] = [
+        "blank audio",
+        "silence",
+        "music",
+        "applause",
+        "inaudible",
+        "water rushing",
+        "thank you.",
+        "you",
     ];
-    if ARTIFACTS.iter().any(|a| lower == *a) {
+    if cleaned.len() < 2 || ARTIFACTS.iter().any(|a| lower == *a) {
         return String::new();
     }
-    let cleaned = trimmed
-        .replace("[BLANK_AUDIO]", "")
-        .replace("(blank audio)", "")
-        .replace("[MUSIC]", "")
-        .replace("(music)", "");
-    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+    cleaned
 }
 
 #[cfg(feature = "local-whisper")]
@@ -585,7 +656,8 @@ fn emit_loud_error(
     stage: &str,
     message: String,
 ) {
-    logger.log(&format!("ERROR [{}]: {}", stage, message));
+    let wid = diag.worker_instance_id.as_deref().unwrap_or("none");
+    logger.log(&format!("ERROR [worker={} stage={}]: {}", wid, stage, message));
     diag.last_error = Some(message.clone());
     if stage == "model_load" || stage == "state_init" || stage == "model_missing" {
         diag.model_load_error = Some(message.clone());
@@ -612,24 +684,42 @@ fn emit_loud_error(
 }
 
 /// Consumes 16 kHz mono f32 PCM chunks from WASAPI capture on a dedicated worker thread,
-/// running adaptive-VAD-gated `whisper.cpp` inference with separate raw vs gated counters,
-/// loud error reporting, and never silently draining when a model is missing or fails to load.
+/// with Dec 7 production hardening:
+/// - Unique `worker_instance_id` tagged on every diagnostics emit and log line
+/// - Guaranteed `WORKER EXIT` logging with reason + `worker_exited` flag on every shutdown path
+/// - Calibration sanity check (> 12 dB noise-floor shift within 60s -> loud anomaly alert)
+/// - Hallucination guard dropping utterances whose audio sat at/below calibrated floor for most of their length
 pub fn spawn_whisper_worker(
     app: AppHandle,
     library_dir: PathBuf,
     model_id: String,
+    worker_instance_id: String,
+    worker_exited: Arc<AtomicBool>,
+    last_calibration: Arc<Mutex<Option<LastCalibrationRecord>>>,
     shared_vad: Arc<SharedVadState>,
     mut pcm_rx: tokio::sync::mpsc::UnboundedReceiver<Vec<f32>>,
 ) {
     std::thread::spawn(move || {
-        let logger = PipelineLogger::new(&library_dir);
+        let mut exit_guard = WorkerExitGuard {
+            logger: PipelineLogger::new(&library_dir),
+            worker_id: worker_instance_id.clone(),
+            model_id: model_id.clone(),
+            reason: "unexpected_unwind".to_string(),
+            exited_flag: worker_exited,
+        };
         let models_dir = library_dir.join("models");
         let model_file = resolve_model_file(&models_dir, &model_id);
         let engine_label = format!("whisper.cpp ({})", model_id);
 
-        let mut diag = probe_whisper_diagnostics(&library_dir, &model_id, Some(model_id.clone()));
-        logger.log(&format!(
-            "=== WORKER START features=[{}] model_id={} path={} exists={} bytes={} topic={} ===",
+        let mut diag = probe_whisper_diagnostics(
+            &library_dir,
+            &model_id,
+            Some(model_id.clone()),
+            Some(worker_instance_id.clone()),
+        );
+        exit_guard.logger.log(&format!(
+            "=== WORKER START [worker={}] features=[{}] model_id={} path={} exists={} bytes={} topic={} ===",
+            worker_instance_id,
             diag.active_cargo_features,
             diag.model_id,
             diag.model_path,
@@ -645,13 +735,13 @@ pub fn spawn_whisper_worker(
             diag.active_worker_model_id = None;
             emit_loud_error(
                 &app,
-                &logger,
+                &exit_guard.logger,
                 &mut diag,
                 "feature_check",
                 "Offline whisper.cpp is NOT compiled into this build (Cargo feature `local-whisper` disabled).".to_string(),
             );
-            let _ = (&model_file, &shared_vad, &mut pcm_rx);
-            // Explicitly drop receiver (never drain silently) so any active capture immediately logs pcm_channel failures
+            let _ = (&model_file, &shared_vad, &last_calibration, &mut pcm_rx);
+            exit_guard.set_reason("feature_disabled");
             return;
         }
 
@@ -664,13 +754,14 @@ pub fn spawn_whisper_worker(
                     "Whisper model {} is missing at {} ({} bytes). Download {} or pick an installed model.",
                     diag.model_id, diag.model_path, diag.model_size_bytes, diag.model_id
                 );
-                emit_loud_error(&app, &logger, &mut diag, "model_missing", missing_msg);
-                // Explicitly return & drop pcm_rx — NEVER silently drain audio forever!
+                emit_loud_error(&app, &exit_guard.logger, &mut diag, "model_missing", missing_msg);
+                exit_guard.set_reason("model_missing");
                 return;
             }
 
-            logger.log(&format!(
-                "Loading WhisperContext ({}) from {}...",
+            exit_guard.logger.log(&format!(
+                "[worker={}] Loading WhisperContext ({}) from {}...",
+                worker_instance_id,
                 model_id,
                 model_file.display()
             ));
@@ -681,7 +772,9 @@ pub fn spawn_whisper_worker(
                 ctx_params,
             ) {
                 Ok(c) => {
-                    logger.log("WhisperContext loaded successfully (CPU mode).");
+                    exit_guard
+                        .logger
+                        .log(&format!("[worker={}] WhisperContext loaded (CPU mode).", worker_instance_id));
                     c
                 }
                 Err(e) => {
@@ -689,7 +782,7 @@ pub fn spawn_whisper_worker(
                     diag.active_worker_model_id = None;
                     emit_loud_error(
                         &app,
-                        &logger,
+                        &exit_guard.logger,
                         &mut diag,
                         "model_load",
                         format!(
@@ -699,6 +792,7 @@ pub fn spawn_whisper_worker(
                             e
                         ),
                     );
+                    exit_guard.set_reason("model_load_failed");
                     return;
                 }
             };
@@ -710,11 +804,12 @@ pub fn spawn_whisper_worker(
                     diag.active_worker_model_id = None;
                     emit_loud_error(
                         &app,
-                        &logger,
+                        &exit_guard.logger,
                         &mut diag,
                         "state_init",
                         format!("Failed to create Whisper inference state: {:?}", e),
                     );
+                    exit_guard.set_reason("state_init_failed");
                     return;
                 }
             };
@@ -736,28 +831,33 @@ pub fn spawn_whisper_worker(
             diag.vad_calibrated = false;
             emit_diagnostics(&app, &diag);
 
-            logger.log(&format!(
-                "Worker READY: model={} threads={} initial_floor={:.1}dB initial_gate={:.1}dB topic={}",
-                model_id, threads, vad.noise_floor_db, vad.trigger_threshold_db, TRANSCRIPT_TOPIC
+            exit_guard.logger.log(&format!(
+                "[worker={}] Worker READY: model={} threads={} initial_floor={:.1}dB initial_gate={:.1}dB topic={}",
+                worker_instance_id, model_id, threads, vad.noise_floor_db, vad.trigger_threshold_db, TRANSCRIPT_TOPIC
             ));
 
             let _ = app.emit(
                 "pipeline://status",
                 NativePipelineStatusPayload {
                     message: format!(
-                        "Offline whisper.cpp ({}) loaded ({} threads) — calibrating adaptive noise floor...",
-                        model_id, threads
+                        "Offline whisper.cpp ({} • {}) loaded ({} threads) — calibrating adaptive noise floor...",
+                        model_id, worker_instance_id, threads
                     ),
                     engine: engine_label.clone(),
                     ready: true,
                 },
             );
 
-            const MIN_FINALIZE_SAMPLES: usize = 5_600; // 0.35s minimum spoken phrase (padded to 1.05s)
-            const MIN_PARTIAL_SAMPLES: usize = 16_000; // 1.0s minimum before emitting partial
-            const PARTIAL_STEP_SAMPLES: usize = 19_200; // emit streaming partial every ~1.2s
-            const PAUSE_FINALIZE_SAMPLES: usize = 10_400; // finalize after ~0.65s pause
-            const MAX_UTTERANCE_SAMPLES: usize = 16_000 * 5; // finalize every 5s max
+            const MIN_FINALIZE_SAMPLES: usize = 5_600;
+            const MIN_PARTIAL_SAMPLES: usize = 16_000;
+            const PARTIAL_STEP_SAMPLES: usize = 19_200;
+            const PAUSE_FINALIZE_SAMPLES: usize = 10_400;
+            const MAX_UTTERANCE_SAMPLES: usize = 16_000 * 5;
+            // Dec 7 hallucination guard: require >= 35% of utterance chunks strictly above floor+4dB
+            // and utterance peak >= floor+5dB before spending Whisper inference
+            const HALLUCINATION_FLOOR_MARGIN_DB: f32 = 4.0;
+            const HALLUCINATION_PEAK_MARGIN_DB: f32 = 5.0;
+            const HALLUCINATION_MIN_VOICED_RATIO: f32 = 0.35;
 
             let mut utterance_buf: Vec<f32> = Vec::with_capacity(MAX_UTTERANCE_SAMPLES + 8_000);
             let mut utterance_id = uuid::Uuid::new_v4().to_string();
@@ -765,6 +865,9 @@ pub fn spawn_whisper_worker(
             let mut silent_tail_samples = 0usize;
             let mut samples_since_partial = 0usize;
             let mut last_emitted_partial = String::new();
+            let mut utterance_total_chunks = 0u64;
+            let mut utterance_above_floor_chunks = 0u64;
+            let mut utterance_peak_rms_db = -60.0_f32;
             let mut logged_calibration_complete = false;
 
             let mut rate_window_start = Instant::now();
@@ -788,16 +891,57 @@ pub fn spawn_whisper_worker(
 
                 if vad.calibrated && !logged_calibration_complete {
                     logged_calibration_complete = true;
-                    logger.log(&format!(
-                        "ADAPTIVE VAD CALIBRATED: noise_floor={:.1}dB trigger_gate={:.1}dB release={:.1}dB",
-                        vad.noise_floor_db, vad.trigger_threshold_db, vad.release_threshold_db
+                    exit_guard.logger.log(&format!(
+                        "[worker={}] ADAPTIVE VAD CALIBRATED: noise_floor={:.1}dB trigger_gate={:.1}dB release={:.1}dB",
+                        worker_instance_id, vad.noise_floor_db, vad.trigger_threshold_db, vad.release_threshold_db
                     ));
+
+                    // Dec 7 hardening #4: Calibration sanity check (> 12 dB shift within 60s)
+                    if let Ok(mut prev_cal) = last_calibration.lock() {
+                        if let Some(ref prev) = *prev_cal {
+                            let elapsed_secs = prev.calibrated_at.elapsed().as_secs();
+                            let delta_db = (vad.noise_floor_db - prev.noise_floor_db).abs();
+                            if elapsed_secs <= 60 && delta_db > 12.0 {
+                                let warn_msg = format!(
+                                    "Calibration sanity warning: noise floor shifted by {:.1} dB in {}s ({}/{} {:.1} dBFS -> {}/{} {:.1} dBFS) — suspected second audio pipeline or audio device change.",
+                                    delta_db,
+                                    elapsed_secs,
+                                    prev.worker_instance_id,
+                                    prev.model_id,
+                                    prev.noise_floor_db,
+                                    worker_instance_id,
+                                    model_id,
+                                    vad.noise_floor_db
+                                );
+                                diag.calibration_warning = Some(warn_msg.clone());
+                                exit_guard.logger.log(&format!("WARNING [calibration_anomaly]: {}", warn_msg));
+                                let _ = app.emit(
+                                    TRANSCRIPT_ERROR_TOPIC,
+                                    NativeTranscriptErrorPayload {
+                                        stage: "calibration_anomaly".to_string(),
+                                        message: warn_msg,
+                                        model_id: diag.model_id.clone(),
+                                        model_path: diag.model_path.clone(),
+                                        timestamp_ms: chrono::Utc::now().timestamp_millis(),
+                                    },
+                                );
+                            }
+                        }
+                        *prev_cal = Some(LastCalibrationRecord {
+                            noise_floor_db: vad.noise_floor_db,
+                            calibrated_at: Instant::now(),
+                            worker_instance_id: worker_instance_id.clone(),
+                            model_id: model_id.clone(),
+                        });
+                    }
+                    emit_diagnostics(&app, &diag);
+
                     let _ = app.emit(
                         "pipeline://status",
                         NativePipelineStatusPayload {
                             message: format!(
-                                "Offline whisper.cpp ({}) ready — adaptive voice gate {:.0} dBFS (floor {:.0} dBFS)",
-                                model_id, vad.trigger_threshold_db, vad.noise_floor_db
+                                "Offline whisper.cpp ({} • {}) ready — adaptive voice gate {:.0} dBFS (floor {:.0} dBFS)",
+                                model_id, worker_instance_id, vad.trigger_threshold_db, vad.noise_floor_db
                             ),
                             engine: engine_label.clone(),
                             ready: true,
@@ -819,8 +963,9 @@ pub fn spawn_whisper_worker(
                     emit_diagnostics(&app, &diag);
 
                     if diag.chunks_raw_total % 150 < raw_in_window {
-                        logger.log(&format!(
-                            "STATS: raw={} ({:.1}/s) gated={} ({:.1}/s) floor={:.1}dB gate={:.1}dB rms={:.1}dB windows={} inf={} out={} send_fail={}",
+                        exit_guard.logger.log(&format!(
+                            "[worker={}] STATS: raw={} ({:.1}/s) gated={} ({:.1}/s) floor={:.1}dB gate={:.1}dB rms={:.1}dB win={} inf={} out={} drop_sil={} send_fail={}",
+                            worker_instance_id,
                             diag.chunks_raw_total,
                             diag.chunks_raw_per_sec,
                             diag.chunks_gated_total,
@@ -831,6 +976,7 @@ pub fn spawn_whisper_worker(
                             diag.speech_windows_detected,
                             diag.inference_attempts,
                             diag.transcripts_emitted,
+                            diag.utterances_dropped_silence,
                             diag.pcm_send_failures
                         ));
                     }
@@ -848,9 +994,23 @@ pub fn spawn_whisper_worker(
                     silent_tail_samples = 0;
                     utterance_buf.extend_from_slice(&samples);
                     samples_since_partial += samples.len();
+                    utterance_total_chunks += 1;
+                    if rms >= vad.noise_floor_db + HALLUCINATION_FLOOR_MARGIN_DB {
+                        utterance_above_floor_chunks += 1;
+                    }
+                    if rms > utterance_peak_rms_db {
+                        utterance_peak_rms_db = rms;
+                    }
                 } else if has_voiced_speech {
                     utterance_buf.extend_from_slice(&samples);
                     silent_tail_samples += samples.len();
+                    utterance_total_chunks += 1;
+                    if rms >= vad.noise_floor_db + HALLUCINATION_FLOOR_MARGIN_DB {
+                        utterance_above_floor_chunks += 1;
+                    }
+                    if rms > utterance_peak_rms_db {
+                        utterance_peak_rms_db = rms;
+                    }
                 } else {
                     continue;
                 }
@@ -861,41 +1021,63 @@ pub fn spawn_whisper_worker(
 
                 if should_finalize {
                     if utterance_buf.len() >= MIN_FINALIZE_SAMPLES {
-                        diag.inference_attempts += 1;
-                        let inf_t0 = Instant::now();
-                        match run_whisper_inference(&mut state, &utterance_buf, threads) {
-                            Ok(Some(text)) => {
-                                diag.transcripts_emitted += 1;
-                                diag.last_error = None;
-                                logger.log(&format!(
-                                    "EMIT FINAL [{}] ({}ms, {} samples): \"{}\"",
-                                    TRANSCRIPT_TOPIC,
-                                    inf_t0.elapsed().as_millis(),
-                                    utterance_buf.len(),
-                                    text
-                                ));
-                                let _ = app.emit(
-                                    TRANSCRIPT_TOPIC,
-                                    NativeTranscriptPayload {
-                                        id: utterance_id.clone(),
-                                        text,
-                                        is_final: true,
-                                        timestamp_ms: chrono::Utc::now().timestamp_millis(),
-                                        engine: engine_label.clone(),
-                                    },
-                                );
-                                emit_diagnostics(&app, &diag);
-                            }
-                            Ok(None) => {
-                                logger.log(&format!(
-                                    "INFERENCE FINAL empty/artifact ({}ms, {} samples)",
-                                    inf_t0.elapsed().as_millis(),
-                                    utterance_buf.len()
-                                ));
-                                emit_diagnostics(&app, &diag);
-                            }
-                            Err(err) => {
-                                emit_loud_error(&app, &logger, &mut diag, "inference", err);
+                        // Dec 7 hardening #5: Drop near-silence utterances BEFORE spending Whisper inference
+                        let voiced_ratio = utterance_above_floor_chunks as f32
+                            / utterance_total_chunks.max(1) as f32;
+                        let passes_energy_guard = voiced_ratio >= HALLUCINATION_MIN_VOICED_RATIO
+                            && utterance_peak_rms_db >= vad.noise_floor_db + HALLUCINATION_PEAK_MARGIN_DB;
+
+                        if !passes_energy_guard {
+                            diag.utterances_dropped_silence += 1;
+                            exit_guard.logger.log(&format!(
+                                "[worker={}] DROP NEAR-SILENCE UTTERANCE (voiced_ratio={:.2}, peak={:.1}dB, floor={:.1}dB, samples={}) — hallucination guard",
+                                worker_instance_id,
+                                voiced_ratio,
+                                utterance_peak_rms_db,
+                                vad.noise_floor_db,
+                                utterance_buf.len()
+                            ));
+                            emit_diagnostics(&app, &diag);
+                        } else {
+                            diag.inference_attempts += 1;
+                            let inf_t0 = Instant::now();
+                            match run_whisper_inference(&mut state, &utterance_buf, threads) {
+                                Ok(Some(text)) => {
+                                    diag.transcripts_emitted += 1;
+                                    diag.last_error = None;
+                                    exit_guard.logger.log(&format!(
+                                        "[worker={}] EMIT FINAL [{}] ({}ms, {} samples, voiced={:.0}%): \"{}\"",
+                                        worker_instance_id,
+                                        TRANSCRIPT_TOPIC,
+                                        inf_t0.elapsed().as_millis(),
+                                        utterance_buf.len(),
+                                        voiced_ratio * 100.0,
+                                        text
+                                    ));
+                                    let _ = app.emit(
+                                        TRANSCRIPT_TOPIC,
+                                        NativeTranscriptPayload {
+                                            id: utterance_id.clone(),
+                                            text,
+                                            is_final: true,
+                                            timestamp_ms: chrono::Utc::now().timestamp_millis(),
+                                            engine: engine_label.clone(),
+                                        },
+                                    );
+                                    emit_diagnostics(&app, &diag);
+                                }
+                                Ok(None) => {
+                                    exit_guard.logger.log(&format!(
+                                        "[worker={}] INFERENCE FINAL empty/artifact ({}ms, {} samples)",
+                                        worker_instance_id,
+                                        inf_t0.elapsed().as_millis(),
+                                        utterance_buf.len()
+                                    ));
+                                    emit_diagnostics(&app, &diag);
+                                }
+                                Err(err) => {
+                                    emit_loud_error(&app, &exit_guard.logger, &mut diag, "inference", err);
+                                }
                             }
                         }
                     }
@@ -904,6 +1086,9 @@ pub fn spawn_whisper_worker(
                     has_voiced_speech = false;
                     silent_tail_samples = 0;
                     samples_since_partial = 0;
+                    utterance_total_chunks = 0;
+                    utterance_above_floor_chunks = 0;
+                    utterance_peak_rms_db = -60.0;
                     last_emitted_partial.clear();
                     continue;
                 }
@@ -913,6 +1098,13 @@ pub fn spawn_whisper_worker(
                     && samples_since_partial >= PARTIAL_STEP_SAMPLES
                 {
                     samples_since_partial = 0;
+                    let voiced_ratio = utterance_above_floor_chunks as f32
+                        / utterance_total_chunks.max(1) as f32;
+                    if voiced_ratio < HALLUCINATION_MIN_VOICED_RATIO
+                        || utterance_peak_rms_db < vad.noise_floor_db + HALLUCINATION_PEAK_MARGIN_DB
+                    {
+                        continue;
+                    }
                     diag.inference_attempts += 1;
                     let inf_t0 = Instant::now();
                     match run_whisper_inference(&mut state, &utterance_buf, threads) {
@@ -921,8 +1113,9 @@ pub fn spawn_whisper_worker(
                                 last_emitted_partial = text.clone();
                                 diag.transcripts_emitted += 1;
                                 diag.last_error = None;
-                                logger.log(&format!(
-                                    "EMIT PARTIAL [{}] ({}ms, {} samples): \"{}\"",
+                                exit_guard.logger.log(&format!(
+                                    "[worker={}] EMIT PARTIAL [{}] ({}ms, {} samples): \"{}\"",
+                                    worker_instance_id,
                                     TRANSCRIPT_TOPIC,
                                     inf_t0.elapsed().as_millis(),
                                     utterance_buf.len(),
@@ -945,7 +1138,7 @@ pub fn spawn_whisper_worker(
                             emit_diagnostics(&app, &diag);
                         }
                         Err(err) => {
-                            emit_loud_error(&app, &logger, &mut diag, "inference", err);
+                            emit_loud_error(&app, &exit_guard.logger, &mut diag, "inference", err);
                         }
                     }
                 }
@@ -957,7 +1150,7 @@ pub fn spawn_whisper_worker(
             diag.chunks_per_sec = 0.0;
             diag.chunks_gated_per_sec = 0.0;
             emit_diagnostics(&app, &diag);
-            logger.log("Whisper worker stopped cleanly (PCM channel closed).");
+            exit_guard.set_reason("pcm_channel_closed");
         }
     });
 }

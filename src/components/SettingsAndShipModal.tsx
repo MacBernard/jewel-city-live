@@ -82,6 +82,7 @@ import {
   saveApiBibleKey,
 } from "../lib/apiBibleClient";
 import { bibleStore } from "../lib/bibleStore";
+import { JewelDiamondLogo } from "./JewelDiamondLogo";
 
 interface SettingsAndShipModalProps {
   open: boolean;
@@ -414,13 +415,16 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-neutral-800 bg-neutral-900 px-5 py-3.5">
-          <div>
-            <h2 className="text-sm font-bold tracking-wider text-blue-300 uppercase">
-              Booth Settings, Phone Remote &amp; Church Backup
-            </h2>
-            <p className="text-[11px] text-neutral-400">
-              Jewel City Live v0.1.0 • Offline-First Tauri 2 Build
-            </p>
+          <div className="flex items-center gap-3 min-w-0">
+            <JewelDiamondLogo className="h-9 w-9 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-bold tracking-wider text-blue-300 uppercase">
+                Booth Settings, About &amp; Church Backup
+              </h2>
+              <p className="truncate text-[11px] text-neutral-400">
+                Jewel City Live v0.1.0 • Offline-First Tauri 2 Build • Jewel City Church Gombe
+              </p>
+            </div>
           </div>
           <button
             type="button"
@@ -438,6 +442,25 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
               {statusMsg}
             </div>
           )}
+
+          {/* About Jewel City Live (Official Diamond Logo & Build Info) */}
+          <section className="rounded-xl border border-neutral-800 bg-neutral-950/75 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <JewelDiamondLogo className="h-12 w-12 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-neutral-100">
+                  Jewel City Live <span className="font-mono text-xs font-normal text-neutral-400">v0.1.0</span>
+                </div>
+                <div className="text-[11px] text-neutral-400">
+                  Offline-first worship presentation &amp; AI scripture detection console for Jewel City Church, Gombe.
+                </div>
+              </div>
+            </div>
+            <div className="text-right text-[10px] text-neutral-400 font-mono shrink-0">
+              <div>Tauri 2 • SQLite • whisper.cpp</div>
+              <div>Pass A + Pass B2 Local Hybrid</div>
+            </div>
+          </section>
 
           {/* 0a. Console Appearance Mode (Dark / Light / System) */}
           <section className="rounded-xl border border-neutral-800 bg-neutral-950/75 p-4 flex flex-wrap items-center justify-between gap-3">

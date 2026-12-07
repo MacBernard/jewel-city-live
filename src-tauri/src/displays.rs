@@ -117,6 +117,9 @@ pub fn open_output_window(
     }
 
     let window = builder.build().map_err(|e| e.to_string())?;
+    if let Some(icon) = app.default_window_icon() {
+        let _ = window.set_icon(icon.clone());
+    }
 
     // Native CloseRequested -> set_fullscreen(false) + destroy() is enforced globally
     // in lib.rs Builder::on_window_event for all secondary windows so X always responds.

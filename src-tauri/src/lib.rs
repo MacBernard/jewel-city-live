@@ -37,12 +37,18 @@ use pipeline::{PipelineCoordinator, PipelineStatus};
 use remote_server::{build_remote_info, spawn_mobile_remote_http, RemoteServerInfo};
 use serde_json::Value;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use stt_whisper::{
-    download_whisper_model, emit_diagnostics, emit_loud_error_public, list_whisper_models,
-    probe_whisper_diagnostics, spawn_whisper_worker, WhisperModelInfo, WorkerDiagnosticsPayload,
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
 };
-use tauri::{AppHandle, Manager, State};
+use std::time::{Duration, Instant};
+use stt_whisper::{
+    append_pipeline_log, download_whisper_model, emit_diagnostics, emit_loud_error_public,
+    list_whisper_models, next_worker_instance_id, probe_whisper_diagnostics, spawn_whisper_worker,
+    LastCalibrationRecord, NativeTranscriptErrorPayload, WhisperModelInfo,
+    WorkerDiagnosticsPayload, TRANSCRIPT_ERROR_TOPIC,
+};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct AppState {
     pub db: Database,
@@ -53,6 +59,8 @@ pub struct AppState {
     /// Active Data Library directory — holds SQLite DB, song library, media/, backups/, models/.
     pub library_dir: Mutex<PathBuf>,
     pub active_capture: Mutex<Option<ActiveCaptureHandle>>,
+    /// Tracks the previous worker's calibrated noise floor for Dec 7 calibration sanity checks (> 12 dB within 60s).
+    pub last_calibration: Arc<Mutex<Option<LastCalibrationRecord>>>,
 }
 
 impl AppState {
@@ -354,15 +362,20 @@ fn whisper_diagnostics_probe(
     model_id: Option<String>,
 ) -> WorkerDiagnosticsPayload {
     let library_dir = state.current_library_dir();
-    let active_worker_model = state
+    let (active_worker_model, active_worker_id) = state
         .active_capture
         .lock()
         .ok()
-        .and_then(|g| g.as_ref().map(|h| h.model_id.clone()));
+        .and_then(|g| {
+            g.as_ref()
+                .map(|h| (Some(h.model_id.clone()), Some(h.worker_instance_id.clone())))
+        })
+        .unwrap_or((None, None));
     probe_whisper_diagnostics(
         &library_dir,
         model_id.as_deref().unwrap_or("base.en"),
         active_worker_model,
+        active_worker_id,
     )
 }
 
@@ -389,16 +402,41 @@ fn audio_start_capture(
     gain: Option<f32>,
     whisper_model: Option<String>,
 ) -> Result<String, String> {
+    let library_dir = state.current_library_dir();
     let mut guard = state.active_capture.lock().map_err(|e| e.to_string())?;
     if let Some(prev) = guard.take() {
+        let prev_id = prev.worker_instance_id.clone();
+        let prev_model = prev.model_id.clone();
         prev.stop();
+        // Dec 7 hardening #2: Verify the previous worker actually logged WORKER EXIT within 3 seconds
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !prev.worker_exited.load(Ordering::SeqCst) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if !prev.worker_exited.load(Ordering::SeqCst) {
+            let timeout_msg = format!(
+                "Previous Whisper worker [{} • {}] did NOT log WORKER EXIT within 3s while restarting capture — possible hung inference or leaked pipeline.",
+                prev_id, prev_model
+            );
+            append_pipeline_log(&library_dir, &format!("ERROR [worker_shutdown_timeout]: {}", timeout_msg));
+            let _ = app.emit(
+                TRANSCRIPT_ERROR_TOPIC,
+                NativeTranscriptErrorPayload {
+                    stage: "worker_shutdown_timeout".to_string(),
+                    message: timeout_msg,
+                    model_id: prev_model,
+                    model_path: String::new(),
+                    timestamp_ms: chrono::Utc::now().timestamp_millis(),
+                },
+            );
+        }
     }
-    let library_dir = state.current_library_dir();
+
     let chosen_model = whisper_model.unwrap_or_else(|| "base.en".to_string());
 
     // Bug 13.2: Validate compiled feature & model file BEFORE starting WASAPI capture.
     // Never start capturing and silently drain the channel forever when the model is missing.
-    let mut precheck = probe_whisper_diagnostics(&library_dir, &chosen_model, None);
+    let mut precheck = probe_whisper_diagnostics(&library_dir, &chosen_model, None, None);
     if !precheck.local_whisper_compiled {
         let msg = "Offline whisper.cpp is NOT compiled into this build (Cargo feature `local-whisper` disabled).".to_string();
         emit_loud_error_public(&app, &library_dir, &mut precheck, "feature_check", msg.clone());
@@ -413,12 +451,17 @@ fn audio_start_capture(
         return Err(msg);
     }
 
+    let worker_instance_id = next_worker_instance_id();
+    let worker_exited = Arc::new(AtomicBool::new(false));
     let shared_vad = Arc::new(SharedVadState::new());
     let (pcm_tx, pcm_rx) = tokio::sync::mpsc::unbounded_channel();
     spawn_whisper_worker(
         app.clone(),
         library_dir,
         chosen_model.clone(),
+        worker_instance_id.clone(),
+        worker_exited.clone(),
+        state.last_calibration.clone(),
         shared_vad.clone(),
         pcm_rx,
     );
@@ -427,6 +470,8 @@ fn audio_start_capture(
         device_name,
         gain.unwrap_or(1.0),
         chosen_model,
+        worker_instance_id,
+        worker_exited,
         shared_vad,
         pcm_tx,
     )?;
@@ -445,7 +490,7 @@ fn audio_stop_capture(app: AppHandle, state: State<'_, AppState>) -> Result<(), 
     drop(guard);
     if let Some(model_id) = stopped_model {
         let library_dir = state.current_library_dir();
-        let stopped_diag = probe_whisper_diagnostics(&library_dir, &model_id, None);
+        let stopped_diag = probe_whisper_diagnostics(&library_dir, &model_id, None, None);
         emit_diagnostics(&app, &stopped_diag);
     }
     Ok(())
@@ -523,6 +568,15 @@ async fn ew_execute_import(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Dec 7 hardening #1: Single-instance Windows named mutex guard.
+        // Launching a second copy focuses the existing window instead of opening a duplicate mic pipeline.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(main_win) = app.get_webview_window("main") {
+                let _ = main_win.unminimize();
+                let _ = main_win.show();
+                let _ = main_win.set_focus();
+            }
+        }))
         .on_window_event(|window, event| {
             let label = window.label();
             match event {
@@ -569,6 +623,7 @@ pub fn run() {
                 app_data_dir,
                 library_dir: Mutex::new(library_dir),
                 active_capture: Mutex::new(None),
+                last_calibration: Arc::new(Mutex::new(None)),
             });
 
             Ok(())

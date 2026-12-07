@@ -181,6 +181,8 @@ pub struct ActiveCaptureHandle {
     running: Arc<AtomicBool>,
     pub device_name: String,
     pub model_id: String,
+    pub worker_instance_id: String,
+    pub worker_exited: Arc<AtomicBool>,
     pub gain: Arc<Mutex<f32>>,
 }
 
@@ -203,6 +205,8 @@ pub fn spawn_wasapi_capture(
     device_name_filter: Option<String>,
     initial_gain: f32,
     model_id: String,
+    worker_instance_id: String,
+    worker_exited: Arc<AtomicBool>,
     shared_vad: Arc<SharedVadState>,
     pcm_tx: tokio::sync::mpsc::UnboundedSender<Vec<f32>>,
 ) -> Result<ActiveCaptureHandle, String> {
@@ -353,6 +357,8 @@ pub fn spawn_wasapi_capture(
         running,
         device_name: actual_name,
         model_id,
+        worker_instance_id,
+        worker_exited,
         gain,
     })
 }

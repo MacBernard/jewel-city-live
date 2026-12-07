@@ -178,17 +178,41 @@ describe("EasyWorship per-item & per-section style overrides (non-destructive)",
 });
 
 describe("Whisper worker diagnostics probe & honest signal health (Bugs 12, 13.1, 13.2)", () => {
-  it("returns explicit feature, active worker model, raw/gated counters, and adaptive VAD metadata", async () => {
+  it("returns explicit feature, worker instance ID, active worker model, raw/gated counters, and adaptive VAD metadata", async () => {
     const diag = await tauriWhisperDiagnosticsProbe("medium.en");
     expect(diag.modelId).toBe("medium.en");
+    expect(diag.workerInstanceId).toBeNull();
     expect(diag.activeWorkerModelId).toBeNull();
     expect(diag.workerActive).toBe(false);
     expect(diag.chunksRawPerSec).toBe(0);
     expect(diag.chunksGatedPerSec).toBe(0);
     expect(diag.vadThresholdDb).toBeLessThan(0);
+    expect(diag.calibrationWarning).toBeNull();
+    expect(diag.utterancesDroppedSilence).toBe(0);
     expect(diag.transcriptTopic).toBe("pipeline://transcript");
     expect(diag.activeCargoFeatures).toBeTruthy();
     expect(diag.modelPath).toContain("ggml-medium.en.bin");
+  });
+
+  it("Official Diamond Logo ICO contains all 6 required Windows resolutions (16, 32, 48, 64, 128, 256 px)", async () => {
+    const fsMod = (await import(/* @vite-ignore */ "node:" + "fs")) as {
+      readFileSync: (p: URL) => Uint8Array;
+    };
+    const icoBytes = fsMod.readFileSync(
+      new URL("../../../src-tauri/icons/icon.ico", import.meta.url)
+    );
+    const view = new DataView(icoBytes.buffer, icoBytes.byteOffset, icoBytes.byteLength);
+    expect(view.getUint16(0, true)).toBe(0); // reserved
+    expect(view.getUint16(2, true)).toBe(1); // type = ICO
+    const count = view.getUint16(4, true);
+    expect(count).toBe(6);
+
+    const sizes: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const w = icoBytes[6 + i * 16];
+      sizes.push(w === 0 ? 256 : w);
+    }
+    expect(sizes).toEqual([16, 32, 48, 64, 128, 256]);
   });
 
   it("Bug 13.1: labels audio below the adaptive voice gate as 'Too quiet for the voice gate', never GOOD", () => {

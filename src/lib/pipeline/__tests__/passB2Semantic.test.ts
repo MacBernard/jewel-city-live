@@ -329,4 +329,66 @@ describe("Pass B2 Offline Semantic & Paraphrase Detection (Full 4-Bible Vector I
     expect(infoSpy).toHaveBeenCalled();
     infoSpy.mockRestore();
   });
+
+  it("Order-of-appearance concept upgrade: detects paraphrased Psalm 23 with different wording ('pastor', 'lack', 'rest', 'meadows', 'calm streams') in same order", async () => {
+    const v1Paraphrase = await detectScripturePassB2({
+      transcriptWindow: "the lord is my pastor I will not lack anything",
+      confidenceThreshold: 0.76,
+    });
+    expect(v1Paraphrase, "Expected paraphrased Psalm 23:1 with 'pastor'/'lack'").not.toBeNull();
+    expect(v1Paraphrase!.book).toBe("Psalms");
+    expect(v1Paraphrase!.chapter).toBe(23);
+    expect(v1Paraphrase!.verseStart).toBe(1);
+
+    const v2Paraphrase = await detectScripturePassB2({
+      transcriptWindow: "he makes me rest in green meadows and guides me beside calm streams",
+      confidenceThreshold: 0.76,
+    });
+    expect(v2Paraphrase, "Expected paraphrased Psalm 23:2 with 'rest'/'meadows'/'calm streams'").not.toBeNull();
+    expect(v2Paraphrase!.book).toBe("Psalms");
+    expect(v2Paraphrase!.chapter).toBe(23);
+    expect(v2Paraphrase!.verseStart).toBe(2);
+  });
+
+  it("Book-boosted concept-normalized Scripture search: boosts selected book first, never hides rare cross-book hits like 'schoolmaster'", () => {
+    // 1. With Galatians selected, 'schoolmaster' returns Galatians 3:24 first (boosted)
+    const galHits = passB2SemanticIndex.searchVersesConceptBoosted("schoolmaster", {
+      preferredBook: "Galatians",
+      translationCode: "KJV",
+    });
+    expect(galHits.length).toBeGreaterThan(0);
+    expect(galHits[0].book).toBe("Galatians");
+    expect(galHits[0].chapter).toBe(3);
+    expect(galHits[0].verse).toBe(24);
+    expect(galHits[0].inPreferredBook).toBe(true);
+
+    // 2. With a DIFFERENT book selected (John), 'schoolmaster' STILL returns Galatians 3:24 (boost, not filter!)
+    const johnScopedHits = passB2SemanticIndex.searchVersesConceptBoosted("schoolmaster", {
+      preferredBook: "John",
+      translationCode: "KJV",
+    });
+    expect(
+      johnScopedHits.some((h) => h.book === "Galatians" && h.chapter === 3 && h.verse === 24),
+      "Expected Galatians 3:24 to still appear when John is selected"
+    ).toBe(true);
+
+    // 3. Concept-normalized synonym ('pastor' -> 'shepherd') boosts Psalms 23:1 when Psalms is selected,
+    // and boosts John 10 when John is selected!
+    const psalmPastor = passB2SemanticIndex.searchVersesConceptBoosted("pastor", {
+      preferredBook: "Psalms",
+      translationCode: "KJV",
+    });
+    expect(psalmPastor.length).toBeGreaterThan(0);
+    expect(psalmPastor[0].book).toBe("Psalms");
+    expect(psalmPastor[0].inPreferredBook).toBe(true);
+    expect(psalmPastor.some((h) => h.book === "Psalms" && h.chapter === 23 && h.verse === 1)).toBe(true);
+
+    const johnShepherd = passB2SemanticIndex.searchVersesConceptBoosted("shepherd", {
+      preferredBook: "John",
+      translationCode: "KJV",
+    });
+    expect(johnShepherd[0].book).toBe("John");
+    expect(johnShepherd[0].inPreferredBook).toBe(true);
+    expect(johnShepherd.some((h) => h.book === "Psalms" && !h.inPreferredBook)).toBe(true);
+  });
 });
