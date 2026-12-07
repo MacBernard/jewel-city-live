@@ -76,7 +76,7 @@ pub fn open_output_window(
         .decorations(!fullscreen)
         .always_on_top(fullscreen)
         .skip_taskbar(false)
-        .drag_drop_enabled(false)
+        .disable_drag_drop_handler()
         .visible(true);
 
     // Paint pure black immediately on Output and Stage windows before the webview's first CSS frame
