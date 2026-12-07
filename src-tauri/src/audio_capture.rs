@@ -211,7 +211,7 @@ impl ActiveCaptureHandle {
 
     pub fn set_gain(&self, new_gain: f32) {
         if let Ok(mut g) = self.gain.lock() {
-            *g = new_gain.clamp(0.1, 4.0);
+            *g = new_gain.clamp(0.1, 16.0);
         }
     }
 }
@@ -252,7 +252,7 @@ pub fn spawn_wasapi_capture(
     let channels = supported_config.channels() as usize;
     let running = Arc::new(AtomicBool::new(true));
     let running_thread = running.clone();
-    let gain = Arc::new(Mutex::new(initial_gain.clamp(0.1, 4.0)));
+    let gain = Arc::new(Mutex::new(initial_gain.clamp(0.1, 16.0)));
     let gain_cb = gain.clone();
     let name_for_thread = actual_name.clone();
     let model_for_thread = model_id.clone();

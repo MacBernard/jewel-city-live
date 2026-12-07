@@ -271,20 +271,23 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
             <span className="w-16 text-right font-mono text-[10px] text-neutral-400">
               {telemetry.rmsDb.toFixed(0)} dBFS
             </span>
-            <label className="flex items-center gap-1 text-[10px] text-neutral-400">
+            <label
+              title="Digital input gain (0.2x to 16.0x / up to +24 dB)"
+              className="flex items-center gap-1 text-[10px] text-neutral-400"
+            >
               <Sliders className="h-3 w-3" />
               <input
                 type="range"
                 min={0.2}
-                max={3.0}
-                step={0.1}
+                max={16.0}
+                step={0.2}
                 value={settings.inputGain}
                 onChange={(e) =>
                   onUpdateSettings({ ...settings, inputGain: Number(e.target.value) })
                 }
-                className="w-14 accent-blue-500"
+                className="w-16 accent-blue-500"
               />
-              <span className="w-7 font-mono">{settings.inputGain.toFixed(1)}x</span>
+              <span className="w-9 text-right font-mono">{settings.inputGain.toFixed(1)}x</span>
             </label>
           </div>
           {isListening && signalHealth.hint && (

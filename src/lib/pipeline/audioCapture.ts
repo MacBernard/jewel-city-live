@@ -192,7 +192,7 @@ export class MixerAudioCapture {
   private gain = 1.0;
 
   setGain(gain: number): void {
-    this.gain = Math.max(0.1, Math.min(4.0, gain));
+    this.gain = Math.max(0.1, Math.min(16.0, gain));
   }
 
   async start(options: {
