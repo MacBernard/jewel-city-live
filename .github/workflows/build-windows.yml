@@ -42,6 +42,7 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
+          shared-key: "whisper-avx2-v2"
 
       - name: Install frontend dependencies
         run: npm ci --legacy-peer-deps --no-audit --no-fund
@@ -67,8 +68,14 @@ jobs:
       - name: Build Tauri 2 Windows Installer (.exe & .msi)
         shell: pwsh
         env:
+          CFLAGS: "/O2 /arch:AVX2"
+          CXXFLAGS: "/O2 /arch:AVX2"
           CMAKE_C_FLAGS: "/O2 /arch:AVX2"
           CMAKE_CXX_FLAGS: "/O2 /arch:AVX2"
+          WHISPER_NO_AVX: "0"
+          WHISPER_NO_AVX2: "0"
+          WHISPER_NO_FMA: "0"
+          WHISPER_NO_F16C: "0"
         run: |
           if ("${{ inputs.local_whisper }}" -eq "false") {
             npx tauri build

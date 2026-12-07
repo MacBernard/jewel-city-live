@@ -64,6 +64,9 @@ pub struct AppState {
     /// Active Data Library directory — holds SQLite DB, song library, media/, backups/, models/.
     pub library_dir: Mutex<PathBuf>,
     pub active_capture: Mutex<Option<ActiveCaptureHandle>>,
+    /// Strict single-worker gate: remembers the last stopped worker's exit flag so Stop -> Listen
+    /// can NEVER overlap two Whisper workers on the CPU.
+    pub last_worker_exited: Mutex<Option<(String, String, Arc<AtomicBool>)>>,
     /// Tracks the previous worker's calibrated noise floor for Dec 7 calibration sanity checks (> 12 dB within 60s).
     pub last_calibration: Arc<Mutex<Option<LastCalibrationRecord>>>,
 }
@@ -412,15 +415,24 @@ fn audio_start_capture(
     if let Some(prev) = guard.take() {
         let prev_id = prev.worker_instance_id.clone();
         let prev_model = prev.model_id.clone();
+        let prev_exited = prev.worker_exited.clone();
         prev.stop();
-        // Dec 7 hardening #2: Verify the previous worker actually logged WORKER EXIT within 3 seconds
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while !prev.worker_exited.load(Ordering::SeqCst) && Instant::now() < deadline {
+        if let Ok(mut last) = state.last_worker_exited.lock() {
+            *last = Some((prev_id, prev_model, prev_exited));
+        }
+    }
+
+    // Strict single-worker gate: wait up to 5s for ANY previous worker (from Stop or Restart) to exit,
+    // and refuse to spawn an overlapping second Whisper worker if it is still busy.
+    let pending_prev = state.last_worker_exited.lock().ok().and_then(|l| l.clone());
+    if let Some((prev_id, prev_model, prev_exited)) = pending_prev {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !prev_exited.load(Ordering::SeqCst) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
         }
-        if !prev.worker_exited.load(Ordering::SeqCst) {
+        if !prev_exited.load(Ordering::SeqCst) {
             let timeout_msg = format!(
-                "Previous Whisper worker [{} • {}] did NOT log WORKER EXIT within 3s while restarting capture — possible hung inference or leaked pipeline.",
+                "Previous Whisper worker [{} • {}] is still finishing shutdown — wait a few seconds and click Listen again (prevented overlapping workers).",
                 prev_id, prev_model
             );
             append_pipeline_log(&library_dir, &format!("ERROR [worker_shutdown_timeout]: {}", timeout_msg));
@@ -428,12 +440,16 @@ fn audio_start_capture(
                 TRANSCRIPT_ERROR_TOPIC,
                 NativeTranscriptErrorPayload {
                     stage: "worker_shutdown_timeout".to_string(),
-                    message: timeout_msg,
+                    message: timeout_msg.clone(),
                     model_id: prev_model,
                     model_path: String::new(),
                     timestamp_ms: chrono::Utc::now().timestamp_millis(),
                 },
             );
+            return Err(timeout_msg);
+        }
+        if let Ok(mut last) = state.last_worker_exited.lock() {
+            *last = None;
         }
     }
 
@@ -497,7 +513,13 @@ fn audio_stop_capture(app: AppHandle, state: State<'_, AppState>) -> Result<(), 
     let mut guard = state.active_capture.lock().map_err(|e| e.to_string())?;
     let stopped_model = guard.as_ref().map(|h| h.model_id.clone());
     if let Some(prev) = guard.take() {
+        let prev_id = prev.worker_instance_id.clone();
+        let prev_model = prev.model_id.clone();
+        let prev_exited = prev.worker_exited.clone();
         prev.stop();
+        if let Ok(mut last) = state.last_worker_exited.lock() {
+            *last = Some((prev_id, prev_model, prev_exited));
+        }
     }
     drop(guard);
     if let Some(model_id) = stopped_model {
@@ -659,6 +681,7 @@ pub fn run() {
                 app_data_dir,
                 library_dir: Mutex::new(library_dir),
                 active_capture: Mutex::new(None),
+                last_worker_exited: Mutex::new(None),
                 last_calibration: Arc::new(Mutex::new(None)),
             });
 

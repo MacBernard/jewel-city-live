@@ -95,7 +95,12 @@ export function downsampleFloat32ToInt16(
   return out;
 }
 
-export function analyzeAudioFrame(samples: Float32Array, gain = 1.0): Omit<AudioSignalTelemetry, "deviceName"> {
+export function analyzeAudioFrame(
+  samples: Float32Array,
+  gain = 1.0,
+  gateDb = -46,
+  noiseFloorDb = -52
+): Omit<AudioSignalTelemetry, "deviceName"> {
   if (samples.length === 0) {
     return { rmsDb: -60, peakDb: -60, status: "idle", speechActive: false };
   }
@@ -111,18 +116,17 @@ export function analyzeAudioFrame(samples: Float32Array, gain = 1.0): Omit<Audio
   const rmsDb = rms > 1e-6 ? Math.max(-60, Math.min(0, 20 * Math.log10(rms))) : -60;
   const peakDb = peak > 1e-6 ? Math.max(-60, Math.min(0, 20 * Math.log10(peak))) : -60;
 
-  const defaultGateDb = -46;
   let status: SignalHealthStatus = "good";
   if (peakDb >= -1.0) status = "clipping";
-  else if (rmsDb < defaultGateDb) status = "below_gate";
+  else if (rmsDb < gateDb) status = "below_gate";
 
   return {
     rmsDb,
     peakDb,
     status,
-    speechActive: rmsDb >= defaultGateDb,
-    vadThresholdDb: defaultGateDb,
-    noiseFloorDb: -52,
+    speechActive: rmsDb >= gateDb,
+    vadThresholdDb: gateDb,
+    noiseFloorDb,
     pcmSendFailures: 0,
   };
 }
@@ -284,9 +288,30 @@ export class MixerAudioCapture {
     const silentSink = ctx.createGain();
     silentSink.gain.value = 0;
 
+    // Adaptive noise-floor tracker for Online engines (Gemini Audio / Deepgram) so quiet laptop
+    // mics (-45 to -55 dBFS) trigger SPEECH reliably just like Rust WASAPI's AdaptiveVad.
+    const calSamples: number[] = [];
+    let adaptiveFloorDb = -56;
+    let adaptiveGateDb = -51;
+
     processor.onaudioprocess = (ev) => {
       const input = ev.inputBuffer.getChannelData(0);
-      const metrics = analyzeAudioFrame(input, this.gain);
+      const metrics = analyzeAudioFrame(input, this.gain, adaptiveGateDb, adaptiveFloorDb);
+
+      // Calibrate floor over first ~15 frames (~1.3s), then slowly track quiet background
+      if (calSamples.length < 15) {
+        calSamples.push(metrics.rmsDb);
+        if (calSamples.length === 15) {
+          const sorted = [...calSamples].sort((a, b) => a - b);
+          const p25 = sorted[Math.floor(sorted.length * 0.25)];
+          adaptiveFloorDb = Math.max(-58, Math.min(-32, p25));
+          adaptiveGateDb = Math.max(-54, Math.min(-26, adaptiveFloorDb + 5));
+        }
+      } else if (metrics.rmsDb < adaptiveGateDb) {
+        adaptiveFloorDb = Math.max(-58, Math.min(-32, adaptiveFloorDb * 0.97 + metrics.rmsDb * 0.03));
+        adaptiveGateDb = Math.max(-54, Math.min(-26, adaptiveFloorDb + 5));
+      }
+
       options.onTelemetry({
         deviceName,
         ...metrics,

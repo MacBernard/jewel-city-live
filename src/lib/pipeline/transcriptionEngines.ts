@@ -345,11 +345,68 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
   private stopped = false;
   private consecutiveErrors = 0;
   private activeAbort: AbortController | null = null;
+  private chunksRawTotal = 0;
+  private chunksGatedTotal = 0;
+  private chunksRawWindow = 0;
+  private chunksGatedWindow = 0;
+  private rateWindowStart = 0;
+  private inferenceAttempts = 0;
+  private transcriptsEmitted = 0;
+
+  private emitOnlineDiag(lastError: string | null = null): void {
+    const now = performance.now();
+    const elapsedSec = Math.max(0.25, (now - this.rateWindowStart) / 1000);
+    const rawRate = this.chunksRawWindow / elapsedSec;
+    const gatedRate = this.chunksGatedWindow / elapsedSec;
+    this.callbacks?.onDiagnostics?.({
+      activeCargoFeatures: "online-gemini",
+      localWhisperCompiled: true,
+      modelId: "gemini-2.5-flash",
+      workerInstanceId: "gem-live",
+      activeWorkerModelId: "gemini-2.5-flash",
+      workerActive: !this.stopped,
+      loadState: this.stopped ? "idle" : "ready",
+      loadElapsedMs: 0,
+      modelPath: "https://generativelanguage.googleapis.com",
+      modelExists: true,
+      modelSizeBytes: 0,
+      modelExpectedBytes: 0,
+      modelIntegrityOk: true,
+      modelLoaded: !this.stopped,
+      modelLoadError: null,
+      chunksTotal: this.chunksRawTotal,
+      chunksPerSec: rawRate,
+      chunksRawTotal: this.chunksRawTotal,
+      chunksRawPerSec: rawRate,
+      chunksGatedTotal: this.chunksGatedTotal,
+      chunksGatedPerSec: gatedRate,
+      pcmSendFailures: 0,
+      noiseFloorDb: -56,
+      vadThresholdDb: -51,
+      vadCalibrated: true,
+      calibrationWarning: null,
+      utterancesDroppedSilence: 0,
+      speechWindowsDetected: this.inferenceAttempts,
+      inferenceAttempts: this.inferenceAttempts,
+      transcriptsEmitted: this.transcriptsEmitted,
+      lastRmsDb: -40,
+      lastError,
+      transcriptTopic: "gemini-audio-api",
+      logPath: "",
+    });
+  }
 
   async start(settings: PipelineSettings, callbacks: SttEngineCallbacks): Promise<void> {
     this.stopped = false;
     this.inFlight = false;
     this.consecutiveErrors = 0;
+    this.chunksRawTotal = 0;
+    this.chunksGatedTotal = 0;
+    this.chunksRawWindow = 0;
+    this.chunksGatedWindow = 0;
+    this.rateWindowStart = performance.now();
+    this.inferenceAttempts = 0;
+    this.transcriptsEmitted = 0;
     this.apiKey = settings.geminiApiKey.trim();
     this.callbacks = callbacks;
     this.pcmBuffer = [];
@@ -366,12 +423,27 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
       callbacks.onFailoverNeeded("Network offline — falling back to Offline Whisper.");
       return;
     }
+    this.emitOnlineDiag();
     callbacks.onStatus("Gemini Audio STT active (live 3s speech streaming)");
   }
 
   pushAudioPcm16(pcm: Int16Array, sampleRate: number, speechActive: boolean): void {
     if (this.stopped || !this.apiKey) return;
-    if (speechActive) this.hadSpeech = true;
+    this.chunksRawTotal += 1;
+    this.chunksRawWindow += 1;
+    if (speechActive) {
+      this.hadSpeech = true;
+      this.chunksGatedTotal += 1;
+      this.chunksGatedWindow += 1;
+    }
+    const now = performance.now();
+    if (now - this.rateWindowStart >= 1000) {
+      this.emitOnlineDiag();
+      this.chunksRawWindow = 0;
+      this.chunksGatedWindow = 0;
+      this.rateWindowStart = now;
+    }
+
     this.pcmBuffer.push(pcm);
     this.bufferedSamples += pcm.length;
 
@@ -404,6 +476,8 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
 
   private async transcribeChunk(pcm: Int16Array, sampleRate: number): Promise<void> {
     this.inFlight = true;
+    this.inferenceAttempts += 1;
+    this.emitOnlineDiag();
     const t0 = performance.now();
     const controller = new AbortController();
     this.activeAbort = controller;
@@ -462,6 +536,7 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
         this.callbacks?.onStatus(`Gemini Audio streaming live (${elapsedMs}ms)`);
       }
       if (text && !this.stopped) {
+        this.transcriptsEmitted += 1;
         this.callbacks?.onTranscript({
           id: crypto.randomUUID(),
           text,
@@ -470,10 +545,19 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
           engine: "Gemini Audio",
         });
       }
+      this.emitOnlineDiag();
     } catch (err) {
       if (!this.stopped) {
         this.consecutiveErrors += 1;
         const msg = err instanceof Error ? err.message : "Gemini Audio request failed";
+        this.emitOnlineDiag(msg);
+        this.callbacks?.onError?.({
+          stage: "gemini_audio",
+          message: msg,
+          modelId: "gemini-2.5-flash",
+          modelPath: "",
+          timestampMs: Date.now(),
+        });
         if (this.consecutiveErrors >= 3 || !navigator.onLine) {
           this.stopped = true;
           this.callbacks?.onFailoverNeeded(
