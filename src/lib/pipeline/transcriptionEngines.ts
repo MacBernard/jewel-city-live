@@ -6,6 +6,12 @@ import {
   WorkerDiagnostics,
 } from "../tauriBridge";
 import { encodePcm16ToWav } from "./audioCapture";
+import {
+  discoverActiveGeminiFlashModel,
+  getCachedOrDefaultGeminiModel,
+  postGeminiGenerateContent,
+  readGeminiErrorDetail,
+} from "./geminiModels";
 import { PipelineSettings, SttEngineId } from "./pipelineSettings";
 
 export interface TranscriptSegment {
@@ -353,6 +359,8 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
   private inferenceAttempts = 0;
   private transcriptsEmitted = 0;
 
+  private activeModel = "gemini-2.5-flash";
+
   private emitOnlineDiag(lastError: string | null = null): void {
     const now = performance.now();
     const elapsedSec = Math.max(0.25, (now - this.rateWindowStart) / 1000);
@@ -361,9 +369,9 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
     this.callbacks?.onDiagnostics?.({
       activeCargoFeatures: "online-gemini",
       localWhisperCompiled: true,
-      modelId: "gemini-2.5-flash",
+      modelId: this.activeModel,
       workerInstanceId: "gem-live",
-      activeWorkerModelId: "gemini-2.5-flash",
+      activeWorkerModelId: this.activeModel,
       workerActive: !this.stopped,
       loadState: this.stopped ? "idle" : "ready",
       loadElapsedMs: 0,
@@ -423,8 +431,17 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
       callbacks.onFailoverNeeded("Network offline — falling back to Offline Whisper.");
       return;
     }
+    this.activeModel = getCachedOrDefaultGeminiModel(this.apiKey);
     this.emitOnlineDiag();
-    callbacks.onStatus("Gemini Audio STT active (live 3s speech streaming)");
+    callbacks.onStatus(`Gemini Audio STT active (${this.activeModel} — 3s live streaming)`);
+    // Proactively discover the exact active Flash model on this API key so the first clip never 404s
+    void discoverActiveGeminiFlashModel(this.apiKey).then((resolved) => {
+      if (!this.stopped && resolved && resolved !== this.activeModel) {
+        this.activeModel = resolved;
+        this.emitOnlineDiag();
+        this.callbacks?.onStatus(`Gemini Audio STT active (${this.activeModel} — 3s live streaming)`);
+      }
+    });
   }
 
   pushAudioPcm16(pcm: Int16Array, sampleRate: number, speechActive: boolean): void {
@@ -485,16 +502,10 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
     try {
       const wav = encodePcm16ToWav(pcm, sampleRate);
       const b64 = arrayBufferToBase64(wav);
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`;
-
-      const resp = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": this.apiKey,
-        },
+      const { response: resp, model } = await postGeminiGenerateContent({
+        apiKey: this.apiKey,
         signal: controller.signal,
-        body: JSON.stringify({
+        body: {
           contents: [
             {
               parts: [
@@ -515,12 +526,13 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
             maxOutputTokens: 512,
             thinkingConfig: { thinkingBudget: 0 },
           },
-        }),
+        },
       });
+      this.activeModel = model;
 
       if (!resp.ok) {
-        const fatalAuth = resp.status === 400 || resp.status === 401 || resp.status === 403;
-        const errText = `Gemini Audio HTTP ${resp.status}`;
+        const fatalAuth = resp.status === 401 || resp.status === 403;
+        const errText = `Gemini Audio ${await readGeminiErrorDetail(resp, model)}`;
         if (fatalAuth) {
           this.consecutiveErrors = 3;
         }
@@ -533,7 +545,7 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
       const elapsedMs = Math.round(performance.now() - t0);
       const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
       if (!this.stopped) {
-        this.callbacks?.onStatus(`Gemini Audio streaming live (${elapsedMs}ms)`);
+        this.callbacks?.onStatus(`Gemini Audio (${model}) streaming live (${elapsedMs}ms)`);
       }
       if (text && !this.stopped) {
         this.transcriptsEmitted += 1;

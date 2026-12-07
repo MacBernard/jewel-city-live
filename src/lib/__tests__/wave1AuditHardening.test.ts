@@ -4,6 +4,7 @@ import { parseVoiceCommand } from "../agentic/voiceCommands";
 import { matchSungLyricSlide } from "../agentic/lyricFollower";
 import { parseSermonOutlineOffline } from "../agentic/sermonToSlides";
 import { detectScripturePassBGemini } from "../pipeline/passBGemini";
+import { clearCachedGeminiModel, postGeminiGenerateContent } from "../pipeline/geminiModels";
 import { isSafeHttpUrl, parseFeedEmbed } from "../mediaLibrary";
 import { JEWEL_CITY_ROYAL_THEME } from "../storage";
 import { RenderedSlide } from "../../types/domain";
@@ -168,5 +169,45 @@ describe("Wave 1 Audit Hardening — Gemini Pass B, Sermon-to-Slides & Feed XSS"
     const yt = parseFeedEmbed("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
     expect(yt.kind).toBe("youtube");
     expect(yt.url).toContain("https://www.youtube.com/embed/dQw4w9WgXcQ");
+  });
+
+  it("auto-discovers an active Gemini Flash model via /v1beta/models when the default model returns HTTP 404", async () => {
+    clearCachedGeminiModel();
+    const calls: string[] = [];
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes("gemini-2.5-flash:generateContent")) {
+        return new Response(JSON.stringify({ error: { message: "Model not found" } }), { status: 404 });
+      }
+      if (url.includes("/v1beta/models?pageSize=")) {
+        return new Response(
+          JSON.stringify({
+            models: [
+              {
+                name: "models/gemini-2.0-flash",
+                supportedGenerationMethods: ["generateContent"],
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: "John 3:16" }] } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as unknown as typeof fetch;
+
+    const { response, model } = await postGeminiGenerateContent({
+      apiKey: "test-404-key",
+      fetchImpl: mockFetch,
+      body: { contents: [{ parts: [{ text: "hi" }] }] },
+    });
+
+    expect(response.ok).toBe(true);
+    expect(model).toBe("gemini-2.0-flash");
+    expect(calls.some((u) => u.includes("/v1beta/models?pageSize="))).toBe(true);
+    expect(calls.some((u) => u.includes("gemini-2.0-flash:generateContent"))).toBe(true);
   });
 });

@@ -1,6 +1,7 @@
 import { VerseDetectionEvent } from "../../types/domain";
 import { CANONICAL_BOOKS, formatReferenceLabel } from "../bibleParser";
 import { bibleStore } from "../bibleStore";
+import { postGeminiGenerateContent } from "./geminiModels";
 
 export interface PassBOptions {
   apiKey: string;
@@ -68,19 +69,15 @@ Transcript:
 """${windowText}"""`;
 
   const fetcher = options.fetchImpl ?? fetch;
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`;
   const controller = new AbortController();
   const timer = globalThis.setTimeout(() => controller.abort(), 7_500);
 
   try {
-    const resp = await fetcher(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": key,
-      },
+    const { response: resp } = await postGeminiGenerateContent({
+      apiKey: key,
+      fetchImpl: fetcher,
       signal: controller.signal,
-      body: JSON.stringify({
+      body: {
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
           temperature: 0.0,
@@ -88,7 +85,7 @@ Transcript:
           maxOutputTokens: 256,
           thinkingConfig: { thinkingBudget: 0 },
         },
-      }),
+      },
     });
 
     if (!resp.ok) return null;

@@ -1,4 +1,5 @@
 import { SermonArchive } from "../../types/domain";
+import { postGeminiGenerateContent } from "../pipeline/geminiModels";
 
 export type SermonArtifactKind = "notes" | "quiz" | "devotional";
 
@@ -91,7 +92,6 @@ export async function generateSermonArtifact(
     const timer = globalThis.setTimeout(() => controller.abort(), 25_000);
     try {
       const fetcher = options.fetchImpl ?? fetch;
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`;
 
       const instruction =
         kind === "notes"
@@ -112,21 +112,18 @@ Projected Scriptures: ${archive.projectedRefs.join(", ") || "None logged"}
 Sermon Transcript:
 """${archive.transcriptText.slice(0, 24000)}"""`;
 
-      const resp = await fetcher(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": key,
-        },
+      const { response: resp } = await postGeminiGenerateContent({
+        apiKey: key,
+        fetchImpl: fetcher,
         signal: controller.signal,
-        body: JSON.stringify({
+        body: {
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
             temperature: 0.4,
             maxOutputTokens: 4096,
             thinkingConfig: { thinkingBudget: 0 },
           },
-        }),
+        },
       });
 
       if (resp.ok) {

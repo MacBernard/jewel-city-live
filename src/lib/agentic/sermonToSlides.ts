@@ -1,5 +1,6 @@
 import { ScheduleItem } from "../../types/domain";
 import { formatReferenceLabel, parseScriptureReference } from "../bibleParser";
+import { postGeminiGenerateContent } from "../pipeline/geminiModels";
 
 export interface GeneratedSermonSlide {
   id: string;
@@ -158,7 +159,6 @@ export async function generateSermonSlides(
     const timer = globalThis.setTimeout(() => controller.abort(), 20_000);
     try {
       const fetcher = options.fetchImpl ?? fetch;
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`;
 
       const prompt = `Convert these church sermon notes for Jewel City Church Gombe into crisp, projection-ready slides (readable from the back of the hall — max 30 words per slide).
 Extract explicit Bible references as "scripture" slides with canonical book, chapter, verseStart, verseEnd.
@@ -170,14 +170,11 @@ Preacher: ${preacher || "(optional)"}
 Notes:
 """${outline}"""`;
 
-      const resp = await fetcher(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": key,
-        },
+      const { response: resp } = await postGeminiGenerateContent({
+        apiKey: key,
+        fetchImpl: fetcher,
         signal: controller.signal,
-        body: JSON.stringify({
+        body: {
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
             temperature: 0.2,
@@ -185,7 +182,7 @@ Notes:
             maxOutputTokens: 2400,
             thinkingConfig: { thinkingBudget: 0 },
           },
-        }),
+        },
       });
 
       if (resp.ok) {

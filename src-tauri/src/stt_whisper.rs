@@ -31,6 +31,11 @@ pub const POST_READY_ZERO_CHUNKS_WARN_SECS: u64 = 10;
 
 static WORKER_SEQ: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(feature = "local-whisper")]
+static CACHED_WHISPER_CTX: std::sync::OnceLock<
+    Mutex<Option<(String, Arc<whisper_rs::WhisperContext>)>>,
+> = std::sync::OnceLock::new();
+
 /// Generates a short unique, monotonically numbered worker instance ID (e.g. `w1-a4f2`)
 /// so diagnostics emitted by two workers can never be mixed into one readout.
 pub fn next_worker_instance_id() -> String {
@@ -854,41 +859,67 @@ pub fn spawn_whisper_worker(
                 MODEL_LOAD_WATCHDOG_SECS
             ));
 
-            let (load_tx, load_rx) =
-                mpsc::channel::<Result<(whisper_rs::WhisperContext, whisper_rs::WhisperState), String>>();
+            let (load_tx, load_rx) = mpsc::channel::<
+                Result<(Arc<whisper_rs::WhisperContext>, whisper_rs::WhisperState, bool), String>,
+            >();
             let model_path_for_loader = model_file.to_string_lossy().to_string();
             let model_id_for_loader = model_id.clone();
 
             tauri::async_runtime::spawn_blocking(move || {
-                let mut ctx_params = whisper_rs::WhisperContextParameters::default();
-                ctx_params.use_gpu(false);
-                let res = whisper_rs::WhisperContext::new_with_params(&model_path_for_loader, ctx_params)
-                    .map_err(|e| {
-                        format!(
-                            "Failed to load Whisper model {} from {}: {:?}",
-                            model_id_for_loader, model_path_for_loader, e
-                        )
-                    })
-                    .and_then(|ctx| {
-                        let state = ctx.create_state().map_err(|e| {
-                            format!("Failed to create Whisper inference state: {:?}", e)
-                        })?;
-                        Ok((ctx, state))
+                let cache = CACHED_WHISPER_CTX.get_or_init(|| Mutex::new(None));
+                let cached_ctx = cache
+                    .lock()
+                    .ok()
+                    .and_then(|guard| {
+                        guard
+                            .as_ref()
+                            .filter(|(p, _)| *p == model_path_for_loader)
+                            .map(|(_, c)| c.clone())
                     });
+
+                let res = if let Some(ctx_arc) = cached_ctx {
+                    ctx_arc
+                        .create_state()
+                        .map_err(|e| format!("Failed to create Whisper inference state: {:?}", e))
+                        .map(|state| (ctx_arc, state, true))
+                } else {
+                    let mut ctx_params = whisper_rs::WhisperContextParameters::default();
+                    ctx_params.use_gpu(false);
+                    whisper_rs::WhisperContext::new_with_params(&model_path_for_loader, ctx_params)
+                        .map_err(|e| {
+                            format!(
+                                "Failed to load Whisper model {} from {}: {:?}",
+                                model_id_for_loader, model_path_for_loader, e
+                            )
+                        })
+                        .and_then(|ctx| {
+                            let ctx_arc = Arc::new(ctx);
+                            if let Ok(mut guard) = cache.lock() {
+                                *guard = Some((model_path_for_loader.clone(), ctx_arc.clone()));
+                            }
+                            let state = ctx_arc.create_state().map_err(|e| {
+                                format!("Failed to create Whisper inference state: {:?}", e)
+                            })?;
+                            Ok((ctx_arc, state, false))
+                        })
+                };
                 let _ = load_tx.send(res);
             });
 
             let watchdog_limit = Duration::from_secs(MODEL_LOAD_WATCHDOG_SECS);
             let (_ctx, mut state) = loop {
                 match load_rx.recv_timeout(Duration::from_secs(1)) {
-                    Ok(Ok(pair)) => {
+                    Ok(Ok((ctx_arc, st, from_cache))) => {
                         let elapsed_ms = load_started.elapsed().as_millis() as u64;
                         diag.load_elapsed_ms = elapsed_ms;
                         exit_guard.logger.log(&format!(
-                            "[worker={}] WhisperContext loaded ({} CPU mode) in {}ms.",
-                            worker_instance_id, model_id, elapsed_ms
+                            "[worker={}] WhisperContext {} ({} CPU mode) in {}ms.",
+                            worker_instance_id,
+                            if from_cache { "reused from RAM cache" } else { "loaded" },
+                            model_id,
+                            elapsed_ms
                         ));
-                        break pair;
+                        break (ctx_arc, st);
                     }
                     Ok(Err(load_err)) => {
                         let elapsed_ms = load_started.elapsed().as_millis() as u64;

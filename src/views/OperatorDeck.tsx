@@ -3508,6 +3508,19 @@ export const OperatorDeck: React.FC = () => {
                     </div>
                   )}
 
+                  {isListening &&
+                    pipelineSettings.sttMode === "offline_whisper" &&
+                    workerDiagnostics &&
+                    !workerDiagnostics.modelLoaded &&
+                    workerDiagnostics.loadState === "loading" && (
+                      <div className="shrink-0 rounded-lg border border-amber-500/60 bg-amber-950/50 px-2.5 py-1.5 text-[10.5px] text-amber-100 flex items-center justify-between gap-2">
+                        <span className="font-semibold text-amber-300">
+                          Loading Whisper {pipelineSettings.whisperModel} ({loadElapsedSec}s)… wait
+                          until <span className="text-emerald-300">LIVE</span> before speaking.
+                        </span>
+                      </div>
+                    )}
+
                   {workerDiagnostics?.calibrationWarning && (
                     <div className="shrink-0 rounded-lg border border-amber-500/70 bg-amber-950/60 px-2.5 py-1.5 text-[10px] text-amber-100 flex items-start gap-1.5">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300 mt-0.5" />
