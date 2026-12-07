@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+﻿import React, { useEffect, useMemo, useState } from "react";
 import { BookOpen, Music, Zap, X } from "lucide-react";
 import { ScriptureRef, Song } from "../types/domain";
 import { formatReferenceLabel, parseScriptureReference } from "../lib/bibleParser";
@@ -134,7 +134,7 @@ export const QuickJumpModal: React.FC<QuickJumpModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl overflow-hidden rounded-2xl border border-[#D4AF37]/40 bg-neutral-900 shadow-2xl"
+        className="w-full max-w-2xl overflow-hidden rounded-2xl border border-blue-500/40 bg-neutral-900 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2 border-b border-neutral-800 px-3.5 py-3">
@@ -165,12 +165,12 @@ export const QuickJumpModal: React.FC<QuickJumpModalProps> = ({
             <button
               type="button"
               onClick={() => commitScripture(activeRef)}
-              className="flex w-full items-start gap-3 rounded-xl border border-[#D4AF37]/50 bg-[#4A0E1E]/50 p-3.5 text-left hover:bg-[#4A0E1E]/75 transition"
+              className="flex w-full items-start gap-3 rounded-xl border border-blue-500/50 bg-blue-950/40 p-3.5 text-left hover:bg-blue-600/30/75 transition"
             >
-              <Zap className="mt-0.5 h-5 w-5 shrink-0 text-[#D4AF37]" />
+              <Zap className="mt-0.5 h-5 w-5 shrink-0 text-blue-400" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-[#FBF7F0]">
+                  <span className="font-semibold text-neutral-100">
                     {formatReferenceLabel(
                       activeRef.book,
                       activeRef.chapter,
@@ -179,7 +179,7 @@ export const QuickJumpModal: React.FC<QuickJumpModalProps> = ({
                     )}{" "}
                     ({translation})
                   </span>
-                  <span className="rounded bg-[#D4AF37] px-2 py-0.5 text-xs font-bold text-[#24060F]">
+                  <span className="rounded bg-blue-600 px-2 py-0.5 text-xs font-bold text-white">
                     {qfState.stage === "book"
                       ? "SPACE → CH  •  ENTER → LIVE"
                       : qfState.stage === "chapter"
@@ -212,7 +212,7 @@ export const QuickJumpModal: React.FC<QuickJumpModalProps> = ({
                     className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-neutral-800"
                   >
                     <div className="flex items-center gap-2.5">
-                      <Music className="h-4 w-4 text-[#D4AF37]" />
+                      <Music className="h-4 w-4 text-blue-400" />
                       <div>
                         <div className="text-sm font-medium text-neutral-100">{song.title}</div>
                         <div className="text-xs text-neutral-400">
@@ -247,9 +247,9 @@ export const QuickJumpModal: React.FC<QuickJumpModalProps> = ({
                     }
                     className="flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-neutral-800"
                   >
-                    <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-[#D4AF37]" />
+                    <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-blue-400" />
                     <div className="min-w-0">
-                      <div className="text-sm font-medium text-[#F0D78C]">
+                      <div className="text-sm font-medium text-blue-300">
                         {hit.book} {hit.chapter}:{hit.verse}
                       </div>
                       <div className="line-clamp-2 text-xs text-neutral-300">{hit.text}</div>

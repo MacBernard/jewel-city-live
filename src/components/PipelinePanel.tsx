@@ -1,11 +1,13 @@
-import React, { useEffect, useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import {
   Activity,
+  Check,
   Cpu,
   Download,
   KeyRound,
   Play,
   RefreshCw,
+  Save,
   Sliders,
   Sparkles,
 } from "lucide-react";
@@ -15,6 +17,10 @@ import {
   AudioSignalTelemetry,
   listBrowserAudioInputs,
 } from "../lib/pipeline/audioCapture";
+import {
+  ApiKeyValidationResult,
+  isPassBArmed,
+} from "../lib/pipeline/apiKeyValidator";
 import {
   PassB2IndexStats,
   passB2SemanticIndex,
@@ -36,6 +42,10 @@ import {
 interface PipelinePanelProps {
   settings: PipelineSettings;
   onUpdateSettings: (next: PipelineSettings) => void;
+  geminiValidation: ApiKeyValidationResult;
+  deepgramValidation: ApiKeyValidationResult;
+  onSaveAndValidateGeminiKey: (key: string) => Promise<ApiKeyValidationResult>;
+  onSaveAndValidateDeepgramKey: (key: string) => Promise<ApiKeyValidationResult>;
   statusMessage: string;
   activeEngineLabel: string;
   telemetry: AudioSignalTelemetry;
@@ -51,6 +61,10 @@ interface PipelinePanelProps {
 export const PipelinePanel: React.FC<PipelinePanelProps> = ({
   settings,
   onUpdateSettings,
+  geminiValidation,
+  deepgramValidation,
+  onSaveAndValidateGeminiKey,
+  onSaveAndValidateDeepgramKey,
   statusMessage,
   activeEngineLabel,
   telemetry,
@@ -61,7 +75,19 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
   const [whisperModels, setWhisperModels] = useState<WhisperModelStatus[]>([]);
   const [downloadingModel, setDownloadingModel] = useState<string | null>(null);
   const [modelNotice, setModelNotice] = useState<string | null>(null);
+  const [geminiDraft, setGeminiDraft] = useState(settings.geminiApiKey);
+  const [deepgramDraft, setDeepgramDraft] = useState(settings.deepgramApiKey);
+  const [geminiSaved, setGeminiSaved] = useState(false);
+  const [deepgramSaved, setDeepgramSaved] = useState(false);
   const [b2Stats, setB2Stats] = useState<PassB2IndexStats>(() => passB2SemanticIndex.getStats());
+
+  useEffect(() => {
+    setGeminiDraft(settings.geminiApiKey);
+  }, [settings.geminiApiKey]);
+
+  useEffect(() => {
+    setDeepgramDraft(settings.deepgramApiKey);
+  }, [settings.deepgramApiKey]);
   const [simInput, setSimInput] = useState(
     "The Lord is my shepherd I shall not want he makes me lie down in green pastures"
   );
@@ -152,7 +178,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
       <div className="col-span-12 lg:col-span-7 flex flex-col gap-2 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#F0D78C]">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-300">
               <Activity className="h-3.5 w-3.5" />
               <span>AI Pipeline Configuration</span>
               <span className="rounded bg-neutral-800 px-1.5 py-0.2 text-[10px] font-normal text-neutral-300">
@@ -227,7 +253,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
                 onChange={(e) =>
                   onUpdateSettings({ ...settings, inputGain: Number(e.target.value) })
                 }
-                className="w-14 accent-[#D4AF37]"
+                className="w-14 accent-blue-500"
               />
               <span className="w-7 font-mono">{settings.inputGain.toFixed(1)}x</span>
             </label>
@@ -283,7 +309,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
                   disabled={downloadingModel !== null}
                   onClick={() => void handleDownloadWhisperModel()}
                   title={`Download ggml-${settings.whisperModel}.bin (${selectedModelInfo.sizeMb} MB)`}
-                  className="shrink-0 rounded bg-[#D4AF37] px-1.5 py-1 text-[10px] font-bold text-[#24060F] hover:bg-[#e5c351] disabled:opacity-50"
+                  className="shrink-0 rounded bg-blue-600 px-1.5 py-1 text-[10px] font-bold text-white hover:bg-blue-500 disabled:opacity-50"
                 >
                   {downloadingModel ? "..." : "Get"}
                 </button>
@@ -307,7 +333,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
         </div>
 
         {modelNotice && (
-          <div className="rounded border border-[#D4AF37]/40 bg-[#4A0E1E]/40 px-2 py-1 text-[10px] text-[#FBF7F0]">
+          <div className="rounded border border-blue-500/40 bg-blue-950/30 px-2 py-1 text-[10px] text-neutral-100">
             {modelNotice}
           </div>
         )}
@@ -379,32 +405,49 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
           </div>
         </div>
 
-        {/* Pass B Online Gemini Feature Flag + Thresholds */}
+        {/* Pass B Online Gemini Feature Flag + Thresholds (strict Bug 9 validation gate) */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-800 bg-neutral-950/60 px-2.5 py-1.5 text-[11px]">
           <label className="flex items-center gap-1.5 text-neutral-200 cursor-pointer">
             <input
               type="checkbox"
               checked={settings.passBEnabled}
               onChange={(e) => onUpdateSettings({ ...settings, passBEnabled: e.target.checked })}
-              className="accent-[#D4AF37]"
+              className="accent-blue-500"
             />
-            <Sparkles className="h-3 w-3 text-[#D4AF37]" />
+            <Sparkles className="h-3 w-3 text-blue-400" />
             <span>Pass B Online Gemini</span>
-            <span
-              className={`rounded px-1.5 py-0.2 text-[9px] font-semibold ${
-                !settings.passBEnabled
-                  ? "bg-neutral-800 text-neutral-400"
-                  : settings.geminiApiKey.trim()
-                  ? "bg-emerald-950 text-emerald-300 border border-emerald-700/50"
-                  : "bg-amber-950 text-amber-300 border border-amber-700/50"
-              }`}
-            >
-              {!settings.passBEnabled
+            {(() => {
+              const armed = isPassBArmed(
+                settings.passBEnabled,
+                settings.geminiApiKey,
+                geminiValidation
+              );
+              const cls = !settings.passBEnabled
+                ? "bg-neutral-800 text-neutral-400"
+                : armed
+                ? "bg-emerald-950 text-emerald-300 border border-emerald-700/50"
+                : geminiValidation.status === "invalid"
+                ? "bg-red-950 text-red-300 border border-red-700/50"
+                : "bg-amber-950 text-amber-300 border border-amber-700/50";
+              const txt = !settings.passBEnabled
                 ? "OFF"
-                : settings.geminiApiKey.trim()
+                : armed
                 ? "ARMED"
-                : "SILENT (no key)"}
-            </span>
+                : !settings.geminiApiKey.trim()
+                ? "SILENT (no key)"
+                : geminiValidation.status === "validating"
+                ? "VALIDATING..."
+                : geminiValidation.status === "invalid"
+                ? "INVALID KEY"
+                : geminiValidation.status === "offline"
+                ? "OFFLINE (unverified)"
+                : "UNVERIFIED";
+              return (
+                <span className={`rounded px-1.5 py-0.2 text-[9px] font-semibold ${cls}`}>
+                  {txt}
+                </span>
+              );
+            })()}
           </label>
 
           <label className="flex items-center gap-1 text-[10px] text-neutral-400">
@@ -421,7 +464,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
                   passBConfidenceThreshold: Number(e.target.value),
                 })
               }
-              className="w-16 accent-[#D4AF37]"
+              className="w-16 accent-blue-500"
             />
             <span className="font-mono text-neutral-200">
               {Math.round(settings.passBConfidenceThreshold * 100)}%
@@ -429,34 +472,129 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
           </label>
         </div>
 
-        {/* Inline API Keys (Gemini & Deepgram) */}
-        <div className="grid grid-cols-2 gap-2 rounded-lg border border-neutral-800 bg-neutral-950/70 p-2 text-[11px]">
-          <label className="flex flex-col gap-0.5">
-            <span className="flex items-center gap-1 text-[10px] text-neutral-400">
-              <KeyRound className="h-3 w-3 text-[#D4AF37]" />
-              Gemini API Key (Pass B + Gemini Audio)
-            </span>
-            <input
-              type="password"
-              value={settings.geminiApiKey}
-              onChange={(e) => onUpdateSettings({ ...settings, geminiApiKey: e.target.value })}
-              placeholder="AIza... (local settings only)"
-              className="rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-white"
-            />
-          </label>
-          <label className="flex flex-col gap-0.5">
-            <span className="flex items-center gap-1 text-[10px] text-neutral-400">
-              <KeyRound className="h-3 w-3 text-neutral-400" />
-              Deepgram API Key (Nova-3 Streaming)
-            </span>
-            <input
-              type="password"
-              value={settings.deepgramApiKey}
-              onChange={(e) => onUpdateSettings({ ...settings, deepgramApiKey: e.target.value })}
-              placeholder="dg_... (optional)"
-              className="rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-white"
-            />
-          </label>
+        {/* Inline API Keys (Gemini & Deepgram) with explicit Save & Live Validation */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-neutral-800 bg-neutral-950/70 p-2 text-[11px]">
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between gap-1 text-[10px]">
+              <span className="flex items-center gap-1 text-neutral-300 font-medium">
+                <KeyRound className="h-3 w-3 text-blue-400" />
+                Gemini API Key
+              </span>
+              <span className="flex items-center gap-1">
+                {geminiSaved && (
+                  <span className="inline-flex items-center gap-0.5 text-emerald-400">
+                    <Check className="h-2.5 w-2.5" /> Saved
+                  </span>
+                )}
+                {geminiValidation.status === "valid" && (
+                  <span className="rounded bg-emerald-950 px-1 text-[9px] font-bold text-emerald-300">Valid</span>
+                )}
+                {geminiValidation.status === "invalid" && (
+                  <span className="rounded bg-red-950 px-1 text-[9px] font-bold text-red-300">Invalid</span>
+                )}
+                {geminiValidation.status === "offline" && (
+                  <span className="rounded bg-amber-950 px-1 text-[9px] font-bold text-amber-300">No network</span>
+                )}
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              <input
+                type="password"
+                value={geminiDraft}
+                onChange={(e) => setGeminiDraft(e.target.value)}
+                onBlur={() => {
+                  if (geminiDraft.trim() !== settings.geminiApiKey.trim()) {
+                    void onSaveAndValidateGeminiKey(geminiDraft).then(() => {
+                      setGeminiSaved(true);
+                      window.setTimeout(() => setGeminiSaved(false), 2000);
+                    });
+                  }
+                }}
+                placeholder="AIza... (local config only)"
+                className="min-w-0 flex-1 rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-neutral-100"
+              />
+              <button
+                type="button"
+                disabled={geminiValidation.status === "validating"}
+                onClick={() => {
+                  void onSaveAndValidateGeminiKey(geminiDraft).then(() => {
+                    setGeminiSaved(true);
+                    window.setTimeout(() => setGeminiSaved(false), 2000);
+                  });
+                }}
+                className="flex shrink-0 items-center gap-1 rounded bg-blue-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+              >
+                <Save className="h-3 w-3" />
+                Save
+              </button>
+            </div>
+            {geminiValidation.status === "invalid" && (
+              <span className="truncate text-[9px] text-red-400" title={geminiValidation.message}>
+                {geminiValidation.message}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between gap-1 text-[10px]">
+              <span className="flex items-center gap-1 text-neutral-300 font-medium">
+                <KeyRound className="h-3 w-3 text-neutral-400" />
+                Deepgram API Key
+              </span>
+              <span className="flex items-center gap-1">
+                {deepgramSaved && (
+                  <span className="inline-flex items-center gap-0.5 text-emerald-400">
+                    <Check className="h-2.5 w-2.5" /> Saved
+                  </span>
+                )}
+                {deepgramValidation.status === "valid" && (
+                  <span className="rounded bg-emerald-950 px-1 text-[9px] font-bold text-emerald-300">Valid</span>
+                )}
+                {deepgramValidation.status === "invalid" && (
+                  <span className="rounded bg-red-950 px-1 text-[9px] font-bold text-red-300">Invalid</span>
+                )}
+                {deepgramValidation.status === "offline" && (
+                  <span className="rounded bg-amber-950 px-1 text-[9px] font-bold text-amber-300">No network</span>
+                )}
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              <input
+                type="password"
+                value={deepgramDraft}
+                onChange={(e) => setDeepgramDraft(e.target.value)}
+                onBlur={() => {
+                  if (deepgramDraft.trim() !== settings.deepgramApiKey.trim()) {
+                    void onSaveAndValidateDeepgramKey(deepgramDraft).then(() => {
+                      setDeepgramSaved(true);
+                      window.setTimeout(() => setDeepgramSaved(false), 2000);
+                    });
+                  }
+                }}
+                placeholder="dg_... (optional)"
+                className="min-w-0 flex-1 rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-neutral-100"
+              />
+              <button
+                type="button"
+                disabled={deepgramValidation.status === "validating"}
+                onClick={() => {
+                  void onSaveAndValidateDeepgramKey(deepgramDraft).then(() => {
+                    setDeepgramSaved(true);
+                    window.setTimeout(() => setDeepgramSaved(false), 2000);
+                  });
+                }}
+                className="flex shrink-0 items-center gap-1 rounded bg-blue-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+              >
+                <Save className="h-3 w-3" />
+                Save
+              </button>
+            </div>
+            {deepgramValidation.status === "invalid" && (
+              <span className="truncate text-[9px] text-red-400" title={deepgramValidation.message}>
+                {deepgramValidation.message}
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -479,7 +617,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
             onClick={() => {
               if (simInput.trim()) onSimulateTranscript(simInput.trim());
             }}
-            className="flex items-center gap-1 rounded bg-[#D4AF37] px-2.5 py-1 text-xs font-bold text-[#24060F]"
+            className="flex items-center gap-1 rounded bg-blue-600 px-2.5 py-1 text-xs font-bold text-white"
           >
             <Play className="h-3 w-3" />
             Test
@@ -514,7 +652,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
                   className="flex items-center justify-between gap-2 rounded bg-neutral-950/80 px-2 py-1 border border-neutral-800/80"
                 >
                   <div className="min-w-0">
-                    <span className="font-semibold text-[#F0D78C]">{entry.reference}</span>
+                    <span className="font-semibold text-blue-300">{entry.reference}</span>
                     <span
                       className={`ml-1.5 rounded px-1 text-[9px] uppercase ${
                         entry.pass === "pass_b2_semantic"

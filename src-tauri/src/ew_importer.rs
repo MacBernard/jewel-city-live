@@ -1,3 +1,7 @@
+use crate::media_index::{
+    generate_image_thumbnail, generate_video_poster_frames_batch, sanitize_id_for_filename,
+    to_relative_library_path,
+};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -1404,9 +1408,10 @@ pub fn execute_ew_import(
     let media_dest_root = library_dir.join("media").join("ew_import");
     let images_dest = media_dest_root.join("images");
     let videos_dest = media_dest_root.join("videos");
-    let thumbs_dest = media_dest_root.join("thumbnails");
+    let thumbs_dest = library_dir.join("media").join("thumbnails");
 
     let mut media_assets = Vec::new();
+    let mut video_poster_jobs: Vec<(usize, PathBuf, PathBuf, String)> = Vec::new();
     if import_media {
         fs::create_dir_all(&images_dest).map_err(|e| e.to_string())?;
         fs::create_dir_all(&videos_dest).map_err(|e| e.to_string())?;
@@ -1426,30 +1431,58 @@ pub fn execute_ew_import(
                 let _ = fs::copy(&src, &dest_path);
             }
 
+            let asset_id = format!("ew-media-{}", m.rowid);
+            let rel_file_path = to_relative_library_path(library_dir, &dest_path.to_string_lossy())
+                .unwrap_or_else(|| {
+                    if m.kind == "video" {
+                        format!("media/ew_import/videos/{}", m.filename)
+                    } else {
+                        format!("media/ew_import/images/{}", m.filename)
+                    }
+                });
+
+            let thumb_filename = format!("{}.jpg", sanitize_id_for_filename(&asset_id));
+            let thumb_abs = thumbs_dest.join(&thumb_filename);
+            let thumb_rel = format!("media/thumbnails/{}", thumb_filename);
+
             let mut thumb_path = None;
             if m.kind == "image" {
-                thumb_path = Some(dest_path.to_string_lossy().to_string());
-            } else if poster_dir.exists() {
-                let stem = src
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().to_lowercase())
-                    .unwrap_or_default();
-                if let Ok(entries) = fs::read_dir(&poster_dir) {
-                    for e in entries.flatten() {
-                        let name = e.file_name().to_string_lossy().to_lowercase();
-                        if !stem.is_empty() && name.contains(&stem) {
-                            let td = thumbs_dest.join(e.file_name());
-                            if fs::copy(e.path(), &td).is_ok() {
-                                thumb_path = Some(td.to_string_lossy().to_string());
-                                break;
+                if thumb_abs.is_file() || generate_image_thumbnail(&dest_path, &thumb_abs) {
+                    thumb_path = Some(thumb_rel.clone());
+                }
+            } else {
+                // First try EasyWorship's Posterframes cache, converting/copying into media/thumbnails/
+                if poster_dir.exists() {
+                    let stem = src
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().to_lowercase())
+                        .unwrap_or_default();
+                    if let Ok(entries) = fs::read_dir(&poster_dir) {
+                        for e in entries.flatten() {
+                            let name = e.file_name().to_string_lossy().to_lowercase();
+                            if !stem.is_empty() && name.contains(&stem) {
+                                if generate_image_thumbnail(&e.path(), &thumb_abs)
+                                    || fs::copy(e.path(), &thumb_abs).is_ok()
+                                {
+                                    thumb_path = Some(thumb_rel.clone());
+                                    break;
+                                }
                             }
                         }
                     }
                 }
+                if thumb_path.is_none() {
+                    video_poster_jobs.push((
+                        media_assets.len(),
+                        dest_path.clone(),
+                        thumb_abs,
+                        thumb_rel,
+                    ));
+                }
             }
 
             media_assets.push(EwImportedMediaAsset {
-                id: format!("ew-media-{}", m.rowid),
+                id: asset_id,
                 name: m.title.clone(),
                 folder: if m.kind == "video" {
                     "EasyWorship Videos".to_string()
@@ -1457,7 +1490,7 @@ pub fn execute_ew_import(
                     "EasyWorship Images".to_string()
                 },
                 kind: m.kind.clone(),
-                file_path: dest_path.to_string_lossy().to_string(),
+                file_path: rel_file_path,
                 thumbnail_path: thumb_path,
                 legacy_wmv: m.legacy_wmv,
             });
@@ -1471,8 +1504,28 @@ pub fn execute_ew_import(
                     songs_imported.len(),
                     media_assets.len(),
                     snap.presentations.len(),
-                    &format!("Copied {}/{} media files...", idx + 1, snap.media_items.len()),
+                    &format!(
+                        "Copied & thumbnailed {}/{} media files...",
+                        idx + 1,
+                        snap.media_items.len()
+                    ),
                 );
+            }
+        }
+
+        // Batch-extract poster frames for all videos that didn't match an EW poster cache entry
+        if !video_poster_jobs.is_empty() {
+            let pairs: Vec<(PathBuf, PathBuf)> = video_poster_jobs
+                .iter()
+                .map(|(_, s, d, _)| (s.clone(), d.clone()))
+                .collect();
+            let _ = generate_video_poster_frames_batch(&pairs);
+            for (asset_idx, _, dst, thumb_rel) in video_poster_jobs {
+                if dst.is_file() {
+                    if let Some(asset) = media_assets.get_mut(asset_idx) {
+                        asset.thumbnail_path = Some(thumb_rel);
+                    }
+                }
             }
         }
     }
@@ -1521,13 +1574,27 @@ pub fn execute_ew_import(
                                 slide_files.sort();
                                 for (slide_num, sf) in slide_files.into_iter().enumerate() {
                                     pptx_slides_imported_count += 1;
+                                    let slide_id = format!("ew-pptx-{}-{}", p.rowid, slide_num + 1);
+                                    let rel_slide = to_relative_library_path(
+                                        library_dir,
+                                        &sf.to_string_lossy(),
+                                    )
+                                    .unwrap_or_else(|| sf.to_string_lossy().to_string());
+                                    let slide_thumb_name =
+                                        format!("{}.jpg", sanitize_id_for_filename(&slide_id));
+                                    let slide_thumb_abs = thumbs_dest.join(&slide_thumb_name);
+                                    let slide_thumb_rel = if generate_image_thumbnail(&sf, &slide_thumb_abs) {
+                                        Some(format!("media/thumbnails/{}", slide_thumb_name))
+                                    } else {
+                                        Some(rel_slide.clone())
+                                    };
                                     media_assets.push(EwImportedMediaAsset {
-                                        id: format!("ew-pptx-{}-{}", p.rowid, slide_num + 1),
+                                        id: slide_id,
                                         name: format!("{} — Slide {}", p.title, slide_num + 1),
                                         folder: format!("PPTX: {}", p.title),
                                         kind: "image".to_string(),
-                                        file_path: sf.to_string_lossy().to_string(),
-                                        thumbnail_path: Some(sf.to_string_lossy().to_string()),
+                                        file_path: rel_slide,
+                                        thumbnail_path: slide_thumb_rel,
                                         legacy_wmv: false,
                                     });
                                 }

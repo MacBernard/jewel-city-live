@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+﻿import React, { useState } from "react";
 import {
   Archive,
   BookMarked,
@@ -202,7 +202,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
             onClick={() => setSubTab("assist")}
             className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
               subTab === "assist"
-                ? "bg-[#4A0E1E] text-[#F0D78C] border border-[#D4AF37]/50"
+                ? "bg-blue-950/50 text-blue-300 border border-blue-500/50"
                 : "bg-neutral-900 text-neutral-400 hover:text-white"
             }`}
           >
@@ -214,7 +214,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
             onClick={() => setSubTab("slides")}
             className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
               subTab === "slides"
-                ? "bg-[#4A0E1E] text-[#F0D78C] border border-[#D4AF37]/50"
+                ? "bg-blue-950/50 text-blue-300 border border-blue-500/50"
                 : "bg-neutral-900 text-neutral-400 hover:text-white"
             }`}
           >
@@ -226,7 +226,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
             onClick={() => setSubTab("archive")}
             className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
               subTab === "archive"
-                ? "bg-[#4A0E1E] text-[#F0D78C] border border-[#D4AF37]/50"
+                ? "bg-blue-950/50 text-blue-300 border border-blue-500/50"
                 : "bg-neutral-900 text-neutral-400 hover:text-white"
             }`}
           >
@@ -247,7 +247,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
           {/* Lyric Following */}
           <div className="col-span-12 md:col-span-4 rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-[#F0D78C]">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-blue-300">
                 <Music className="h-3.5 w-3.5" />
                 Lyric Following
               </span>
@@ -266,7 +266,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
                   onClick={() => onLyricFollowModeChange(m)}
                   className={`rounded py-1.5 text-[11px] font-semibold capitalize ${
                     lyricFollowMode === m
-                      ? "bg-[#D4AF37] text-[#24060F]"
+                      ? "bg-blue-600 text-white"
                       : "bg-neutral-950 text-neutral-400 border border-neutral-800 hover:text-white"
                   }`}
                 >
@@ -279,7 +279,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
           {/* Toggleable Voice Commands */}
           <div className="col-span-12 md:col-span-4 rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-[#F0D78C]">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-blue-300">
                 <Mic className="h-3.5 w-3.5" />
                 Voice Commands
               </span>
@@ -300,7 +300,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
                 type="checkbox"
                 checked={voiceRequireWake}
                 onChange={(e) => onVoiceRequireWakeChange(e.target.checked)}
-                className="accent-[#D4AF37]"
+                className="accent-blue-500"
               />
               <span>Require wake word ("Jewel City / Media / Booth ...")</span>
             </label>
@@ -321,7 +321,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
           {/* OBS Alpha Lower Thirds Fast-Follow */}
           <div className="col-span-12 md:col-span-4 rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[#F0D78C]">
+              <span className="text-xs font-semibold text-blue-300">
                 OBS Alpha Lower Thirds
               </span>
               <span className="rounded bg-emerald-950 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300 border border-emerald-800/60">
@@ -352,7 +352,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void tauriOpenDisplay("obs", 0, false)}
-                className="flex items-center gap-1 rounded bg-[#D4AF37] px-2 py-1 text-[11px] font-bold text-[#24060F]"
+                className="flex items-center gap-1 rounded bg-blue-600 px-2 py-1 text-[11px] font-bold text-white"
               >
                 <ExternalLink className="h-3 w-3" />
                 Open
@@ -385,7 +385,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
               value={outlineInput}
               onChange={(e) => setOutlineInput(e.target.value)}
               placeholder="Paste sermon outline, points, and scripture references..."
-              className="flex-1 rounded border border-neutral-800 bg-neutral-900 p-2 text-xs text-neutral-200 focus:border-[#D4AF37]/60 focus:outline-none"
+              className="flex-1 rounded border border-neutral-800 bg-neutral-900 p-2 text-xs text-neutral-200 focus:border-blue-500 focus:outline-none"
             />
             <div className="flex items-center justify-between gap-2">
               <span className="truncate text-[10px] text-neutral-400">
@@ -395,7 +395,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
                 type="button"
                 disabled={slidesBusy}
                 onClick={() => void handleGenerateSlides()}
-                className="flex shrink-0 items-center gap-1 rounded bg-[#D4AF37] px-3 py-1 text-xs font-bold text-[#24060F] disabled:opacity-50"
+                className="flex shrink-0 items-center gap-1 rounded bg-blue-600 px-3 py-1 text-xs font-bold text-white disabled:opacity-50"
               >
                 <Wand2 className="h-3.5 w-3.5" />
                 {slidesBusy ? "Generating..." : "Generate Slides"}
@@ -432,7 +432,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="rounded bg-[#4A0E1E] px-1.5 py-0.2 text-[9px] font-bold uppercase text-[#F0D78C]">
+                        <span className="rounded bg-blue-950/50 px-1.5 py-0.2 text-[9px] font-bold uppercase text-blue-300">
                           {idx + 1}. {s.kind}
                         </span>
                         <span className="truncate font-semibold text-neutral-100">{s.heading}</span>
@@ -487,7 +487,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
               <button
                 type="button"
                 onClick={handleSaveCurrentService}
-                className="rounded bg-[#D4AF37] px-2.5 py-1 text-[11px] font-bold text-[#24060F]"
+                className="rounded bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white"
               >
                 Save Service
               </button>
@@ -505,7 +505,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
                     onClick={() => setSelectedArchiveId(arch.id)}
                     className={`flex cursor-pointer items-center justify-between rounded border px-2 py-1.5 text-xs ${
                       selectedArchive?.id === arch.id
-                        ? "border-[#D4AF37] bg-[#4A0E1E]/40"
+                        ? "border-blue-500 bg-blue-950/30"
                         : "border-neutral-800 bg-neutral-950/70 hover:border-neutral-700"
                     }`}
                   >
@@ -543,7 +543,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
                       onClick={() => void handleGenerateArtifact("notes")}
                       className="flex items-center gap-1 rounded bg-neutral-800 px-2 py-1 text-[11px] text-neutral-200 hover:bg-neutral-700"
                     >
-                      <FileText className="h-3 w-3 text-[#D4AF37]" />
+                      <FileText className="h-3 w-3 text-blue-400" />
                       Notes
                     </button>
                     <button
@@ -552,7 +552,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
                       onClick={() => void handleGenerateArtifact("quiz")}
                       className="flex items-center gap-1 rounded bg-neutral-800 px-2 py-1 text-[11px] text-neutral-200 hover:bg-neutral-700"
                     >
-                      <ListChecks className="h-3 w-3 text-[#D4AF37]" />
+                      <ListChecks className="h-3 w-3 text-blue-400" />
                       Quiz
                     </button>
                     <select
@@ -568,7 +568,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
                       type="button"
                       disabled={artifactBusy}
                       onClick={() => void handleGenerateArtifact("devotional")}
-                      className="flex items-center gap-1 rounded bg-[#D4AF37] px-2.5 py-1 text-[11px] font-bold text-[#24060F]"
+                      className="flex items-center gap-1 rounded bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white"
                     >
                       <BookMarked className="h-3 w-3" />
                       Devotional
@@ -593,7 +593,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
                 </div>
 
                 {artifactStatus && (
-                  <div className="text-[10px] text-[#F0D78C]">{artifactStatus}</div>
+                  <div className="text-[10px] text-blue-300">{artifactStatus}</div>
                 )}
 
                 <textarea

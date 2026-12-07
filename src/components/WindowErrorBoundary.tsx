@@ -1,4 +1,4 @@
-import React from "react";
+﻿import React from "react";
 
 interface WindowErrorBoundaryProps {
   windowLabel: string;
@@ -36,10 +36,10 @@ export class WindowErrorBoundary extends React.Component<
       return (
         <div
           className={`flex h-screen w-screen flex-col items-center justify-center p-8 text-center ${
-            this.props.transparent ? "bg-transparent" : "bg-black text-[#FBF7F0]"
+            this.props.transparent ? "bg-transparent" : "bg-black text-neutral-100"
           }`}
         >
-          <div className="text-lg font-bold tracking-[0.22em] text-[#D4AF37]">
+          <div className="text-lg font-bold tracking-[0.22em] text-blue-400">
             JEWEL CITY CHURCH
           </div>
           <div className="mt-2 text-xs text-neutral-400">

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+﻿import React, { useEffect, useRef } from "react";
 import { BookOpen, Search, X } from "lucide-react";
 import {
   autocompleteBibleBook,
@@ -119,14 +119,14 @@ export const QuickFindBar: React.FC<QuickFindBarProps> = ({
   return (
     <div
       onClick={() => inputRef.current?.focus()}
-      className={`flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 focus-within:border-[#D4AF37] transition ${
+      className={`flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 focus-within:border-blue-500 transition ${
         compact ? "px-2 py-1" : "px-3 py-2"
       }`}
     >
       {state.stage === "book" ? (
-        <Search className="h-3.5 w-3.5 shrink-0 text-[#D4AF37]" />
+        <Search className="h-3.5 w-3.5 shrink-0 text-blue-400" />
       ) : (
-        <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#D4AF37]" />
+        <BookOpen className="h-3.5 w-3.5 shrink-0 text-blue-400" />
       )}
 
       {/* Accepted stage tokens (Book chip, Chapter chip) */}
@@ -145,7 +145,7 @@ export const QuickFindBar: React.FC<QuickFindBarProps> = ({
             });
             inputRef.current?.focus();
           }}
-          className="shrink-0 rounded bg-[#4A0E1E] border border-[#D4AF37]/50 px-1.5 py-0.5 text-xs font-bold text-[#F0D78C] hover:bg-[#63142a]"
+          className="shrink-0 rounded bg-blue-950/50 border border-blue-500/50 px-1.5 py-0.5 text-xs font-bold text-blue-300 hover:bg-[#63142a]"
           title="Click or Backspace to change Book"
         >
           {state.selectedBook}
@@ -165,7 +165,7 @@ export const QuickFindBar: React.FC<QuickFindBarProps> = ({
             });
             inputRef.current?.focus();
           }}
-          className="shrink-0 rounded bg-[#D4AF37]/20 border border-[#D4AF37]/50 px-1.5 py-0.5 font-mono text-xs font-bold text-[#FBF7F0]"
+          className="shrink-0 rounded bg-blue-950/40 border border-blue-500/50 px-1.5 py-0.5 font-mono text-xs font-bold text-neutral-100"
           title="Click or Backspace to change Chapter"
         >
           Ch {state.selectedChapter}
@@ -177,7 +177,7 @@ export const QuickFindBar: React.FC<QuickFindBarProps> = ({
         {state.stage === "book" && ghostSuffix && (
           <div className="pointer-events-none absolute inset-0 flex items-center text-xs whitespace-pre overflow-hidden">
             <span className="invisible">{state.bookInput}</span>
-            <span className="text-[#D4AF37]/55 font-medium">{ghostSuffix}</span>
+            <span className="text-blue-400/55 font-medium">{ghostSuffix}</span>
           </div>
         )}
         <input
@@ -202,7 +202,7 @@ export const QuickFindBar: React.FC<QuickFindBarProps> = ({
 
       {/* Autocomplete hint pill when alias matched (e.g. "1 co" -> "1 Corinthians") */}
       {state.stage === "book" && matchedBook && !ghostSuffix && (
-        <span className="hidden sm:inline shrink-0 rounded bg-[#4A0E1E]/80 px-1.5 py-0.5 text-[10px] font-semibold text-[#F0D78C]">
+        <span className="hidden sm:inline shrink-0 rounded bg-blue-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-300">
           ␣ {matchedBook}
         </span>
       )}
@@ -214,7 +214,7 @@ export const QuickFindBar: React.FC<QuickFindBarProps> = ({
             key={s}
             className={`rounded px-1.5 py-0.5 transition ${
               state.stage === s
-                ? "bg-[#D4AF37] text-[#24060F]"
+                ? "bg-blue-600 text-white"
                 : "text-neutral-500"
             }`}
           >

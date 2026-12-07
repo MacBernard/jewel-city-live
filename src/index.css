@@ -1,12 +1,36 @@
 @import "tailwindcss";
 
-:root {
-  --jc-maroon: #4a0e1e;
-  --jc-maroon-deep: #24060f;
-  --jc-crimson: #7a1b34;
-  --jc-cream: #fbf7f0;
-  --jc-gold: #d4af37;
-  --jc-gold-soft: #f0d78c;
+:root,
+[data-ui-theme="dark"] {
+  --ui-bg: #0c0e12;
+  --ui-surface: #13161d;
+  --ui-surface-2: #1a1f29;
+  --ui-surface-hover: #222836;
+  --ui-border: #262c3a;
+  --ui-border-strong: #353e52;
+  --ui-text: #f1f5f9;
+  --ui-text-muted: #94a3b8;
+  --ui-text-subtle: #64748b;
+  --ui-accent: #3b82f6;
+  --ui-accent-hover: #2563eb;
+  --ui-accent-fg: #ffffff;
+  color-scheme: dark;
+}
+
+[data-ui-theme="light"] {
+  --ui-bg: #f1f5f9;
+  --ui-surface: #ffffff;
+  --ui-surface-2: #f8fafc;
+  --ui-surface-hover: #e2e8f0;
+  --ui-border: #cbd5e1;
+  --ui-border-strong: #94a3b8;
+  --ui-text: #0f172a;
+  --ui-text-muted: #475569;
+  --ui-text-subtle: #64748b;
+  --ui-accent: #2563eb;
+  --ui-accent-hover: #1d4ed8;
+  --ui-accent-fg: #ffffff;
+  color-scheme: light;
 }
 
 * {
@@ -21,22 +45,154 @@ body,
   padding: 0;
   overflow: hidden;
   font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  background-color: var(--ui-bg);
+  color: var(--ui-text);
 }
 
-/* Custom sleek dark booth scrollbars */
+/* Neutral studio scrollbars */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
 }
 ::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.03);
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(212, 175, 55, 0.25);
+  background: rgba(148, 163, 184, 0.28);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(212, 175, 55, 0.45);
+  background: rgba(148, 163, 184, 0.48);
+}
+
+/*
+ * Light-mode surface/text mapping for the operator console chrome.
+ * Scoped strictly to `.app-chrome` and excluded from `.slide-canvas-preserve`
+ * so projected slide previews & outputs ALWAYS render their exact church output theme.
+ */
+[data-ui-theme="light"] .app-chrome {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-950,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-950\/95,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-950\/90,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-950\/85,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-950\/80,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-950\/75,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-950\/70,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-950\/60,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-950\/50 {
+  background-color: #f8fafc !important;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-900,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-900\/95,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-900\/90,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-900\/80,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-900\/70,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-900\/60,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-900\/50,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-900\/40 {
+  background-color: #ffffff !important;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-800,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-800\/80,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-neutral-800\/60 {
+  background-color: #e2e8f0 !important;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).border-neutral-800,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).border-neutral-800\/80,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).border-neutral-700,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).border-neutral-700\/80 {
+  border-color: #cbd5e1 !important;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).text-neutral-100,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).text-neutral-200 {
+  color: #0f172a !important;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).text-neutral-300 {
+  color: #334155 !important;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).text-neutral-400 {
+  color: #475569 !important;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).text-neutral-500 {
+  color: #64748b !important;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-blue-950\/40,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-blue-950\/30,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-blue-950\/50,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-blue-950\/60 {
+  background-color: rgba(37, 99, 235, 0.1) !important;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).text-blue-200,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).text-blue-300 {
+  color: #1d4ed8 !important;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-emerald-950,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-emerald-950\/80,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-emerald-950\/30,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-emerald-950\/20 {
+  background-color: #ecfdf5 !important;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).text-emerald-300,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).text-emerald-400 {
+  color: #047857 !important;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-amber-950,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-amber-950\/90,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-amber-950\/80,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-amber-950\/60,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-amber-950\/50 {
+  background-color: #fffbeb !important;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).text-amber-200,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).text-amber-300 {
+  color: #b45309 !important;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-red-950,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-red-950\/80,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-rose-950\/50 {
+  background-color: #fef2f2 !important;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).text-red-300,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).text-rose-200,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).text-rose-300 {
+  color: #b91c1c !important;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-cyan-950,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).bg-cyan-950\/20 {
+  background-color: #ecfeff !important;
+}
+
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).text-cyan-200,
+[data-ui-theme="light"] .app-chrome :not(.slide-canvas-preserve):not(.slide-canvas-preserve *).text-cyan-300 {
+  color: #0e7490 !important;
+}
+
+[data-ui-theme="light"] .app-chrome input:not([type="color"]):not([type="checkbox"]):not([type="range"]),
+[data-ui-theme="light"] .app-chrome select,
+[data-ui-theme="light"] .app-chrome textarea {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
 }
 
 @keyframes slideFadeIn {

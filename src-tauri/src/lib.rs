@@ -4,6 +4,7 @@ mod displays;
 mod event_bus;
 mod ew_importer;
 mod library;
+mod media_index;
 mod pipeline;
 mod remote_server;
 mod stt_whisper;
@@ -22,9 +23,14 @@ use ew_importer::{
     EwExecuteImportResult, EW_SCAN_TIMEOUT_SECS,
 };
 use library::{
-    check_drive_location, get_library_info, move_library_safely, pick_folder_dialog,
-    probe_library_folder, resolve_and_initialize_library_dir, select_library_folder,
-    DriveCheckResult, LibraryFolderProbe, LibraryInfo, LibraryMoveResult, DB_FILENAME,
+    check_drive_location, get_library_info, load_app_api_keys, move_library_safely,
+    pick_folder_dialog, probe_library_folder, resolve_and_initialize_library_dir,
+    save_app_api_keys, select_library_folder, AppApiKeys, DriveCheckResult, LibraryFolderProbe,
+    LibraryInfo, LibraryMoveResult, DB_FILENAME,
+};
+use media_index::{
+    import_media_files_to_library, pick_media_files_dialog, reindex_library_media,
+    MediaReindexResult,
 };
 use pipeline::{PipelineCoordinator, PipelineStatus};
 use remote_server::{build_remote_info, spawn_mobile_remote_http, RemoteServerInfo};
@@ -164,6 +170,61 @@ async fn library_pick_folder(initial_dir: Option<String>) -> Result<Option<Strin
     tauri::async_runtime::spawn_blocking(move || pick_folder_dialog(initial_dir.as_deref()))
         .await
         .map_err(|e| format!("Folder dialog task failed: {}", e))?
+}
+
+#[tauri::command]
+fn app_config_get_api_keys(state: State<'_, AppState>) -> AppApiKeys {
+    load_app_api_keys(&state.app_data_dir)
+}
+
+#[tauri::command]
+fn app_config_set_api_keys(
+    state: State<'_, AppState>,
+    keys: AppApiKeys,
+) -> Result<AppApiKeys, String> {
+    let library_dir = state.current_library_dir();
+    save_app_api_keys(&state.app_data_dir, &library_dir, keys)
+}
+
+#[tauri::command]
+async fn media_reindex_thumbnails(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<MediaReindexResult, String> {
+    let library_dir = state.current_library_dir();
+    let _ = app.asset_protocol_scope().allow_directory(&library_dir, true);
+    let db_path = library_dir.join(DB_FILENAME);
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = Database::open(db_path).map_err(|e| format!("Failed to open DB: {}", e))?;
+        reindex_library_media(&library_dir, &db)
+    })
+    .await
+    .map_err(|e| format!("Media re-index task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn media_pick_files() -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(pick_media_files_dialog)
+        .await
+        .map_err(|e| format!("Media picker task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn media_import_files(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    source_paths: Vec<String>,
+    folder: Option<String>,
+    tags: Option<Vec<String>>,
+) -> Result<Vec<Value>, String> {
+    let library_dir = state.current_library_dir();
+    let _ = app.asset_protocol_scope().allow_directory(&library_dir, true);
+    let tag_list = tags.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        import_media_files_to_library(&library_dir, &source_paths, folder.as_deref(), &tag_list)
+    })
+    .await
+    .map_err(|e| format!("Media import task failed: {}", e))?
 }
 
 #[tauri::command]
@@ -464,6 +525,11 @@ pub fn run() {
             library_select_folder,
             library_move,
             library_pick_folder,
+            app_config_get_api_keys,
+            app_config_set_api_keys,
+            media_reindex_thumbnails,
+            media_pick_files,
+            media_import_files,
             audit_append,
             audit_list,
             bus_publish,

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import { Palette, RotateCcw, X } from "lucide-react";
 import { ScheduleItem, ThemeConfig } from "../types/domain";
 import { CANONICAL_BOOKS, formatReferenceLabel } from "../lib/bibleParser";
@@ -156,12 +156,12 @@ export const ScheduleItemEditorModal: React.FC<ScheduleItemEditorModalProps> = (
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-2xl border border-[#D4AF37]/45 bg-neutral-900 shadow-2xl"
+        className="w-full max-w-xl overflow-hidden rounded-2xl border border-blue-500/45 bg-neutral-900 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-neutral-800 bg-[#18080D] px-4 py-3">
+        <div className="flex items-center justify-between border-b border-neutral-800 bg-neutral-900 px-4 py-3">
           <div>
-            <h3 className="text-sm font-bold text-[#F0D78C]">
+            <h3 className="text-sm font-bold text-blue-300">
               Edit Schedule Item ({item.kind.toUpperCase()})
             </h3>
             <p className="text-[11px] text-neutral-400">
@@ -271,7 +271,7 @@ export const ScheduleItemEditorModal: React.FC<ScheduleItemEditorModalProps> = (
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-medium text-[#F0D78C]">
+                  <span className="text-[11px] font-medium text-blue-300">
                     Schedule Scripture Wording {useCustomText ? "(Custom Override Active)" : "(Master Library Text)"}
                   </span>
                   <button
@@ -326,7 +326,7 @@ export const ScheduleItemEditorModal: React.FC<ScheduleItemEditorModalProps> = (
 
           {/* Per-Item Theme & Text Colour Overrides */}
           <div className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-3 space-y-2.5">
-            <div className="flex items-center gap-1.5 font-semibold text-[#F0D78C]">
+            <div className="flex items-center gap-1.5 font-semibold text-blue-300">
               <Palette className="h-3.5 w-3.5" />
               <span>Per-Item Theme &amp; Text Colour Overrides</span>
             </div>
@@ -356,7 +356,7 @@ export const ScheduleItemEditorModal: React.FC<ScheduleItemEditorModalProps> = (
                   <button
                     type="button"
                     onClick={() => setTextColorOverride("")}
-                    className="text-[10px] text-[#D4AF37] hover:underline"
+                    className="text-[10px] text-blue-400 hover:underline"
                   >
                     Use Theme Default
                   </button>
@@ -371,7 +371,7 @@ export const ScheduleItemEditorModal: React.FC<ScheduleItemEditorModalProps> = (
                     onClick={() => setTextColorOverride(sw.value)}
                     className={`h-6 w-6 rounded-full border-2 transition ${
                       textColorOverride.toLowerCase() === sw.value.toLowerCase()
-                        ? "border-[#D4AF37] scale-110"
+                        ? "border-blue-500 scale-110"
                         : "border-neutral-700"
                     }`}
                     style={{ backgroundColor: sw.value }}
@@ -423,7 +423,7 @@ export const ScheduleItemEditorModal: React.FC<ScheduleItemEditorModalProps> = (
           <button
             type="button"
             onClick={handleSave}
-            className="rounded-lg bg-[#D4AF37] px-4 py-1.5 text-xs font-bold text-[#24060F]"
+            className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-bold text-white"
           >
             Save Schedule Item
           </button>

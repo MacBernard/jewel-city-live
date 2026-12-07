@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -64,14 +64,14 @@ export const RemoteDeckWindow: React.FC = () => {
       {/* Header */}
       <header className="flex items-center justify-between border-b border-neutral-800 pb-3">
         <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#D4AF37]/60 bg-[#4A0E1E]">
-            <Sparkles className="h-4 w-4 text-[#D4AF37]" />
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-blue-500/60 bg-blue-950/50">
+            <Sparkles className="h-4 w-4 text-blue-400" />
           </div>
           <div>
-            <div className="text-xs font-bold tracking-wider text-[#FBF7F0]">
+            <div className="text-xs font-bold tracking-wider text-neutral-100">
               JEWEL CITY REMOTE
             </div>
-            <div className="text-[10px] text-[#D4AF37]">Hall Wi-Fi Operator Deck</div>
+            <div className="text-[10px] text-blue-400">Hall Wi-Fi Operator Deck</div>
           </div>
         </div>
         <span
@@ -86,8 +86,8 @@ export const RemoteDeckWindow: React.FC = () => {
       </header>
 
       {/* Current Live Slide Card */}
-      <div className="rounded-2xl border border-[#D4AF37]/40 bg-[#1A080E] p-4 space-y-2">
-        <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-[#D4AF37]">
+      <div className="rounded-2xl border border-blue-500/40 bg-[#1A080E] p-4 space-y-2">
+        <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-blue-400">
           <span className="truncate">{state.liveItemTitle || "Standby"}</span>
           {state.totalSlides > 0 && (
             <span className="shrink-0 font-mono">
@@ -95,7 +95,7 @@ export const RemoteDeckWindow: React.FC = () => {
             </span>
           )}
         </div>
-        <div className="min-h-[84px] whitespace-pre-line text-base leading-relaxed text-[#FBF7F0]">
+        <div className="min-h-[84px] whitespace-pre-line text-base leading-relaxed text-neutral-100">
           {state.liveSlide
             ? state.liveSlide.body || `[${state.liveSlide.label}]`
             : `Screen is on ${state.outputMode.toUpperCase()}`}
@@ -121,7 +121,7 @@ export const RemoteDeckWindow: React.FC = () => {
         <button
           type="button"
           onClick={() => sendCommand("next")}
-          className="flex items-center justify-center gap-2 rounded-2xl bg-[#D4AF37] py-5 text-base font-bold text-[#24060F] active:scale-95 transition"
+          className="flex items-center justify-center gap-2 rounded-2xl bg-blue-600 py-5 text-base font-bold text-white active:scale-95 transition"
         >
           Next
           <ArrowRight className="h-5 w-5" />
@@ -156,7 +156,7 @@ export const RemoteDeckWindow: React.FC = () => {
         <button
           type="button"
           onClick={() => sendCommand("logo")}
-          className="flex flex-col items-center gap-1 rounded-xl border border-[#D4AF37]/40 bg-[#4A0E1E]/60 py-3 text-xs font-semibold text-[#F0D78C]"
+          className="flex flex-col items-center gap-1 rounded-xl border border-blue-500/40 bg-blue-950/40 py-3 text-xs font-semibold text-blue-300"
         >
           Logo
         </button>
@@ -180,7 +180,7 @@ export const RemoteDeckWindow: React.FC = () => {
         />
         <button
           type="submit"
-          className="flex items-center gap-1 rounded-xl bg-[#D4AF37] px-4 py-3 text-sm font-bold text-[#24060F]"
+          className="flex items-center gap-1 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white"
         >
           <Send className="h-4 w-4" />
           Go
@@ -204,7 +204,7 @@ export const RemoteDeckWindow: React.FC = () => {
         <button
           type="button"
           onClick={() => sendCommand("cycle_translation")}
-          className="flex items-center gap-1.5 rounded-xl border border-neutral-800 bg-neutral-900 px-3.5 py-2.5 text-xs font-semibold text-[#F0D78C]"
+          className="flex items-center gap-1.5 rounded-xl border border-neutral-800 bg-neutral-900 px-3.5 py-2.5 text-xs font-semibold text-blue-300"
         >
           <BookOpen className="h-4 w-4" />
           Switch Bible
@@ -212,7 +212,7 @@ export const RemoteDeckWindow: React.FC = () => {
       </div>
 
       {feedback && (
-        <div className="text-center text-xs font-medium text-[#D4AF37]">{feedback}</div>
+        <div className="text-center text-xs font-medium text-blue-400">{feedback}</div>
       )}
     </div>
   );

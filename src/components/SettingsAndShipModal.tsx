@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowRightLeft,
+  Check,
   CheckCircle2,
   Copy,
   Database,
@@ -12,11 +13,15 @@ import {
   Keyboard,
   KeyRound,
   Lock,
+  Monitor,
+  Moon,
   Printer,
   RotateCcw,
+  Save,
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Sun,
   Upload,
   X,
 } from "lucide-react";
@@ -59,11 +64,17 @@ import {
   tauriLibraryMove,
   tauriLibraryPickFolder,
   tauriLibrarySelectFolder,
+  tauriSetAppApiKeys,
   tauriWhisperDownloadModel,
   tauriWhisperListModels,
   WhisperModelStatus,
 } from "../lib/tauriBridge";
 import { PipelineSettings, WhisperModelId } from "../lib/pipeline/pipelineSettings";
+import {
+  ApiKeyValidationResult,
+  isPassBArmed,
+} from "../lib/pipeline/apiKeyValidator";
+import { UiThemePreference } from "../lib/uiTheme";
 import {
   listAvailableApiBibles,
   loadApiBibleKey,
@@ -84,6 +95,13 @@ interface SettingsAndShipModalProps {
   onUpdateShortcutMap: (next: ShortcutMap) => void;
   pipelineSettings: PipelineSettings;
   onUpdatePipelineSettings: (next: PipelineSettings) => void;
+  geminiValidation: ApiKeyValidationResult;
+  deepgramValidation: ApiKeyValidationResult;
+  onSaveAndValidateGeminiKey: (key: string) => Promise<ApiKeyValidationResult>;
+  onSaveAndValidateDeepgramKey: (key: string) => Promise<ApiKeyValidationResult>;
+  onRevalidateKeys: () => void;
+  uiThemePref: UiThemePreference;
+  onChangeUiThemePref: (pref: UiThemePreference) => void;
   onRestoreBackup: (bundle: ChurchBackupBundle) => void;
   onRemotePinChange: (pin: string) => void;
   onOpenEasyWorshipImport: () => void;
@@ -113,6 +131,13 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
   onUpdateShortcutMap,
   pipelineSettings,
   onUpdatePipelineSettings,
+  geminiValidation,
+  deepgramValidation,
+  onSaveAndValidateGeminiKey,
+  onSaveAndValidateDeepgramKey,
+  onRevalidateKeys,
+  uiThemePref,
+  onChangeUiThemePref,
   onRestoreBackup,
   onRemotePinChange,
   onOpenEasyWorshipImport,
@@ -121,6 +146,10 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
   const [remoteInfo, setRemoteInfo] = useState<RemoteServerInfo | null>(null);
   const [whisperModels, setWhisperModels] = useState<WhisperModelStatus[]>([]);
   const [downloadingModelId, setDownloadingModelId] = useState<string | null>(null);
+  const [geminiKeyDraft, setGeminiKeyDraft] = useState(pipelineSettings.geminiApiKey);
+  const [deepgramKeyDraft, setDeepgramKeyDraft] = useState(pipelineSettings.deepgramApiKey);
+  const [geminiSavedFlash, setGeminiSavedFlash] = useState(false);
+  const [deepgramSavedFlash, setDeepgramSavedFlash] = useState(false);
   const [apiBibleKeyInput, setApiBibleKeyInput] = useState(() => loadApiBibleKey());
   const [apiBibleTesting, setApiBibleTesting] = useState(false);
   const [pin, setPin] = useState(() => loadRemotePin());
@@ -145,6 +174,10 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    setGeminiKeyDraft(pipelineSettings.geminiApiKey);
+    setDeepgramKeyDraft(pipelineSettings.deepgramApiKey);
+    setApiBibleKeyInput(loadApiBibleKey());
+    onRevalidateKeys();
     void (async () => {
       const [info, lib, models] = await Promise.all([
         tauriGetRemoteInfo(),
@@ -160,6 +193,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
       setMoveError(null);
       setDbBackupPath(defaultBackupFileForLibrary(lib.libraryPath));
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   // Live removable/network drive check whenever destination library path changes
@@ -375,13 +409,13 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#D4AF37]/40 bg-neutral-900 shadow-2xl"
+        className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-blue-500/40 bg-neutral-900 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-neutral-800 bg-[#18080D] px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-neutral-800 bg-neutral-900 px-5 py-3.5">
           <div>
-            <h2 className="text-sm font-bold tracking-wider text-[#F0D78C] uppercase">
+            <h2 className="text-sm font-bold tracking-wider text-blue-300 uppercase">
               Booth Settings, Phone Remote &amp; Church Backup
             </h2>
             <p className="text-[11px] text-neutral-400">
@@ -400,15 +434,52 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
           {statusMsg && (
-            <div className="rounded-lg border border-[#D4AF37]/50 bg-[#4A0E1E]/60 px-3 py-2 text-[#FBF7F0]">
+            <div className="rounded-lg border border-blue-500/50 bg-blue-950/40 px-3 py-2 text-neutral-100">
               {statusMsg}
             </div>
           )}
 
+          {/* 0a. Console Appearance Mode (Dark / Light / System) */}
+          <section className="rounded-xl border border-neutral-800 bg-neutral-950/75 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="font-bold text-neutral-100">Console Appearance</div>
+              <div className="text-[11px] text-neutral-400">
+                Follows your OS preference on first launch and saves per operator. Projected slides keep their church output themes.
+              </div>
+            </div>
+            <div className="inline-flex items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-900 p-1">
+              {(
+                [
+                  { id: "system", label: "OS Default", icon: Monitor },
+                  { id: "dark", label: "Dark", icon: Moon },
+                  { id: "light", label: "Light", icon: Sun },
+                ] as const
+              ).map((opt) => {
+                const Icon = opt.icon;
+                const active = uiThemePref === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onChangeUiThemePref(opt.id)}
+                    className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                      active
+                        ? "bg-blue-600 text-white"
+                        : "text-neutral-300 hover:bg-neutral-800"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
           {/* 0. Data Library Location Setting & Safe Move */}
-          <section className="rounded-xl border border-[#D4AF37]/35 bg-neutral-950/80 p-4 space-y-3">
+          <section className="rounded-xl border border-neutral-800 bg-neutral-950/80 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="flex items-center gap-2 font-bold text-[#F0D78C]">
+              <span className="flex items-center gap-2 font-bold text-blue-300">
                 <HardDrive className="h-4 w-4" />
                 Data Library Location (Songs, Media, SQLite DB &amp; Backups)
               </span>
@@ -447,7 +518,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                 <div className="rounded-lg border border-neutral-800 bg-neutral-900/70 p-2.5 space-y-1.5 text-[11px]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-neutral-400">Active Library Folder:</span>
-                    <span className="font-mono text-[#FBF7F0] break-all">
+                    <span className="font-mono text-neutral-100 break-all">
                       {libraryInfo.libraryPath}
                     </span>
                   </div>
@@ -492,7 +563,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                         setTargetLibraryPath(libraryInfo.defaultLibraryPath);
                         setMoveError(null);
                       }}
-                      className="text-[10px] text-[#F0D78C] underline-offset-2 hover:underline"
+                      className="text-[10px] text-blue-300 underline-offset-2 hover:underline"
                     >
                       Use Default ({libraryInfo.defaultLibraryPath})
                     </button>
@@ -506,7 +577,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                         setMoveError(null);
                       }}
                       placeholder={DEFAULT_LIBRARY_PATH}
-                      className="min-w-[240px] flex-1 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 font-mono text-[11px] text-[#FBF7F0] focus:border-[#D4AF37] focus:outline-none"
+                      className="min-w-[240px] flex-1 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 font-mono text-[11px] text-neutral-100 focus:border-blue-500 focus:outline-none"
                     />
                     {isTauriRuntime() && (
                       <button
@@ -515,7 +586,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                         disabled={movingLibrary}
                         className="flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-[11px] font-semibold text-neutral-100 hover:bg-neutral-700 disabled:opacity-50"
                       >
-                        <FolderOpen className="h-3.5 w-3.5 text-[#D4AF37]" />
+                        <FolderOpen className="h-3.5 w-3.5 text-blue-400" />
                         Browse...
                       </button>
                     )}
@@ -528,7 +599,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                         Boolean(moveValidationError) ||
                         (Boolean(destDriveCheck?.isRemovable) && !confirmRemovableMove)
                       }
-                      className="flex items-center gap-1.5 rounded-lg bg-[#D4AF37] px-3 py-1.5 text-[11px] font-bold text-[#24060F] hover:bg-[#e5c351] disabled:cursor-not-allowed disabled:opacity-45"
+                      className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <ArrowRightLeft className="h-3.5 w-3.5" />
                       {movingLibrary ? "Working..." : "Move Library Safely"}
@@ -543,7 +614,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                         (Boolean(destDriveCheck?.isRemovable) && !confirmRemovableMove)
                       }
                       title="Switch directly to a pre-copied church library folder without overwriting it"
-                      className="flex items-center gap-1 rounded-lg border border-[#D4AF37]/50 bg-[#4A0E1E]/70 px-3 py-1.5 text-[11px] font-semibold text-[#FBF7F0] hover:bg-[#4A0E1E] disabled:cursor-not-allowed disabled:opacity-45"
+                      className="flex items-center gap-1 rounded-lg border border-blue-500/50 bg-blue-950/50 px-3 py-1.5 text-[11px] font-semibold text-neutral-100 hover:bg-blue-600/30 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       Use Existing Folder
                     </button>
@@ -591,75 +662,218 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
             )}
           </section>
 
-          {/* 1. AI Scripture Pipeline, Gemini API Key & Offline Whisper Models (PRD v1.6) */}
-          <section className="rounded-xl border border-[#D4AF37]/30 bg-neutral-950/75 p-4 space-y-3">
+          {/* 1. AI Scripture Pipeline, Gemini API Key & Offline Whisper Models (PRD v1.6 + Bug 9) */}
+          <section className="rounded-xl border border-neutral-800 bg-neutral-950/75 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="flex items-center gap-2 font-bold text-[#F0D78C]">
-                <Sparkles className="h-4 w-4 text-[#D4AF37]" />
+              <span className="flex items-center gap-2 font-bold text-neutral-100">
+                <Sparkles className="h-4 w-4 text-blue-400" />
                 AI Scripture Pipeline, API Keys &amp; Offline Whisper Models
               </span>
-              <span
-                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                  !pipelineSettings.passBEnabled
-                    ? "bg-neutral-800 text-neutral-400"
-                    : pipelineSettings.geminiApiKey.trim()
-                    ? "bg-emerald-950/80 text-emerald-300 border border-emerald-600/40"
-                    : "bg-amber-950/80 text-amber-300 border border-amber-600/50"
-                }`}
-              >
-                {!pipelineSettings.passBEnabled
+              {(() => {
+                const armed = isPassBArmed(
+                  pipelineSettings.passBEnabled,
+                  pipelineSettings.geminiApiKey,
+                  geminiValidation
+                );
+                const badgeCls = !pipelineSettings.passBEnabled
+                  ? "bg-neutral-800 text-neutral-400"
+                  : armed
+                  ? "bg-emerald-950/80 text-emerald-300 border border-emerald-600/40"
+                  : geminiValidation.status === "invalid"
+                  ? "bg-red-950/80 text-red-300 border border-red-600/50"
+                  : "bg-amber-950/80 text-amber-300 border border-amber-600/50";
+                const label = !pipelineSettings.passBEnabled
                   ? "Pass B: Off"
-                  : pipelineSettings.geminiApiKey.trim()
-                  ? "Pass B: Armed (18 Translations)"
-                  : "Pass B: Silent until Gemini key entered"}
-              </span>
+                  : armed
+                  ? "Pass B: Armed (Validated)"
+                  : !pipelineSettings.geminiApiKey.trim()
+                  ? "Pass B: Silent (no key)"
+                  : geminiValidation.status === "validating"
+                  ? "Pass B: Validating key..."
+                  : geminiValidation.status === "invalid"
+                  ? "Pass B: Key Invalid"
+                  : geminiValidation.status === "offline"
+                  ? "Pass B: Unverified (Offline)"
+                  : "Pass B: Unverified";
+                return (
+                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${badgeCls}`}>
+                    {label}
+                  </span>
+                );
+              })()}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="flex flex-col gap-1">
-                <span className="flex items-center gap-1 font-semibold text-neutral-200">
-                  <KeyRound className="h-3 w-3 text-[#D4AF37]" />
-                  Gemini API Key (from aistudio.google.com)
-                </span>
-                <input
-                  type="password"
-                  value={pipelineSettings.geminiApiKey}
-                  onChange={(e) =>
-                    onUpdatePipelineSettings({ ...pipelineSettings, geminiApiKey: e.target.value })
-                  }
-                  placeholder="AIza..."
-                  className="rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 font-mono text-xs text-white focus:border-[#D4AF37] focus:outline-none"
-                />
+              {/* Gemini API Key with explicit Save + live validation badge */}
+              <div className="flex flex-col gap-1.5 rounded-lg border border-neutral-800 bg-neutral-900/50 p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1 font-semibold text-neutral-200">
+                    <KeyRound className="h-3 w-3 text-blue-400" />
+                    Gemini API Key
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {geminiSavedFlash && (
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-400">
+                        <Check className="h-3 w-3" /> Saved
+                      </span>
+                    )}
+                    {geminiValidation.status === "validating" && (
+                      <span className="rounded bg-neutral-800 px-1.5 py-0.5 text-[9px] font-semibold text-blue-300">
+                        Validating...
+                      </span>
+                    )}
+                    {geminiValidation.status === "valid" && (
+                      <span className="rounded bg-emerald-950 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300 border border-emerald-600/50">
+                        Valid
+                      </span>
+                    )}
+                    {geminiValidation.status === "invalid" && (
+                      <span className="rounded bg-red-950 px-1.5 py-0.5 text-[9px] font-bold text-red-300 border border-red-600/50">
+                        Invalid
+                      </span>
+                    )}
+                    {geminiValidation.status === "offline" && (
+                      <span className="rounded bg-amber-950 px-1.5 py-0.5 text-[9px] font-bold text-amber-300 border border-amber-600/50">
+                        No network
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="password"
+                    value={geminiKeyDraft}
+                    onChange={(e) => setGeminiKeyDraft(e.target.value)}
+                    onBlur={() => {
+                      if (geminiKeyDraft.trim() !== pipelineSettings.geminiApiKey.trim()) {
+                        void onSaveAndValidateGeminiKey(geminiKeyDraft).then(() => {
+                          setGeminiSavedFlash(true);
+                          window.setTimeout(() => setGeminiSavedFlash(false), 2500);
+                        });
+                      }
+                    }}
+                    placeholder="AIza... (aistudio.google.com)"
+                    className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 font-mono text-xs text-neutral-100 focus:border-blue-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={geminiValidation.status === "validating"}
+                    onClick={() => {
+                      void onSaveAndValidateGeminiKey(geminiKeyDraft).then((res) => {
+                        setGeminiSavedFlash(true);
+                        window.setTimeout(() => setGeminiSavedFlash(false), 2500);
+                        setStatusMsg(`Gemini API key saved — ${res.message}`);
+                      });
+                    }}
+                    className="flex shrink-0 items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+                  >
+                    <Save className="h-3 w-3" />
+                    Save
+                  </button>
+                </div>
+                {geminiValidation.status === "invalid" && (
+                  <div className="text-[10px] text-red-400 break-words">
+                    Rejected: {geminiValidation.message}
+                  </div>
+                )}
+                {geminiValidation.status === "offline" && (
+                  <div className="text-[10px] text-amber-400">
+                    {geminiValidation.message}
+                  </div>
+                )}
                 <span className="text-[10px] text-neutral-500">
-                  Stored locally in app settings (never in code). Powers Pass B uncited scripture matching across all available church translations &amp; Gemini Audio.
+                  Stored only in local AppData config.json (never in code). Powers Pass B online reasoning &amp; Gemini Audio.
                 </span>
-              </label>
+              </div>
 
-              <label className="flex flex-col gap-1">
-                <span className="flex items-center gap-1 font-semibold text-neutral-200">
-                  <KeyRound className="h-3 w-3 text-neutral-400" />
-                  Deepgram API Key (Optional Streaming STT)
-                </span>
-                <input
-                  type="password"
-                  value={pipelineSettings.deepgramApiKey}
-                  onChange={(e) =>
-                    onUpdatePipelineSettings({ ...pipelineSettings, deepgramApiKey: e.target.value })
-                  }
-                  placeholder="dg_..."
-                  className="rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 font-mono text-xs text-white focus:border-[#D4AF37] focus:outline-none"
-                />
+              {/* Deepgram API Key with explicit Save + live validation badge */}
+              <div className="flex flex-col gap-1.5 rounded-lg border border-neutral-800 bg-neutral-900/50 p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1 font-semibold text-neutral-200">
+                    <KeyRound className="h-3 w-3 text-neutral-400" />
+                    Deepgram API Key
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {deepgramSavedFlash && (
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-400">
+                        <Check className="h-3 w-3" /> Saved
+                      </span>
+                    )}
+                    {deepgramValidation.status === "validating" && (
+                      <span className="rounded bg-neutral-800 px-1.5 py-0.5 text-[9px] font-semibold text-blue-300">
+                        Validating...
+                      </span>
+                    )}
+                    {deepgramValidation.status === "valid" && (
+                      <span className="rounded bg-emerald-950 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300 border border-emerald-600/50">
+                        Valid
+                      </span>
+                    )}
+                    {deepgramValidation.status === "invalid" && (
+                      <span className="rounded bg-red-950 px-1.5 py-0.5 text-[9px] font-bold text-red-300 border border-red-600/50">
+                        Invalid
+                      </span>
+                    )}
+                    {deepgramValidation.status === "offline" && (
+                      <span className="rounded bg-amber-950 px-1.5 py-0.5 text-[9px] font-bold text-amber-300 border border-amber-600/50">
+                        No network
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="password"
+                    value={deepgramKeyDraft}
+                    onChange={(e) => setDeepgramKeyDraft(e.target.value)}
+                    onBlur={() => {
+                      if (deepgramKeyDraft.trim() !== pipelineSettings.deepgramApiKey.trim()) {
+                        void onSaveAndValidateDeepgramKey(deepgramKeyDraft).then(() => {
+                          setDeepgramSavedFlash(true);
+                          window.setTimeout(() => setDeepgramSavedFlash(false), 2500);
+                        });
+                      }
+                    }}
+                    placeholder="dg_... (optional streaming STT)"
+                    className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 font-mono text-xs text-neutral-100 focus:border-blue-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={deepgramValidation.status === "validating"}
+                    onClick={() => {
+                      void onSaveAndValidateDeepgramKey(deepgramKeyDraft).then((res) => {
+                        setDeepgramSavedFlash(true);
+                        window.setTimeout(() => setDeepgramSavedFlash(false), 2500);
+                        setStatusMsg(`Deepgram API key saved — ${res.message}`);
+                      });
+                    }}
+                    className="flex shrink-0 items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+                  >
+                    <Save className="h-3 w-3" />
+                    Save
+                  </button>
+                </div>
+                {deepgramValidation.status === "invalid" && (
+                  <div className="text-[10px] text-red-400 break-words">
+                    Rejected: {deepgramValidation.message}
+                  </div>
+                )}
+                {deepgramValidation.status === "offline" && (
+                  <div className="text-[10px] text-amber-400">
+                    {deepgramValidation.message}
+                  </div>
+                )}
                 <span className="text-[10px] text-neutral-500">
-                  Optional ultra-low-latency online STT; automatically fails over to Offline Whisper if internet drops.
+                  Optional low-latency online STT; automatically fails over to Offline Whisper if internet drops.
                 </span>
-              </label>
+              </div>
             </div>
 
             {/* API.Bible Licensed Translation Key (PRD Section 06) */}
             <div className="rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 font-semibold text-neutral-200">
-                  <KeyRound className="h-3.5 w-3.5 text-[#D4AF37]" />
+                  <KeyRound className="h-3.5 w-3.5 text-blue-400" />
                   API.Bible Key (Licensed English &amp; Nigerian Translations)
                 </span>
                 <span className="text-[10px] text-neutral-400">
@@ -672,13 +886,18 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                   value={apiBibleKeyInput}
                   onChange={(e) => setApiBibleKeyInput(e.target.value)}
                   placeholder="Paste API.Bible key (stored locally, never in code)"
-                  className="flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-1.5 font-mono text-xs text-white focus:border-[#D4AF37] focus:outline-none"
+                  className="flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-1.5 font-mono text-xs text-white focus:border-blue-500 focus:outline-none"
                 />
                 <button
                   type="button"
                   disabled={apiBibleTesting}
                   onClick={() => {
                     saveApiBibleKey(apiBibleKeyInput);
+                    void tauriSetAppApiKeys({
+                      geminiApiKey: pipelineSettings.geminiApiKey,
+                      deepgramApiKey: pipelineSettings.deepgramApiKey,
+                      apiBibleKey: apiBibleKeyInput.trim(),
+                    }).catch(() => {});
                     if (!apiBibleKeyInput.trim()) {
                       bibleStore.applyApiBibleCatalog({}, false);
                       setStatusMsg("API.Bible key cleared. Bundled & cached translations remain offline.");
@@ -699,7 +918,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                       })
                       .finally(() => setApiBibleTesting(false));
                   }}
-                  className="rounded-lg bg-[#D4AF37] px-3 py-1.5 text-[11px] font-bold text-[#24060F] hover:bg-[#e5c351] disabled:opacity-50"
+                  className="rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-blue-500 disabled:opacity-50"
                 >
                   {apiBibleTesting ? "Checking..." : "Save & Sync Catalog"}
                 </button>
@@ -717,7 +936,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                   onChange={(e) =>
                     onUpdatePipelineSettings({ ...pipelineSettings, passBEnabled: e.target.checked })
                   }
-                  className="accent-[#D4AF37]"
+                  className="accent-blue-500"
                 />
                 Enable Pass B Uncited Scripture Detection (stays silent below{" "}
                 {Math.round(pipelineSettings.passBConfidenceThreshold * 100)}% confidence or without a Gemini key)
@@ -731,7 +950,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                   Offline whisper.cpp Models (saved in Data Library\models\)
                 </span>
                 <span className="text-[10px] text-neutral-400">
-                  Selected: <strong className="text-[#F0D78C]">{pipelineSettings.whisperModel}</strong>
+                  Selected: <strong className="text-blue-300">{pipelineSettings.whisperModel}</strong>
                 </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -743,12 +962,12 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                       key={m.id}
                       className={`rounded-lg border p-2 flex flex-col justify-between gap-1.5 ${
                         selected
-                          ? "border-[#D4AF37]/70 bg-[#4A0E1E]/40"
+                          ? "border-blue-500/70 bg-blue-950/30"
                           : "border-neutral-800 bg-neutral-900/50"
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="font-mono font-bold text-[#FBF7F0]">{m.id}</span>
+                        <span className="font-mono font-bold text-neutral-100">{m.id}</span>
                         <span className="text-[10px] text-neutral-400">{m.sizeMb} MB</span>
                       </div>
                       <div className="flex items-center justify-between gap-1">
@@ -762,7 +981,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                           }
                           className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
                             selected
-                              ? "bg-[#D4AF37] text-[#24060F]"
+                              ? "bg-blue-600 text-white"
                               : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
                           }`}
                         >
@@ -787,7 +1006,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                                 })
                                 .finally(() => setDownloadingModelId(null));
                             }}
-                            className="rounded border border-[#D4AF37]/50 bg-neutral-900 px-2 py-0.5 text-[10px] font-semibold text-[#F0D78C] hover:bg-neutral-800 disabled:opacity-50"
+                            className="rounded border border-blue-500/50 bg-neutral-900 px-2 py-0.5 text-[10px] font-semibold text-blue-300 hover:bg-neutral-800 disabled:opacity-50"
                           >
                             {isDownloading ? "Downloading..." : "Download"}
                           </button>
@@ -805,14 +1024,14 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
           {/* 1. LAN Phone / Tablet Remote */}
           <section className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="flex items-center gap-2 font-bold text-[#F0D78C]">
+              <span className="flex items-center gap-2 font-bold text-blue-300">
                 <Smartphone className="h-4 w-4" />
                 Phone / Tablet Remote (Hall Wi-Fi)
               </span>
               <button
                 type="button"
                 onClick={() => window.open(browserRemoteUrl, "jcl-remote", "width=420,height=780")}
-                className="flex items-center gap-1 rounded-lg bg-[#D4AF37] px-2.5 py-1 text-[11px] font-bold text-[#24060F]"
+                className="flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
                 Open Remote Deck
@@ -825,7 +1044,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
               <input
                 readOnly
                 value={isTauriRuntime() && remoteInfo ? remoteInfo.remote_url : browserRemoteUrl}
-                className="flex-1 rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-1.5 font-mono text-xs text-[#FBF7F0]"
+                className="flex-1 rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-1.5 font-mono text-xs text-neutral-100"
               />
               <button
                 type="button"
@@ -866,7 +1085,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
           {/* 2. Church Data Backup & Restore */}
           <section className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="flex items-center gap-2 font-bold text-[#F0D78C]">
+              <span className="flex items-center gap-2 font-bold text-blue-300">
                 <Database className="h-4 w-4" />
                 Local Church Backup &amp; Restore
               </span>
@@ -878,12 +1097,12 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
               <button
                 type="button"
                 onClick={handleExportJsonBackup}
-                className="flex items-center gap-1.5 rounded-lg bg-[#D4AF37] px-3 py-1.5 font-bold text-[#24060F]"
+                className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 font-bold text-white"
               >
                 <Download className="h-3.5 w-3.5" />
                 Export Church Backup (.json)
               </button>
-              <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 font-medium text-neutral-200 hover:border-[#D4AF37]/50">
+              <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 font-medium text-neutral-200 hover:border-blue-500/50">
                 <Upload className="h-3.5 w-3.5" />
                 Restore from Backup
                 <input
@@ -899,9 +1118,9 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                   onClose();
                   onOpenEasyWorshipImport();
                 }}
-                className="flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/50 bg-[#4A0E1E]/70 px-3 py-1.5 font-bold text-[#FBF7F0] hover:bg-[#4A0E1E]"
+                className="flex items-center gap-1.5 rounded-lg border border-blue-500/50 bg-blue-950/50 px-3 py-1.5 font-bold text-neutral-100 hover:bg-blue-600/30"
               >
-                <Database className="h-3.5 w-3.5 text-[#D4AF37]" />
+                <Database className="h-3.5 w-3.5 text-blue-400" />
                 Import from EasyWorship 7
               </button>
             </div>
@@ -927,7 +1146,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
           {/* 4. Editable Keyboard Shortcuts (PRD v1.3) */}
           <section className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-4 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="flex items-center gap-2 font-bold text-[#F0D78C]">
+              <span className="flex items-center gap-2 font-bold text-blue-300">
                 <Keyboard className="h-4 w-4" />
                 Editable Keyboard Shortcuts (Synced to Printed Operator Card)
               </span>
@@ -960,8 +1179,8 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                       onClick={() => setCapturingAction(isCapturing ? null : meta.id)}
                       className={`shrink-0 rounded px-2.5 py-1 font-mono text-[11px] font-bold transition ${
                         isCapturing
-                          ? "bg-[#D4AF37] text-[#24060F] animate-pulse"
-                          : "border border-neutral-700 bg-neutral-950 text-[#F0D78C] hover:border-[#D4AF37]"
+                          ? "bg-blue-600 text-white animate-pulse"
+                          : "border border-neutral-700 bg-neutral-950 text-blue-300 hover:border-blue-500"
                       }`}
                     >
                       {isCapturing ? "Press key..." : shortcutMap[meta.id]}
@@ -975,16 +1194,16 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
           {/* 3. Printable Volunteer Operator Card + Sunday Readiness Checklist */}
           <section className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="flex items-center gap-2 font-bold text-[#F0D78C]">
+              <span className="flex items-center gap-2 font-bold text-blue-300">
                 <ShieldCheck className="h-4 w-4" />
                 v1 Sunday Readiness Checklist ({checkedCount}/{ACCEPTANCE_ITEMS.length})
               </span>
               <button
                 type="button"
                 onClick={() => window.open(printableCardUrl, "jcl-card", "width=900,height=980")}
-                className="flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/50 bg-[#4A0E1E]/70 px-3 py-1 text-[11px] font-bold text-[#FBF7F0] hover:bg-[#4A0E1E]"
+                className="flex items-center gap-1.5 rounded-lg border border-blue-500/50 bg-blue-950/50 px-3 py-1 text-[11px] font-bold text-neutral-100 hover:bg-blue-600/30"
               >
-                <Printer className="h-3.5 w-3.5 text-[#D4AF37]" />
+                <Printer className="h-3.5 w-3.5 text-blue-400" />
                 Print 1-Page Operator Card
               </button>
             </div>
@@ -998,7 +1217,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                     type="checkbox"
                     checked={Boolean(checks[item.id])}
                     onChange={() => toggleCheck(item.id)}
-                    className="accent-[#D4AF37]"
+                    className="accent-blue-500"
                   />
                   <span
                     className={

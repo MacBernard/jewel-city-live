@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, FolderOpen, HardDrive } from "lucide-react";
 import { LibraryFolderProbe, LibraryInfo } from "../lib/librarySettings";
 import {
@@ -99,10 +99,10 @@ export const FirstLaunchLibraryModal: React.FC<FirstLaunchLibraryModalProps> = (
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-[#D4AF37]/50 bg-neutral-900 shadow-2xl">
-        <div className="border-b border-neutral-800 bg-[#24060F] px-5 py-4">
-          <div className="flex items-center gap-2 text-sm font-bold tracking-wider text-[#F0D78C] uppercase">
-            <HardDrive className="h-4 w-4 text-[#D4AF37]" />
+      <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-blue-500/50 bg-neutral-900 shadow-2xl">
+        <div className="border-b border-neutral-800 bg-neutral-950 px-5 py-4">
+          <div className="flex items-center gap-2 text-sm font-bold tracking-wider text-blue-300 uppercase">
+            <HardDrive className="h-4 w-4 text-blue-400" />
             Welcome to Jewel City Live — Choose Your Data Library
           </div>
           <p className="mt-1 text-xs text-neutral-300">
@@ -123,7 +123,7 @@ export const FirstLaunchLibraryModal: React.FC<FirstLaunchLibraryModalProps> = (
                   setSelectedPath(initialInfo.defaultLibraryPath);
                   setErrorMsg(null);
                 }}
-                className="text-[11px] text-[#F0D78C] hover:underline"
+                className="text-[11px] text-blue-300 hover:underline"
               >
                 Use Default ({initialInfo.defaultLibraryPath})
               </button>
@@ -135,7 +135,7 @@ export const FirstLaunchLibraryModal: React.FC<FirstLaunchLibraryModalProps> = (
                   setSelectedPath(e.target.value);
                   setErrorMsg(null);
                 }}
-                className="flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono text-xs text-[#FBF7F0] focus:border-[#D4AF37] focus:outline-none"
+                className="flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono text-xs text-neutral-100 focus:border-blue-500 focus:outline-none"
               />
               {isTauriRuntime() && (
                 <button
@@ -144,7 +144,7 @@ export const FirstLaunchLibraryModal: React.FC<FirstLaunchLibraryModalProps> = (
                   disabled={busy}
                   className="flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 font-semibold text-neutral-100 hover:bg-neutral-700"
                 >
-                  <FolderOpen className="h-4 w-4 text-[#D4AF37]" />
+                  <FolderOpen className="h-4 w-4 text-blue-400" />
                   Pick Folder...
                 </button>
               )}
@@ -161,9 +161,9 @@ export const FirstLaunchLibraryModal: React.FC<FirstLaunchLibraryModalProps> = (
                 </div>
               ) : (
                 <div className="text-neutral-300">
-                  A fresh Jewel City Live library (<code className="text-[#F0D78C]">jewel_city_live.db</code>,{" "}
-                  <code className="text-[#F0D78C]">media\</code>,{" "}
-                  <code className="text-[#F0D78C]">backups\</code>) will be ready in this folder.
+                  A fresh Jewel City Live library (<code className="text-blue-300">jewel_city_live.db</code>,{" "}
+                  <code className="text-blue-300">media\</code>,{" "}
+                  <code className="text-blue-300">backups\</code>) will be ready in this folder.
                 </div>
               )}
               <div className="text-[11px] text-neutral-500">
@@ -203,7 +203,7 @@ export const FirstLaunchLibraryModal: React.FC<FirstLaunchLibraryModalProps> = (
               type="button"
               disabled={busy || (Boolean(probe?.drive.isRemovable) && !allowRemovable)}
               onClick={() => void handleConfirm()}
-              className="rounded-lg bg-[#D4AF37] px-5 py-2 text-xs font-bold text-[#24060F] hover:bg-[#e5c351] disabled:cursor-not-allowed disabled:opacity-45"
+              className="rounded-lg bg-blue-600 px-5 py-2 text-xs font-bold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45"
             >
               {busy
                 ? "Connecting Library..."

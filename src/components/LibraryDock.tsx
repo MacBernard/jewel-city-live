@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+﻿import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
@@ -45,7 +45,9 @@ import {
 import { CANONICAL_BOOKS, formatReferenceLabel, parseScriptureReference } from "../lib/bibleParser";
 import { AudioSignalTelemetry } from "../lib/pipeline/audioCapture";
 import { PipelineSettings } from "../lib/pipeline/pipelineSettings";
+import { ApiKeyValidationResult } from "../lib/pipeline/apiKeyValidator";
 import { PipelinePanel } from "./PipelinePanel";
+import { MediaLibraryView } from "./MediaLibraryView";
 import { AgenticPanel, LyricFollowMode } from "./AgenticPanel";
 import {
   autocompleteBibleBook,
@@ -64,6 +66,7 @@ interface LibraryDockProps {
   onTranslationChange: (code: string) => void;
   songs: Song[];
   media: MediaAsset[];
+  libraryPath: string | null;
   themes: ThemeConfig[];
   activeThemeId: string;
   themeAssignments: ThemeAssignments;
@@ -75,6 +78,10 @@ interface LibraryDockProps {
   auditLog: AuditLogEntry[];
   pipelineSettings: PipelineSettings;
   onUpdatePipelineSettings: (next: PipelineSettings) => void;
+  geminiValidation: ApiKeyValidationResult;
+  deepgramValidation: ApiKeyValidationResult;
+  onSaveAndValidateGeminiKey: (key: string) => Promise<ApiKeyValidationResult>;
+  onSaveAndValidateDeepgramKey: (key: string) => Promise<ApiKeyValidationResult>;
   pipelineStatusMsg: string;
   activeEngineLabel: string;
   telemetry: AudioSignalTelemetry;
@@ -89,7 +96,10 @@ interface LibraryDockProps {
   onSaveSong: (song: Song) => void;
   onDeleteSong: (id: string) => void;
   onAddMedia: (asset: MediaAsset) => void;
+  onUpdateMediaAsset: (asset: MediaAsset) => void;
+  onReplaceAllMedia: (assets: MediaAsset[]) => void;
   onDeleteMedia: (id: string) => void;
+  onPreviewMedia: (asset: MediaAsset) => void;
   onGoLiveMedia: (asset: MediaAsset) => void;
   onAddMediaToSchedule: (asset: MediaAsset) => void;
   onSelectDefaultTheme: (id: string) => void;
@@ -122,6 +132,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   onTranslationChange,
   songs,
   media,
+  libraryPath,
   themes,
   activeThemeId,
   themeAssignments,
@@ -133,6 +144,10 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   auditLog,
   pipelineSettings,
   onUpdatePipelineSettings,
+  geminiValidation,
+  deepgramValidation,
+  onSaveAndValidateGeminiKey,
+  onSaveAndValidateDeepgramKey,
   pipelineStatusMsg,
   activeEngineLabel,
   telemetry,
@@ -147,7 +162,10 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   onSaveSong,
   onDeleteSong,
   onAddMedia,
+  onUpdateMediaAsset,
+  onReplaceAllMedia,
   onDeleteMedia,
+  onPreviewMedia,
   onGoLiveMedia,
   onAddMediaToSchedule,
   onSelectDefaultTheme,
@@ -446,29 +464,6 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
     setEditingSong(null);
   };
 
-  const handleMediaFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files) return;
-    Array.from(files).forEach((file) => {
-      const isVideo = file.type.startsWith("video/");
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === "string") {
-          onAddMedia({
-            id: `media-${crypto.randomUUID()}`,
-            name: file.name,
-            folder: isVideo ? "Motion Loops" : "Images & Graphics",
-            kind: isVideo ? "video" : "image",
-            src: reader.result,
-            createdAt: new Date().toISOString(),
-          });
-        }
-      };
-      reader.readAsDataURL(file);
-    });
-    e.target.value = "";
-  };
-
   const tabs: { id: DockTab; label: string; icon: React.ReactNode }[] = [
     { id: "scripture", label: "Scripture", icon: <BookOpen className="h-3.5 w-3.5" /> },
     { id: "songs", label: `Songs (${songs.length})`, icon: <Music className="h-3.5 w-3.5" /> },
@@ -491,7 +486,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
               onClick={() => onTabChange(tab.id)}
               className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition whitespace-nowrap ${
                 activeTab === tab.id
-                  ? "border-[#D4AF37] text-[#F0D78C] bg-neutral-950/60"
+                  ? "border-blue-500 text-blue-300 bg-neutral-950/60"
                   : "border-transparent text-neutral-400 hover:text-neutral-200"
               }`}
             >
@@ -550,7 +545,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                 onChange={(e) => handleSelectTranslationFromDropdown(e.target.value)}
                 disabled={downloadProgress !== null}
                 title="Switch active Bible translation (Shortcut: T). Selecting an API.Bible translation downloads & caches it offline."
-                className="rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1.5 text-xs text-[#F0D78C] focus:border-[#D4AF37]/60 focus:outline-none disabled:opacity-60"
+                className="rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1.5 text-xs text-blue-300 focus:border-blue-500 focus:outline-none disabled:opacity-60"
               >
                 <optgroup label={`Offline Ready (${translations.length})`}>
                   {translations.map((t) => (
@@ -583,7 +578,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   type="checkbox"
                   checked={searchAllTranslations}
                   onChange={(e) => setSearchAllTranslations(e.target.checked)}
-                  className="accent-[#D4AF37]"
+                  className="accent-blue-500"
                 />
                 <span>All ({translations.length})</span>
               </label>
@@ -593,8 +588,8 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                 onClick={() => setShowTranslationManager((v) => !v)}
                 className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs transition ${
                   showTranslationManager
-                    ? "border-[#D4AF37] bg-[#4A0E1E]/60 text-[#F0D78C]"
-                    : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-[#D4AF37]/50 hover:text-white"
+                    ? "border-blue-500 bg-blue-950/40 text-blue-300"
+                    : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-blue-500/50 hover:text-white"
                 }`}
               >
                 <Globe className="h-3.5 w-3.5" />
@@ -603,13 +598,13 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             </div>
 
             {downloadProgress && (
-              <div className="rounded-lg border border-[#D4AF37]/50 bg-[#4A0E1E]/50 px-3 py-1.5 text-[11px] text-[#FBF7F0] space-y-1">
+              <div className="rounded-lg border border-blue-500/50 bg-blue-950/40 px-3 py-1.5 text-[11px] text-neutral-100 space-y-1">
                 <div className="flex items-center justify-between">
                   <span>
                     Caching <strong>{downloadProgress.code}</strong> offline —{" "}
                     {downloadProgress.currentBook}
                   </span>
-                  <span className="font-mono text-[#F0D78C]">
+                  <span className="font-mono text-blue-300">
                     {downloadProgress.completedChapters}/{downloadProgress.totalChapters} ch (
                     {Math.round(
                       (downloadProgress.completedChapters /
@@ -621,7 +616,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/50">
                   <div
-                    className="h-full bg-[#D4AF37] transition-all"
+                    className="h-full bg-blue-600 transition-all"
                     style={{
                       width: `${Math.round(
                         (downloadProgress.completedChapters /
@@ -635,7 +630,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             )}
 
             {translationMsg && (
-              <div className="text-[11px] text-[#F0D78C]">{translationMsg}</div>
+              <div className="text-[11px] text-blue-300">{translationMsg}</div>
             )}
 
             {/* === 18-TRANSLATION JEWEL CITY MANAGER (English + Hausa/Yoruba/Igbo/Pidgin + Recommended) === */}
@@ -643,7 +638,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
               <div className="flex flex-1 flex-col gap-2.5 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/50 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 pb-2.5">
                   <div>
-                    <div className="text-xs font-semibold text-[#F0D78C]">
+                    <div className="text-xs font-semibold text-blue-300">
                       Jewel City Church Translation Set (PRD v1.1 Locked)
                     </div>
                     <div className="text-[11px] text-neutral-400">
@@ -651,7 +646,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <KeyRound className="h-3.5 w-3.5 text-[#D4AF37]" />
+                    <KeyRound className="h-3.5 w-3.5 text-blue-400" />
                     <input
                       type="password"
                       value={apiBibleKey}
@@ -662,13 +657,13 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleTestApiBible()}
-                      className="rounded bg-[#D4AF37] px-2.5 py-1 text-[11px] font-bold text-[#24060F]"
+                      className="rounded bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white"
                     >
                       Save &amp; Test
                     </button>
                   </div>
                 </div>
-                {apiStatusMsg && <div className="text-[11px] text-[#F0D78C]">{apiStatusMsg}</div>}
+                {apiStatusMsg && <div className="text-[11px] text-blue-300">{apiStatusMsg}</div>}
 
                 {(
                   [
@@ -694,7 +689,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                                 status === "bundled" || status === "downloaded"
                                   ? "border-emerald-700/50 bg-emerald-950/20"
                                   : status === "ready_to_download"
-                                  ? "border-[#D4AF37]/40 bg-[#4A0E1E]/25"
+                                  ? "border-blue-500/40 bg-blue-950/30"
                                   : status === "unavailable"
                                   ? "border-neutral-800/80 bg-neutral-950/50 opacity-85"
                                   : "border-neutral-800 bg-neutral-950/70"
@@ -702,7 +697,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                             >
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-1">
-                                  <span className="font-bold text-[#FBF7F0]">{item.code}</span>
+                                  <span className="font-bold text-neutral-100">{item.code}</span>
                                   <span className="rounded bg-neutral-800 px-1 py-0.2 text-[9px] text-neutral-300">
                                     {item.languageLabel}
                                   </span>
@@ -717,7 +712,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                                     </span>
                                   )}
                                   {status === "ready_to_download" && (
-                                    <span className="rounded bg-[#D4AF37]/25 px-1 py-0.2 text-[9px] font-semibold text-[#F0D78C]">
+                                    <span className="rounded bg-blue-950/50 px-1 py-0.2 text-[9px] font-semibold text-blue-300">
                                       API.BIBLE READY
                                     </span>
                                   )}
@@ -752,7 +747,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                                     }}
                                     className={`rounded px-2 py-1 text-[10px] font-bold ${
                                       translation === item.code
-                                        ? "bg-[#D4AF37] text-[#24060F]"
+                                        ? "bg-blue-600 text-white"
                                         : "bg-neutral-800 text-neutral-200 hover:bg-neutral-700"
                                     }`}
                                   >
@@ -765,7 +760,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                                         type="button"
                                         disabled={downloadProgress !== null}
                                         onClick={() => void handleDownloadApiTranslation(item.code)}
-                                        className="flex items-center gap-1 rounded bg-[#D4AF37] px-2 py-1 text-[10px] font-bold text-[#24060F] hover:bg-[#e5c351] disabled:opacity-50"
+                                        className="flex items-center gap-1 rounded bg-blue-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-blue-500 disabled:opacity-50"
                                       >
                                         <Download className="h-3 w-3" />
                                         {isDownloadingThis ? "Caching..." : "Download"}
@@ -796,10 +791,10 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
 
             {/* Quick parsed reference banner */}
             {parsedQuickScripture && (
-              <div className="flex items-center justify-between rounded-lg border border-[#D4AF37]/40 bg-[#4A0E1E]/40 px-3 py-1.5 text-xs">
-                <span className="font-medium text-[#FBF7F0]">
+              <div className="flex items-center justify-between rounded-lg border border-blue-500/40 bg-blue-950/30 px-3 py-1.5 text-xs">
+                <span className="font-medium text-neutral-100">
                   Quick Match:{" "}
-                  <strong className="text-[#D4AF37]">
+                  <strong className="text-blue-400">
                     {formatReferenceLabel(
                       parsedQuickScripture.book,
                       parsedQuickScripture.chapter,
@@ -836,7 +831,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         translation,
                       })
                     }
-                    className="rounded bg-[#D4AF37] px-2.5 py-1 text-[11px] font-bold text-[#24060F] hover:bg-[#e5c14d]"
+                    className="rounded bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-500"
                   >
                     Go Live
                   </button>
@@ -877,10 +872,10 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         translation: hit.translation,
                       });
                     }}
-                    className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-neutral-800/80 bg-neutral-900/60 px-3 py-2 hover:border-[#D4AF37]/40"
+                    className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-neutral-800/80 bg-neutral-900/60 px-3 py-2 hover:border-blue-500/40"
                   >
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#F0D78C]">
+                      <div className="text-xs font-semibold text-blue-300">
                         {hit.book} {hit.chapter}:{hit.verse} ({hit.translation})
                       </div>
                       <div className="truncate text-xs text-neutral-300">{hit.text}</div>
@@ -915,7 +910,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                             translation: hit.translation,
                           })
                         }
-                        className="rounded bg-[#D4AF37] px-2 py-1 text-[11px] font-bold text-[#24060F]"
+                        className="rounded bg-blue-600 px-2 py-1 text-[11px] font-bold text-white"
                       >
                         Live
                       </button>
@@ -946,7 +941,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                       }}
                       className={`block w-full rounded px-2 py-1 text-left text-xs transition ${
                         selectedBook === b.canonical
-                          ? "bg-[#4A0E1E] font-semibold text-[#F0D78C]"
+                          ? "bg-blue-950/50 font-semibold text-blue-300"
                           : "text-neutral-300 hover:bg-neutral-800"
                       }`}
                     >
@@ -979,7 +974,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         }}
                         className={`rounded py-1 text-center text-xs ${
                           selectedChapter === ch
-                            ? "bg-[#D4AF37] font-bold text-[#24060F]"
+                            ? "bg-blue-600 font-bold text-white"
                             : "bg-neutral-800/80 text-neutral-300 hover:bg-neutral-700"
                         }`}
                       >
@@ -1008,7 +1003,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         })
                       }
                       title="Drag onto Schedule or Preview Monitor"
-                      className="cursor-grab font-semibold text-[#F0D78C] hover:underline active:cursor-grabbing"
+                      className="cursor-grab font-semibold text-blue-300 hover:underline active:cursor-grabbing"
                     >
                       ⋮⋮ {formatReferenceLabel(selectedBook, selectedChapter, verseStart, verseEnd)} (
                       {translation})
@@ -1043,7 +1038,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                             translation,
                           })
                         }
-                        className="rounded bg-[#D4AF37] px-2.5 py-0.5 text-[11px] font-bold text-[#24060F] hover:bg-[#e5c14d]"
+                        className="rounded bg-blue-600 px-2.5 py-0.5 text-[11px] font-bold text-white hover:bg-blue-500"
                       >
                         Go Live
                       </button>
@@ -1106,11 +1101,11 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                           }
                           className={`flex w-full items-start gap-2 rounded px-2 py-1.5 text-left text-xs transition ${
                             inRange
-                              ? "bg-[#4A0E1E]/80 text-[#FBF7F0] border border-[#D4AF37]/40"
+                              ? "bg-blue-950/50 text-neutral-100 border border-blue-500/40"
                               : "text-neutral-300 hover:bg-neutral-800/80"
                           }`}
                         >
-                          <span className="w-5 shrink-0 font-mono text-[11px] font-bold text-[#D4AF37]">
+                          <span className="w-5 shrink-0 font-mono text-[11px] font-bold text-blue-400">
                             {v.verse}
                           </span>
                           <span className="leading-relaxed">{v.text}</span>
@@ -1132,7 +1127,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             {editingSong ? (
               <div className="flex flex-1 flex-col gap-2 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/70 p-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[#F0D78C]">
+                  <span className="text-xs font-semibold text-blue-300">
                     {editingSong.id ? "Edit Song" : "New Song / Import Lyrics"}
                   </span>
                   <div className="flex gap-2">
@@ -1146,7 +1141,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                     <button
                       type="button"
                       onClick={handleSaveSongForm}
-                      className="rounded bg-[#D4AF37] px-3 py-1 text-xs font-bold text-[#24060F]"
+                      className="rounded bg-blue-600 px-3 py-1 text-xs font-bold text-white"
                     >
                       Save Song
                     </button>
@@ -1176,7 +1171,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   value={editingSong.lyricsText}
                   onChange={(e) => setEditingSong({ ...editingSong, lyricsText: e.target.value })}
                   placeholder={"[Verse 1]\nLine one...\nLine two...\n\n[Chorus]\nChorus lines separated by blank lines become separate slides..."}
-                  className="flex-1 min-h-[100px] rounded border border-neutral-700 bg-neutral-950 p-2.5 font-mono text-xs text-neutral-200 focus:border-[#D4AF37]/60 focus:outline-none"
+                  className="flex-1 min-h-[100px] rounded border border-neutral-700 bg-neutral-950 p-2.5 font-mono text-xs text-neutral-200 focus:border-blue-500 focus:outline-none"
                 />
               </div>
             ) : (
@@ -1188,7 +1183,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                       value={songQuery}
                       onChange={(e) => setSongQuery(e.target.value)}
                       placeholder="Search songs by title, lyrics, author, or tag..."
-                      className="w-full rounded-lg border border-neutral-800 bg-neutral-900 py-1.5 pl-8 pr-3 text-xs text-white placeholder-neutral-500 focus:border-[#D4AF37]/60 focus:outline-none"
+                      className="w-full rounded-lg border border-neutral-800 bg-neutral-900 py-1.5 pl-8 pr-3 text-xs text-white placeholder-neutral-500 focus:border-blue-500 focus:outline-none"
                     />
                   </div>
                   <button
@@ -1201,7 +1196,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         lyricsText: "",
                       })
                     }
-                    className="flex items-center gap-1 rounded-lg bg-[#D4AF37] px-3 py-1.5 text-xs font-bold text-[#24060F] hover:bg-[#e5c14d]"
+                    className="flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-500"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     New Song
@@ -1223,8 +1218,8 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                       title="Click to preview • Double-click for Live • Drag into Schedule or Preview Monitor"
                       className={`flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2 transition active:cursor-grabbing ${
                         isPreviewed
-                          ? "border-[#D4AF37]/70 bg-[#4A0E1E]/60"
-                          : "border-neutral-800/80 bg-neutral-900/60 hover:border-[#D4AF37]/40"
+                          ? "border-blue-500/70 bg-blue-950/40"
+                          : "border-neutral-800/80 bg-neutral-900/60 hover:border-blue-500/40"
                       }`}
                     >
                       <div className="min-w-0">
@@ -1266,7 +1261,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         <button
                           type="button"
                           onClick={() => onGoLiveSong(song)}
-                          className="rounded bg-[#D4AF37] px-2.5 py-1 text-[11px] font-bold text-[#24060F]"
+                          className="rounded bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white"
                         >
                           Live
                         </button>
@@ -1288,80 +1283,20 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
           </div>
         )}
 
-        {/* === MEDIA TAB === */}
+        {/* === MEDIA TAB (Virtualized, Lazy-Loaded, Categorized + Feeds + Re-index) === */}
         {activeTab === "media" && (
-          <div className="flex h-full flex-col gap-2 overflow-hidden">
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-neutral-400">
-                Local images &amp; motion video backgrounds (100% offline).
-              </span>
-              <label className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#D4AF37] px-3 py-1.5 text-xs font-bold text-[#24060F] hover:bg-[#e5c14d]">
-                <Upload className="h-3.5 w-3.5" />
-                Import Media
-                <input
-                  type="file"
-                  accept="image/*,video/*"
-                  multiple
-                  onChange={handleMediaFileUpload}
-                  className="hidden"
-                />
-              </label>
-            </div>
-
-            {media.length === 0 ? (
-              <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-neutral-800 text-xs text-neutral-500">
-                No media imported yet. Click "Import Media" to add sermon slides, church graphics, or motion loops.
-              </div>
-            ) : (
-              <div className="grid flex-1 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 overflow-y-auto pr-1">
-                {media.map((asset) => (
-                  <div
-                    key={asset.id}
-                    draggable
-                    onDragStart={(e) =>
-                      startLibraryDrag(e, { source: "library", kind: "media", mediaId: asset.id })
-                    }
-                    title="Drag into Schedule or onto Preview Monitor"
-                    className="group relative flex cursor-grab flex-col overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900 active:cursor-grabbing"
-                  >
-                    <div className="aspect-video w-full bg-black overflow-hidden">
-                      {asset.kind === "video" ? (
-                        <video src={asset.src} muted className="h-full w-full object-cover" />
-                      ) : (
-                        <img src={asset.src} alt={asset.name} className="h-full w-full object-cover" />
-                      )}
-                    </div>
-                    <div className="flex items-center justify-between gap-1 px-2 py-1.5">
-                      <span className="truncate text-[11px] text-neutral-300">{asset.name}</span>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onAddMediaToSchedule(asset)}
-                          className="rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] text-neutral-200"
-                        >
-                          +
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onGoLiveMedia(asset)}
-                          className="rounded bg-[#D4AF37] px-1.5 py-0.5 text-[10px] font-bold text-[#24060F]"
-                        >
-                          Live
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteMedia(asset.id)}
-                          className="text-neutral-500 hover:text-red-400"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <MediaLibraryView
+            media={media}
+            libraryPath={libraryPath}
+            onImportMedia={onAddMedia}
+            onUpdateMediaAsset={onUpdateMediaAsset}
+            onReplaceAllMedia={onReplaceAllMedia}
+            onDeleteMedia={onDeleteMedia}
+            onAddMediaToSchedule={onAddMediaToSchedule}
+            onPreviewMedia={onPreviewMedia}
+            onGoLiveMedia={onGoLiveMedia}
+            startLibraryDrag={startLibraryDrag}
+          />
         )}
 
         {/* === THEMES TAB (SEPARATE THEME SETS PER ITEM TYPE — PRD v1.3) === */}
@@ -1370,7 +1305,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             {/* Left: Per-Item-Type Theme Assignment + Theme Presets */}
             <div className="col-span-5 flex flex-col gap-2 overflow-y-auto pr-1">
               <div className="rounded-lg border border-neutral-800 bg-neutral-900/70 p-2 space-y-1.5">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-[#F0D78C]">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-blue-300">
                   Default Theme Per Item Type
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 text-[11px]">
@@ -1416,7 +1351,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                     onClick={() => onSelectDefaultTheme(t.id)}
                     className={`flex w-full items-center gap-2 rounded-lg border p-1.5 text-left transition ${
                       t.id === activeThemeId
-                        ? "border-[#D4AF37] bg-[#4A0E1E]/40"
+                        ? "border-blue-500 bg-blue-950/30"
                         : "border-neutral-800 bg-neutral-900/60 hover:border-neutral-700"
                     }`}
                   >
@@ -1440,7 +1375,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             {/* Right: Per-Item-Type Typography, Colour, Alignment & Background Editor */}
             <div className="col-span-7 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/50 p-3 space-y-2.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-[#F0D78C]">
+                <span className="font-semibold text-blue-300">
                   Edit: {activeTheme.name}
                 </span>
                 <div className="flex items-center gap-0.5 rounded-md bg-neutral-950 p-0.5 border border-neutral-800">
@@ -1451,7 +1386,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                       onClick={() => setThemeEditKind(k)}
                       className={`rounded px-2 py-0.5 text-[10px] font-bold capitalize ${
                         themeEditKind === k
-                          ? "bg-[#D4AF37] text-[#24060F]"
+                          ? "bg-blue-600 text-white"
                           : "text-neutral-400 hover:text-white"
                       }`}
                     >
@@ -1605,7 +1540,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             {/* Congregation Urgent Alert */}
             <div className="col-span-12 md:col-span-5 rounded-lg border border-neutral-800 bg-neutral-900/60 p-3 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#F0D78C]">
+                <span className="text-xs font-semibold text-blue-300">
                   Urgent Congregation Alert (All Screens)
                 </span>
                 {congregationAlert && (
@@ -1645,14 +1580,14 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                     });
                     setAlertInput("");
                   }}
-                  className="flex items-center gap-1 rounded bg-[#D4AF37] px-2.5 py-1.5 text-xs font-bold text-[#24060F]"
+                  className="flex items-center gap-1 rounded bg-blue-600 px-2.5 py-1.5 text-xs font-bold text-white"
                 >
                   <Send className="h-3.5 w-3.5" />
                   Push
                 </button>
               </div>
               {congregationAlert && (
-                <div className="rounded bg-[#4A0E1E]/70 px-2.5 py-1.5 text-xs text-[#FBF7F0]">
+                <div className="rounded bg-blue-950/50 px-2.5 py-1.5 text-xs text-neutral-100">
                   Active: {congregationAlert.message}
                 </div>
               )}
@@ -1698,7 +1633,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                 </button>
               </div>
               {stageNote && (
-                <div className="rounded bg-neutral-800 px-2.5 py-1.5 text-xs text-[#F0D78C]">
+                <div className="rounded bg-neutral-800 px-2.5 py-1.5 text-xs text-blue-300">
                   On Stage: {stageNote.message}
                 </div>
               )}
@@ -1708,7 +1643,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             <div className="col-span-12 md:col-span-3 rounded-lg border border-neutral-800 bg-neutral-900/60 p-3 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1 text-xs font-semibold text-neutral-200">
-                  <Timer className="h-3.5 w-3.5 text-[#D4AF37]" />
+                  <Timer className="h-3.5 w-3.5 text-blue-400" />
                   Stage Timer
                 </span>
                 {stageTimer && (
@@ -1744,7 +1679,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                       running: true,
                     })
                   }
-                  className="flex-1 rounded bg-[#D4AF37] px-2 py-1 text-xs font-bold text-[#24060F]"
+                  className="flex-1 rounded bg-blue-600 px-2 py-1 text-xs font-bold text-white"
                 >
                   Start
                 </button>
@@ -1758,6 +1693,10 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
           <PipelinePanel
             settings={pipelineSettings}
             onUpdateSettings={onUpdatePipelineSettings}
+            geminiValidation={geminiValidation}
+            deepgramValidation={deepgramValidation}
+            onSaveAndValidateGeminiKey={onSaveAndValidateGeminiKey}
+            onSaveAndValidateDeepgramKey={onSaveAndValidateDeepgramKey}
             statusMessage={pipelineStatusMsg}
             activeEngineLabel={activeEngineLabel}
             telemetry={telemetry}

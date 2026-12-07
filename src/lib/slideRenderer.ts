@@ -11,6 +11,7 @@ import {
 import { bibleStore } from "./bibleStore";
 import { formatReferenceLabel } from "./bibleParser";
 import { JEWEL_CITY_ROYAL_THEME } from "./storage";
+import { resolveMediaAssetUrl, resolveMediaThumbUrl } from "./mediaLibrary";
 
 export const DEFAULT_THEME_ASSIGNMENTS: ThemeAssignments = {
   song: JEWEL_CITY_ROYAL_THEME.id,
@@ -185,7 +186,8 @@ export function renderScheduleItemSlides(
   songs: Song[],
   media: MediaAsset[],
   themes: ThemeConfig[],
-  defaultThemeOrAssignments: ThemeConfig | ThemeAssignments = JEWEL_CITY_ROYAL_THEME
+  defaultThemeOrAssignments: ThemeConfig | ThemeAssignments = JEWEL_CITY_ROYAL_THEME,
+  libraryPath: string | null = null
 ): RenderedSlide[] {
   const isAssignments =
     "song" in defaultThemeOrAssignments &&
@@ -231,8 +233,9 @@ export function renderScheduleItemSlides(
         kind: "media",
         label: asset?.name ?? item.title,
         body: "",
-        mediaSrc: asset?.src,
+        mediaSrc: asset ? resolveMediaAssetUrl(asset, libraryPath) : undefined,
         mediaKind: asset?.kind ?? "image",
+        mediaPosterSrc: asset ? resolveMediaThumbUrl(asset, libraryPath) ?? undefined : undefined,
         theme,
       },
     ];

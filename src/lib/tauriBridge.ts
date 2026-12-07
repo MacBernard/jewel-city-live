@@ -1,5 +1,5 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { AuditLogEntry, DisplayInfo, RemoteServerInfo } from "../types/domain";
+import { AuditLogEntry, DisplayInfo, MediaAsset, RemoteServerInfo } from "../types/domain";
 import { EwDryRunReport, EwExecuteImportResult } from "./ewImporter";
 import {
   browserPreviewCheckDrive,
@@ -329,4 +329,58 @@ export async function tauriWhisperDownloadModel(modelId: string): Promise<Whispe
     throw new Error("Whisper model downloads run inside the installed Windows .exe.");
   }
   return invoke<WhisperModelStatus>("whisper_download_model", { modelId });
+}
+
+export interface MediaReindexResult {
+  totalItems: number;
+  thumbnailsGenerated: number;
+  videoPostersGenerated: number;
+  pathsNormalized: number;
+  missingFiles: number;
+  assets: MediaAsset[];
+}
+
+export async function tauriMediaReindexThumbnails(): Promise<MediaReindexResult> {
+  if (!isTauriRuntime()) {
+    throw new Error("Native thumbnail re-indexing runs inside the Windows .exe.");
+  }
+  return invoke<MediaReindexResult>("media_reindex_thumbnails");
+}
+
+export async function tauriMediaPickFiles(): Promise<string[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<string[]>("media_pick_files");
+}
+
+export async function tauriMediaImportFiles(params: {
+  sourcePaths: string[];
+  folder?: string;
+  tags?: string[];
+}): Promise<MediaAsset[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<MediaAsset[]>("media_import_files", {
+    sourcePaths: params.sourcePaths,
+    folder: params.folder?.trim() ? params.folder.trim() : null,
+    tags: params.tags ?? [],
+  });
+}
+
+export interface LocalAppApiKeys {
+  geminiApiKey: string;
+  deepgramApiKey: string;
+  apiBibleKey: string;
+}
+
+export async function tauriGetAppApiKeys(): Promise<LocalAppApiKeys | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<LocalAppApiKeys>("app_config_get_api_keys");
+  } catch {
+    return null;
+  }
+}
+
+export async function tauriSetAppApiKeys(keys: LocalAppApiKeys): Promise<LocalAppApiKeys | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<LocalAppApiKeys>("app_config_set_api_keys", { keys });
 }

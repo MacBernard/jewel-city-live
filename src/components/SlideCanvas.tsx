@@ -1,6 +1,7 @@
 import React from "react";
 import { AlertBanner, OutputMode, RenderedSlide, ThemeStyleRule } from "../types/domain";
 import { JEWEL_CITY_ROYAL_THEME } from "../lib/storage";
+import { parseFeedEmbed } from "../lib/mediaLibrary";
 
 interface SlideCanvasProps {
   slide: RenderedSlide | null;
@@ -92,7 +93,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
 
   return (
     <div
-      className={`relative aspect-video w-full overflow-hidden select-none ${className}`}
+      className={`slide-canvas-preserve relative aspect-video w-full overflow-hidden select-none ${className}`}
       style={backgroundStyle()}
     >
       {/* Background Video if theme uses video */}
@@ -126,25 +127,115 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         />
       )}
 
-      {/* Media Slide (Full-bleed image or video) */}
-      {mode === "live" && slide?.kind === "media" && slide.mediaSrc && (
-        slide.mediaKind === "video" ? (
-          <video
-            src={slide.mediaSrc}
-            autoPlay
-            loop
-            muted={scale !== "fullscreen"}
-            playsInline
-            className="absolute inset-0 h-full w-full object-contain bg-black"
-          />
-        ) : (
+      {/* Media Slide (Image, Video, Live Feed, Audio, or Document) */}
+      {mode === "live" && slide?.kind === "media" && slide.mediaSrc && (() => {
+        if (slide.mediaKind === "video") {
+          return (
+            <video
+              src={slide.mediaSrc}
+              poster={slide.mediaPosterSrc}
+              autoPlay
+              loop
+              muted={scale !== "fullscreen"}
+              playsInline
+              className="absolute inset-0 h-full w-full object-contain bg-black"
+            />
+          );
+        }
+        if (slide.mediaKind === "feed") {
+          const embed = parseFeedEmbed(slide.mediaSrc, scale !== "fullscreen");
+          if (embed.kind === "video") {
+            return (
+              <video
+                src={embed.url}
+                autoPlay
+                muted={scale !== "fullscreen"}
+                playsInline
+                className="absolute inset-0 h-full w-full object-contain bg-black"
+              />
+            );
+          }
+          if (embed.kind === "mjpeg") {
+            return (
+              <img
+                src={embed.url}
+                alt={slide.label}
+                className="absolute inset-0 h-full w-full object-contain bg-black"
+              />
+            );
+          }
+          if (scale === "thumbnail" && embed.kind === "youtube" && embed.youtubeId) {
+            return (
+              <img
+                src={`https://i.ytimg.com/vi/${embed.youtubeId}/hqdefault.jpg`}
+                alt={slide.label}
+                className="absolute inset-0 h-full w-full object-cover bg-black"
+              />
+            );
+          }
+          return (
+            <iframe
+              src={embed.url}
+              title={slide.label}
+              allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+              allowFullScreen
+              className="absolute inset-0 h-full w-full border-0 bg-black"
+            />
+          );
+        }
+        if (slide.mediaKind === "audio") {
+          return (
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/85 p-[6%] text-center text-[#FBF7F0]">
+              <div
+                className="font-semibold tracking-wide"
+                style={{ fontSize: Math.max(11, Math.round(36 * scaleFactor)) }}
+              >
+                {slide.label}
+              </div>
+              <div
+                className="mt-1 uppercase tracking-widest text-[#D4AF37]"
+                style={{ fontSize: Math.max(8, Math.round(16 * scaleFactor)) }}
+              >
+                Audio Playback
+              </div>
+              {scale === "fullscreen" && (
+                <audio src={slide.mediaSrc} autoPlay className="hidden" />
+              )}
+            </div>
+          );
+        }
+        if (slide.mediaKind === "document") {
+          return slide.mediaPosterSrc ? (
+            <img
+              src={slide.mediaPosterSrc}
+              alt={slide.label}
+              className="absolute inset-0 h-full w-full object-contain bg-black"
+            />
+          ) : (
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-neutral-950 p-[6%] text-center text-[#FBF7F0]">
+              <div
+                className="font-semibold"
+                style={{ fontSize: Math.max(11, Math.round(36 * scaleFactor)) }}
+              >
+                {slide.label}
+              </div>
+              <div
+                className="mt-1 uppercase tracking-widest text-[#D4AF37]"
+                style={{ fontSize: Math.max(8, Math.round(16 * scaleFactor)) }}
+              >
+                Document
+              </div>
+            </div>
+          );
+        }
+        return (
           <img
             src={slide.mediaSrc}
             alt={slide.label}
             className="absolute inset-0 h-full w-full object-contain bg-black"
           />
-        )
-      )}
+        );
+      })()}
 
       {/* Logo Screen Mode (F3) */}
       {mode === "logo" && (

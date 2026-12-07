@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -16,6 +16,7 @@ import {
   Mic,
   MicOff,
   Monitor,
+  Moon,
   Music,
   Pencil,
   Plus,
@@ -25,6 +26,7 @@ import {
   Settings,
   Sparkles,
   Square,
+  Sun,
   Trash2,
   Tv,
   WifiOff,
@@ -77,10 +79,31 @@ import {
   saveCollectionItem,
 } from "../lib/storage";
 import {
+  tauriGetAppApiKeys,
   tauriLibraryGetInfo,
   tauriListDisplays,
   tauriOpenDisplay,
+  tauriSetAppApiKeys,
 } from "../lib/tauriBridge";
+import { loadApiBibleKey, saveApiBibleKey } from "../lib/apiBibleClient";
+import {
+  normalizeMediaAsset,
+  resolveMediaAssetUrl,
+  resolveMediaThumbUrl,
+} from "../lib/mediaLibrary";
+import {
+  ApiKeyValidationResult,
+  IDLE_KEY_VALIDATION,
+  validateDeepgramApiKey,
+  validateGeminiApiKey,
+} from "../lib/pipeline/apiKeyValidator";
+import {
+  applyUiThemeToDocument,
+  loadUiThemePreference,
+  ResolvedUiTheme,
+  saveUiThemePreference,
+  UiThemePreference,
+} from "../lib/uiTheme";
 import { LibraryInfo } from "../lib/librarySettings";
 import { SlideCanvas } from "../components/SlideCanvas";
 import { QuickJumpModal } from "../components/QuickJumpModal";
@@ -132,8 +155,21 @@ export const OperatorDeck: React.FC = () => {
   const [translation, setTranslation] = useState("KJV");
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
+  const [libraryPath, setLibraryPath] = useState<string | null>(null);
   const [firstLaunchInfo, setFirstLaunchInfo] = useState<LibraryInfo | null>(null);
   const [showFirstLaunchModal, setShowFirstLaunchModal] = useState(false);
+
+  // Professional Dark/Light Console Appearance (OS preference on first launch, remembered per operator)
+  const [uiThemePref, setUiThemePref] = useState<UiThemePreference>(() => loadUiThemePreference());
+  const [resolvedUiTheme, setResolvedUiTheme] = useState<ResolvedUiTheme>(() =>
+    applyUiThemeToDocument(loadUiThemePreference())
+  );
+
+  // Live API key validation states (Bug 9 — Pass B Armed only turns green after key validates)
+  const [geminiValidation, setGeminiValidation] =
+    useState<ApiKeyValidationResult>(IDLE_KEY_VALIDATION);
+  const [deepgramValidation, setDeepgramValidation] =
+    useState<ApiKeyValidationResult>(IDLE_KEY_VALIDATION);
 
   // Collections persisted to SQLite (Tauri) / localStorage (Browser)
   const [songs, setSongs] = useState<Song[]>(DEFAULT_SONGS);
@@ -223,6 +259,22 @@ export const OperatorDeck: React.FC = () => {
   const [newSlideBody, setNewSlideBody] = useState("");
   const [newSlideFooter, setNewSlideFooter] = useState("Jewel City Church Gombe");
 
+  // Apply console UI theme and listen to OS preference changes when set to "system"
+  useEffect(() => {
+    setResolvedUiTheme(applyUiThemeToDocument(uiThemePref));
+    if (uiThemePref !== "system" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const onChange = () => setResolvedUiTheme(applyUiThemeToDocument("system"));
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, [uiThemePref]);
+
+  const handleChangeUiThemePref = useCallback((pref: UiThemePreference) => {
+    setUiThemePref(pref);
+    saveUiThemePreference(pref);
+    setResolvedUiTheme(applyUiThemeToDocument(pref));
+  }, []);
+
   // Load bundled offline Bibles (KJV + ASV + BBE + WEB) + persisted collections on boot
   useEffect(() => {
     void (async () => {
@@ -236,15 +288,28 @@ export const OperatorDeck: React.FC = () => {
     })();
 
     void (async () => {
-      const [loadedSongs, loadedThemes, loadedSchedules, loadedMedia, loadedArchives, foundDisplays] =
-        await Promise.all([
-          loadCollection<Song>("songs", DEFAULT_SONGS),
-          loadCollection<ThemeConfig>("themes", DEFAULT_THEMES),
-          loadCollection<Schedule>("schedules", DEFAULT_SCHEDULES),
-          loadMediaAssets(),
-          loadCollection<SermonArchive>("sermon_archives", []),
-          tauriListDisplays(),
-        ]);
+      const [
+        loadedSongs,
+        loadedThemes,
+        loadedSchedules,
+        loadedMedia,
+        loadedArchives,
+        foundDisplays,
+        libInfo,
+        appKeys,
+      ] = await Promise.all([
+        loadCollection<Song>("songs", DEFAULT_SONGS),
+        loadCollection<ThemeConfig>("themes", DEFAULT_THEMES),
+        loadCollection<Schedule>("schedules", DEFAULT_SCHEDULES),
+        loadMediaAssets(),
+        loadCollection<SermonArchive>("sermon_archives", []),
+        tauriListDisplays(),
+        tauriLibraryGetInfo().catch(() => null),
+        tauriGetAppApiKeys(),
+      ]);
+
+      const activeLibPath = libInfo?.libraryPath ?? null;
+      setLibraryPath(activeLibPath);
 
       setSongs(loadedSongs);
       setThemes(loadedThemes);
@@ -258,18 +323,52 @@ export const OperatorDeck: React.FC = () => {
         setActiveScheduleId(matched.id);
         setSelectedItemIndex(Math.min(matched.activeItemIndex ?? 0, Math.max(0, matched.items.length - 1)));
       }
-      setMedia(loadedMedia);
+      setMedia(loadedMedia.map((m) => normalizeMediaAsset(m, activeLibPath)));
       setSermonArchives(loadedArchives);
       setDisplays(foundDisplays);
 
-      try {
-        const libInfo = await tauriLibraryGetInfo();
-        if (libInfo.firstRunPending) {
-          setFirstLaunchInfo(libInfo);
-          setShowFirstLaunchModal(true);
-        }
-      } catch {
-        // ignore in non-tauri environments
+      // Hydrate API keys from local AppData config.json if saved there and validate on startup
+      const currentSettings = loadPipelineSettings();
+      const mergedGemini = appKeys?.geminiApiKey || currentSettings.geminiApiKey;
+      const mergedDeepgram = appKeys?.deepgramApiKey || currentSettings.deepgramApiKey;
+      if (appKeys?.apiBibleKey && !loadApiBibleKey()) {
+        saveApiBibleKey(appKeys.apiBibleKey);
+      }
+      if (
+        mergedGemini !== currentSettings.geminiApiKey ||
+        mergedDeepgram !== currentSettings.deepgramApiKey
+      ) {
+        const synced = {
+          ...currentSettings,
+          geminiApiKey: mergedGemini,
+          deepgramApiKey: mergedDeepgram,
+        };
+        setPipelineSettings(synced);
+        savePipelineSettings(synced);
+        runnerRef.current?.updateSettings(synced);
+      }
+      if (mergedGemini.trim()) {
+        setGeminiValidation({
+          status: "validating",
+          message: "Validating...",
+          checkedKey: mergedGemini.trim(),
+          checkedAt: "",
+        });
+        void validateGeminiApiKey(mergedGemini).then(setGeminiValidation);
+      }
+      if (mergedDeepgram.trim()) {
+        setDeepgramValidation({
+          status: "validating",
+          message: "Validating...",
+          checkedKey: mergedDeepgram.trim(),
+          checkedAt: "",
+        });
+        void validateDeepgramApiKey(mergedDeepgram).then(setDeepgramValidation);
+      }
+
+      if (libInfo?.firstRunPending) {
+        setFirstLaunchInfo(libInfo);
+        setShowFirstLaunchModal(true);
       }
     })();
 
@@ -284,15 +383,18 @@ export const OperatorDeck: React.FC = () => {
   }, []);
 
   const hydrateCollectionsFromDb = useCallback(async () => {
-    const [loadedSongs, loadedThemes, loadedSchedules, loadedMedia, loadedArchives] =
+    const [loadedSongs, loadedThemes, loadedSchedules, loadedMedia, loadedArchives, libInfo] =
       await Promise.all([
         loadCollection<Song>("songs", DEFAULT_SONGS),
         loadCollection<ThemeConfig>("themes", DEFAULT_THEMES),
         loadCollection<Schedule>("schedules", DEFAULT_SCHEDULES),
         loadMediaAssets(),
         loadCollection<SermonArchive>("sermon_archives", []),
+        tauriLibraryGetInfo().catch(() => null),
       ]);
 
+    const activeLibPath = libInfo?.libraryPath ?? null;
+    setLibraryPath(activeLibPath);
     setSongs(loadedSongs);
     setThemes(loadedThemes);
     const defTheme = loadedThemes.find((t) => t.isDefault) ?? loadedThemes[0];
@@ -307,7 +409,7 @@ export const OperatorDeck: React.FC = () => {
         Math.min(matched.activeItemIndex ?? 0, Math.max(0, matched.items.length - 1))
       );
     }
-    setMedia(loadedMedia);
+    setMedia(loadedMedia.map((m) => normalizeMediaAsset(m, activeLibPath)));
     setSermonArchives(loadedArchives);
   }, []);
 
@@ -322,8 +424,8 @@ export const OperatorDeck: React.FC = () => {
     if (!selectedItem) return [];
     // Re-evaluate once KJV finishes loading
     void kjvReady;
-    return renderScheduleItemSlides(selectedItem, songs, media, themes, themeAssignments);
-  }, [selectedItem, songs, media, themes, themeAssignments, kjvReady]);
+    return renderScheduleItemSlides(selectedItem, songs, media, themes, themeAssignments, libraryPath);
+  }, [selectedItem, songs, media, themes, themeAssignments, kjvReady, libraryPath]);
 
   const previewSlide = previewSlides[previewSlideIndex] ?? previewSlides[0] ?? null;
   const liveSlide = liveSlides[liveSlideIndex] ?? null;
@@ -603,6 +705,17 @@ export const OperatorDeck: React.FC = () => {
     ]
   );
 
+  const handlePreviewMedia = useCallback((asset: MediaAsset) => {
+    setPreviewOverrideItem({
+      id: `preview-media-${asset.id}`,
+      kind: "media",
+      title: asset.name,
+      subtitle: asset.folder,
+      mediaId: asset.id,
+    });
+    setPreviewSlideIndex(0);
+  }, []);
+
   const handleGoLiveMedia = useCallback(
     (asset: MediaAsset) => {
       const theme = resolveThemeForKind("media", themes, themeAssignments);
@@ -611,14 +724,105 @@ export const OperatorDeck: React.FC = () => {
         kind: "media",
         label: asset.name,
         body: "",
-        mediaSrc: asset.src,
+        mediaSrc: resolveMediaAssetUrl(asset, libraryPath),
         mediaKind: asset.kind,
+        mediaPosterSrc: resolveMediaThumbUrl(asset, libraryPath) ?? undefined,
         theme,
       };
       pushLive([slide], 0, asset.name, null);
     },
-    [themes, themeAssignments, pushLive]
+    [themes, themeAssignments, libraryPath, pushLive]
   );
+
+  const handleSaveAndValidateGeminiKey = useCallback(
+    async (rawKey: string): Promise<ApiKeyValidationResult> => {
+      const trimmed = rawKey.trim();
+      const next: PipelineSettings = { ...pipelineSettings, geminiApiKey: trimmed };
+      setPipelineSettings(next);
+      savePipelineSettings(next);
+      runnerRef.current?.updateSettings(next);
+      void tauriSetAppApiKeys({
+        geminiApiKey: trimmed,
+        deepgramApiKey: next.deepgramApiKey,
+        apiBibleKey: loadApiBibleKey(),
+      }).catch(() => {});
+
+      if (!trimmed) {
+        setGeminiValidation(IDLE_KEY_VALIDATION);
+        return IDLE_KEY_VALIDATION;
+      }
+
+      setGeminiValidation({
+        status: "validating",
+        message: "Validating...",
+        checkedKey: trimmed,
+        checkedAt: "",
+      });
+      const result = await validateGeminiApiKey(trimmed);
+      setGeminiValidation(result);
+      return result;
+    },
+    [pipelineSettings]
+  );
+
+  const handleSaveAndValidateDeepgramKey = useCallback(
+    async (rawKey: string): Promise<ApiKeyValidationResult> => {
+      const trimmed = rawKey.trim();
+      const next: PipelineSettings = { ...pipelineSettings, deepgramApiKey: trimmed };
+      setPipelineSettings(next);
+      savePipelineSettings(next);
+      runnerRef.current?.updateSettings(next);
+      void tauriSetAppApiKeys({
+        geminiApiKey: next.geminiApiKey,
+        deepgramApiKey: trimmed,
+        apiBibleKey: loadApiBibleKey(),
+      }).catch(() => {});
+
+      if (!trimmed) {
+        setDeepgramValidation(IDLE_KEY_VALIDATION);
+        return IDLE_KEY_VALIDATION;
+      }
+
+      setDeepgramValidation({
+        status: "validating",
+        message: "Validating...",
+        checkedKey: trimmed,
+        checkedAt: "",
+      });
+      const result = await validateDeepgramApiKey(trimmed);
+      setDeepgramValidation(result);
+      return result;
+    },
+    [pipelineSettings]
+  );
+
+  const handleRevalidateKeys = useCallback(() => {
+    const gKey = pipelineSettings.geminiApiKey.trim();
+    if (gKey) {
+      setGeminiValidation({
+        status: "validating",
+        message: "Validating...",
+        checkedKey: gKey,
+        checkedAt: "",
+      });
+      void validateGeminiApiKey(gKey).then(setGeminiValidation);
+    } else {
+      setGeminiValidation(IDLE_KEY_VALIDATION);
+    }
+
+    const dKey = pipelineSettings.deepgramApiKey.trim();
+    if (dKey) {
+      setDeepgramValidation({
+        status: "validating",
+        message: "Validating...",
+        checkedKey: dKey,
+        checkedAt: "",
+      });
+      void validateDeepgramApiKey(dKey).then(setDeepgramValidation);
+    } else {
+      setDeepgramValidation(IDLE_KEY_VALIDATION);
+    }
+  }, [pipelineSettings.geminiApiKey, pipelineSettings.deepgramApiKey]);
 
   // Step slide or step verse when live on Scripture
   const stepLive = useCallback(
@@ -1234,7 +1438,7 @@ export const OperatorDeck: React.FC = () => {
       case "song":
         return <Music className="h-3.5 w-3.5 text-sky-400" />;
       case "scripture":
-        return <BookOpen className="h-3.5 w-3.5 text-[#D4AF37]" />;
+        return <BookOpen className="h-3.5 w-3.5 text-blue-400" />;
       case "media":
         return <ImageIcon className="h-3.5 w-3.5 text-purple-400" />;
       default:
@@ -1243,20 +1447,20 @@ export const OperatorDeck: React.FC = () => {
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col bg-neutral-950 text-neutral-100 overflow-hidden">
+    <div className="app-chrome flex h-screen w-screen flex-col bg-neutral-950 text-neutral-100 overflow-hidden">
       {/* === TOP BOOTH HEADER === */}
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-neutral-800 bg-[#12060A] px-3 gap-2">
+      <header className="flex h-12 shrink-0 items-center justify-between border-b border-neutral-800 bg-neutral-900 px-3 gap-2">
         {/* Brand + Active Service Selector */}
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex items-center gap-2 shrink-0">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#D4AF37]/60 bg-[#4A0E1E]">
-              <Sparkles className="h-4 w-4 text-[#D4AF37]" />
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-500/60 bg-blue-950/50">
+              <Sparkles className="h-4 w-4 text-blue-400" />
             </div>
             <div className="leading-tight">
-              <div className="text-xs font-bold tracking-wider text-[#FBF7F0]">
+              <div className="text-xs font-bold tracking-wider text-neutral-100">
                 JEWEL CITY LIVE
               </div>
-              <div className="text-[10px] text-[#D4AF37]/80">Gombe Booth Console</div>
+              <div className="text-[10px] text-neutral-400">Gombe Booth Console</div>
             </div>
           </div>
 
@@ -1271,7 +1475,7 @@ export const OperatorDeck: React.FC = () => {
                 setSelectedItemIndex(0);
                 setPreviewSlideIndex(0);
               }}
-              className="max-w-[230px] truncate rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1 text-xs font-medium text-neutral-100 focus:border-[#D4AF37]/60 focus:outline-none"
+              className="max-w-[230px] truncate rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1 text-xs font-medium text-neutral-100 focus:border-blue-500 focus:outline-none"
             >
               {schedules.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -1283,7 +1487,7 @@ export const OperatorDeck: React.FC = () => {
               type="button"
               onClick={duplicateCurrentSchedule}
               title="Duplicate current service template"
-              className="rounded-lg border border-neutral-800 bg-neutral-900 p-1.5 text-neutral-400 hover:border-[#D4AF37]/40 hover:text-white"
+              className="rounded-lg border border-neutral-800 bg-neutral-900 p-1.5 text-neutral-400 hover:border-blue-500/40 hover:text-white"
             >
               <Copy className="h-3.5 w-3.5" />
             </button>
@@ -1295,9 +1499,9 @@ export const OperatorDeck: React.FC = () => {
           <button
             type="button"
             onClick={() => setQuickJumpOpen(true)}
-            className="flex items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1 text-xs text-neutral-300 hover:border-[#D4AF37]/50 hover:text-white"
+            className="flex items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1 text-xs text-neutral-300 hover:border-blue-500/50 hover:text-white"
           >
-            <Search className="h-3.5 w-3.5 text-[#D4AF37]" />
+            <Search className="h-3.5 w-3.5 text-blue-400" />
             <span className="hidden md:inline">Quick Jump</span>
             <kbd className="rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] text-neutral-400">
               Ctrl+K
@@ -1349,7 +1553,7 @@ export const OperatorDeck: React.FC = () => {
             title="Show Jewel City Logo (F3 or L)"
             className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
               outputMode === "logo"
-                ? "bg-[#D4AF37] text-[#24060F]"
+                ? "bg-blue-600 text-white"
                 : "bg-neutral-900 text-neutral-300 hover:bg-neutral-800"
             }`}
           >
@@ -1366,7 +1570,7 @@ export const OperatorDeck: React.FC = () => {
             className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
               isListening
                 ? "bg-red-600 text-white animate-pulse shadow-sm shadow-red-600/40"
-                : "border border-[#D4AF37]/40 bg-neutral-900 text-[#F0D78C] hover:bg-neutral-800"
+                : "border border-blue-500/40 bg-neutral-900 text-blue-300 hover:bg-neutral-800"
             }`}
           >
             {isListening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
@@ -1379,9 +1583,9 @@ export const OperatorDeck: React.FC = () => {
               void tauriOpenDisplay("output", displays.length > 1 ? 1 : 0, displays.length > 1)
             }
             title="Open Fullscreen Main Output Window (F5)"
-            className="flex items-center gap-1 rounded-lg border border-[#D4AF37]/40 bg-[#4A0E1E]/60 px-2.5 py-1 text-xs font-medium text-[#FBF7F0] hover:bg-[#4A0E1E]"
+            className="flex items-center gap-1 rounded-lg border border-blue-500/40 bg-blue-950/40 px-2.5 py-1 text-xs font-medium text-neutral-100 hover:bg-blue-600/30"
           >
-            <Monitor className="h-3.5 w-3.5 text-[#D4AF37]" />
+            <Monitor className="h-3.5 w-3.5 text-blue-400" />
             <span className="hidden lg:inline">Main Screen</span>
           </button>
           <button
@@ -1390,7 +1594,7 @@ export const OperatorDeck: React.FC = () => {
               void tauriOpenDisplay("stage", displays.length > 2 ? 2 : 0, displays.length > 2)
             }
             title="Open Stage Display Window (F6)"
-            className="flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1 text-xs font-medium text-neutral-200 hover:border-[#D4AF37]/40"
+            className="flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1 text-xs font-medium text-neutral-200 hover:border-blue-500/40"
           >
             <Tv className="h-3.5 w-3.5 text-neutral-300" />
             <span className="hidden lg:inline">Stage</span>
@@ -1402,8 +1606,8 @@ export const OperatorDeck: React.FC = () => {
             title="Rearrange, Save, or Reset Panel Layout"
             className={`rounded-lg border p-1.5 transition ${
               layoutMenuOpen
-                ? "border-[#D4AF37] bg-[#4A0E1E] text-[#F0D78C]"
-                : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-[#D4AF37]/50 hover:text-white"
+                ? "border-blue-500 bg-blue-950/50 text-blue-300"
+                : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-blue-500/50 hover:text-white"
             }`}
           >
             <LayoutGrid className="h-3.5 w-3.5" />
@@ -1411,9 +1615,24 @@ export const OperatorDeck: React.FC = () => {
 
           <button
             type="button"
+            onClick={() =>
+              handleChangeUiThemePref(resolvedUiTheme === "dark" ? "light" : "dark")
+            }
+            title={`Switch console to ${resolvedUiTheme === "dark" ? "Light" : "Dark"} mode`}
+            className="rounded-lg border border-neutral-800 bg-neutral-900 p-1.5 text-neutral-300 hover:border-blue-500/60 hover:text-white"
+          >
+            {resolvedUiTheme === "dark" ? (
+              <Sun className="h-3.5 w-3.5" />
+            ) : (
+              <Moon className="h-3.5 w-3.5" />
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setSettingsOpen(true)}
             title="Booth Settings, Shortcuts, Phone Remote, Backup & Operator Card"
-            className="rounded-lg border border-neutral-800 bg-neutral-900 p-1.5 text-neutral-300 hover:border-[#D4AF37]/50 hover:text-white"
+            className="rounded-lg border border-neutral-800 bg-neutral-900 p-1.5 text-neutral-300 hover:border-blue-500/50 hover:text-white"
           >
             <Settings className="h-3.5 w-3.5" />
           </button>
@@ -1438,9 +1657,9 @@ export const OperatorDeck: React.FC = () => {
 
       {/* === LAYOUT DOCK POPOVER (REARRANGE / SAVE / RESET IN ONE CLICK — PRD v1.3) === */}
       {layoutMenuOpen && (
-        <div className="fixed right-4 top-13 z-40 w-80 rounded-xl border border-[#D4AF37]/50 bg-neutral-900 p-3 shadow-2xl text-xs space-y-2.5">
+        <div className="fixed right-4 top-13 z-40 w-80 rounded-xl border border-blue-500/50 bg-neutral-900 p-3 shadow-2xl text-xs space-y-2.5">
           <div className="flex items-center justify-between">
-            <span className="font-bold text-[#F0D78C]">Flexible Panel Layout</span>
+            <span className="font-bold text-blue-300">Flexible Panel Layout</span>
             <button
               type="button"
               onClick={() => {
@@ -1463,7 +1682,7 @@ export const OperatorDeck: React.FC = () => {
                     : ["schedule", "workspace", "monitors"];
                 updateLayout({ ...layout, columnOrder: flipped });
               }}
-              className="rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-[11px] text-neutral-200 hover:border-[#D4AF37]/50"
+              className="rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-[11px] text-neutral-200 hover:border-blue-500/50"
             >
               Swap Schedule ↔ Monitors
             </button>
@@ -1475,12 +1694,12 @@ export const OperatorDeck: React.FC = () => {
                   libraryPosition: layout.libraryPosition === "bottom" ? "top" : "bottom",
                 })
               }
-              className="rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-[11px] text-neutral-200 hover:border-[#D4AF37]/50"
+              className="rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-[11px] text-neutral-200 hover:border-blue-500/50"
             >
               Library: {layout.libraryPosition === "bottom" ? "Bottom ↑" : "Top ↓"}
             </button>
             <div className="col-span-2 rounded-lg border border-neutral-800 bg-neutral-950/70 px-2.5 py-1.5 text-[10px] text-neutral-400">
-              Preview: <strong className="text-[#F0D78C] uppercase">{layout.previewViewMode}</strong> • Live:{" "}
+              Preview: <strong className="text-blue-300 uppercase">{layout.previewViewMode}</strong> • Live:{" "}
               <strong className="text-emerald-400 uppercase">{layout.liveViewMode}</strong> • Right Split:{" "}
               <strong className="text-neutral-200">{layout.rightLiveHeightPct}% / {100 - layout.rightLiveHeightPct}%</strong>
             </div>
@@ -1501,7 +1720,7 @@ export const OperatorDeck: React.FC = () => {
                 setSavedLayouts(next);
                 setNewLayoutName("");
               }}
-              className="rounded bg-[#D4AF37] px-2.5 py-1 text-[11px] font-bold text-[#24060F]"
+              className="rounded bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white"
             >
               Save
             </button>
@@ -1521,7 +1740,7 @@ export const OperatorDeck: React.FC = () => {
                       updateLayout(preset.config);
                       setLayoutMenuOpen(false);
                     }}
-                    className="flex-1 truncate text-left text-[11px] text-neutral-200 hover:text-[#F0D78C]"
+                    className="flex-1 truncate text-left text-[11px] text-neutral-200 hover:text-blue-300"
                   >
                     {preset.name}
                   </button>
@@ -1560,14 +1779,14 @@ export const OperatorDeck: React.FC = () => {
                 key={`split-left`}
                 onMouseDown={(e) => startHorizontalResize("left", e)}
                 title="Drag to resize column"
-                className="w-1 shrink-0 cursor-col-resize bg-neutral-800 hover:bg-[#D4AF37]/70 transition"
+                className="w-1 shrink-0 cursor-col-resize bg-neutral-800 hover:bg-blue-600/70 transition"
               />
             ) : colIdx === 1 ? (
               <div
                 key={`split-right`}
                 onMouseDown={(e) => startHorizontalResize("right", e)}
                 title="Drag to resize column"
-                className="w-1 shrink-0 cursor-col-resize bg-neutral-800 hover:bg-[#D4AF37]/70 transition"
+                className="w-1 shrink-0 cursor-col-resize bg-neutral-800 hover:bg-blue-600/70 transition"
               />
             ) : null;
 
@@ -1584,12 +1803,12 @@ export const OperatorDeck: React.FC = () => {
                   onDragLeave={() => setIsDraggingOverSchedule(false)}
                   onDrop={(e) => handleDropOnSchedule(e)}
                   className={`flex flex-col bg-neutral-950 overflow-hidden transition ${
-                    isDraggingOverSchedule ? "ring-2 ring-inset ring-[#D4AF37]/70 bg-[#4A0E1E]/15" : ""
+                    isDraggingOverSchedule ? "ring-2 ring-inset ring-blue-500/70 bg-blue-950/50/15" : ""
                   }`}
                 >
                   <div className="flex items-center justify-between border-b border-neutral-800 px-3 py-2">
                     <div>
-                      <div className="text-xs font-semibold uppercase tracking-wider text-[#F0D78C]">
+                      <div className="text-xs font-semibold uppercase tracking-wider text-blue-300">
                         Service Schedule
                       </div>
                       <div className="text-[10px] text-neutral-500">
@@ -1599,9 +1818,9 @@ export const OperatorDeck: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setShowNewSlideModal(true)}
-                      className="flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-[11px] text-neutral-200 hover:border-[#D4AF37]/50"
+                      className="flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-[11px] text-neutral-200 hover:border-blue-500/50"
                     >
-                      <Plus className="h-3 w-3 text-[#D4AF37]" />
+                      <Plus className="h-3 w-3 text-blue-400" />
                       Slide
                     </button>
                   </div>
@@ -1651,7 +1870,8 @@ export const OperatorDeck: React.FC = () => {
                               songs,
                               media,
                               themes,
-                              themeAssignments
+                              themeAssignments,
+                              libraryPath
                             );
                             pushLive(slides, 0, item.title, item.id);
                           }}
@@ -1659,7 +1879,7 @@ export const OperatorDeck: React.FC = () => {
                             isLive
                               ? "border-emerald-500/60 bg-emerald-950/30"
                               : isSelected
-                              ? "border-[#D4AF37]/60 bg-[#4A0E1E]/40"
+                              ? "border-blue-500/60 bg-blue-950/30"
                               : "border-transparent bg-neutral-900/50 hover:border-neutral-800 hover:bg-neutral-900"
                           }`}
                         >
@@ -1679,7 +1899,7 @@ export const OperatorDeck: React.FC = () => {
                               )}
                               {hasOverrides && !item.textColorOverride && (
                                 <span
-                                  className="rounded bg-[#D4AF37]/20 px-1 text-[9px] text-[#F0D78C]"
+                                  className="rounded bg-blue-950/40 px-1 text-[9px] text-blue-300"
                                   title="Edited on schedule item"
                                 >
                                   ED
@@ -1705,7 +1925,7 @@ export const OperatorDeck: React.FC = () => {
                                 e.stopPropagation();
                                 setEditingScheduleIndex(idx);
                               }}
-                              className="rounded p-0.5 text-[#D4AF37] hover:bg-neutral-800"
+                              className="rounded p-0.5 text-blue-400 hover:bg-neutral-800"
                             >
                               <Pencil className="h-3 w-3" />
                             </button>
@@ -1768,13 +1988,13 @@ export const OperatorDeck: React.FC = () => {
                 onDragLeave={() => setIsDraggingOverPreview(false)}
                 onDrop={handleDropOnPreview}
                 className={`flex flex-col overflow-hidden bg-neutral-950/80 shrink-0 transition ${
-                  isDraggingOverPreview ? "ring-2 ring-inset ring-[#D4AF37] bg-[#4A0E1E]/20" : ""
+                  isDraggingOverPreview ? "ring-2 ring-inset ring-blue-500 bg-blue-950/50/20" : ""
                 }`}
               >
                 <div className="flex items-center justify-between border-b border-neutral-800 px-3 py-2 gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 truncate text-xs font-semibold text-neutral-100">
-                      <span className="rounded bg-[#D4AF37]/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#F0D78C]">
+                      <span className="rounded bg-blue-950/40 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-blue-300">
                         Preview {isDraggingOverPreview ? "• Drop Here" : ""}
                       </span>
                       <span className="truncate">
@@ -1787,7 +2007,7 @@ export const OperatorDeck: React.FC = () => {
                             setPreviewOverrideItem(null);
                             setPreviewSlideIndex(0);
                           }}
-                          className="shrink-0 rounded border border-neutral-700 bg-neutral-900 px-1.5 py-0.5 text-[9px] text-neutral-300 hover:border-[#D4AF37]/50 hover:text-white"
+                          className="shrink-0 rounded border border-neutral-700 bg-neutral-900 px-1.5 py-0.5 text-[9px] text-neutral-300 hover:border-blue-500/50 hover:text-white"
                           title="Return Preview to active schedule item"
                         >
                           Back to Schedule
@@ -1811,7 +2031,7 @@ export const OperatorDeck: React.FC = () => {
                           onClick={() => updateLayout({ ...layout, previewViewMode: opt.id })}
                           className={`rounded px-1.5 py-1 transition ${
                             layout.previewViewMode === opt.id
-                              ? "bg-[#D4AF37] text-[#24060F]"
+                              ? "bg-blue-600 text-white"
                               : "text-neutral-400 hover:text-white"
                           }`}
                         >
@@ -1824,9 +2044,9 @@ export const OperatorDeck: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setEditingScheduleIndex(selectedItemIndex)}
-                        className="flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1 text-xs text-neutral-200 hover:border-[#D4AF37]/50"
+                        className="flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1 text-xs text-neutral-200 hover:border-blue-500/50"
                       >
-                        <Pencil className="h-3 w-3 text-[#D4AF37]" />
+                        <Pencil className="h-3 w-3 text-blue-400" />
                         Edit
                       </button>
                     )}
@@ -1834,7 +2054,7 @@ export const OperatorDeck: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleGoLivePreview()}
-                        className="rounded-lg bg-[#D4AF37] px-3 py-1 text-xs font-bold text-[#24060F] hover:bg-[#e5c14d]"
+                        className="rounded-lg bg-blue-600 px-3 py-1 text-xs font-bold text-white hover:bg-blue-500"
                       >
                         Go Live ({shortcutMap.goLive})
                       </button>
@@ -1852,7 +2072,7 @@ export const OperatorDeck: React.FC = () => {
                       <div
                         onDoubleClick={() => handleGoLivePreview(previewSlideIndex)}
                         title="Double-click to Go Live"
-                        className="w-full max-w-[540px] cursor-pointer overflow-hidden rounded-xl border-2 border-[#D4AF37]/60 shadow-xl"
+                        className="w-full max-w-[540px] cursor-pointer overflow-hidden rounded-xl border-2 border-blue-500/60 shadow-xl"
                       >
                         <SlideCanvas slide={previewSlide} mode="live" scale="monitor" />
                       </div>
@@ -1869,7 +2089,7 @@ export const OperatorDeck: React.FC = () => {
                             <ArrowLeft className="h-3 w-3" />
                             Prev
                           </button>
-                          <span className="font-mono text-[11px] text-[#F0D78C]">
+                          <span className="font-mono text-[11px] text-blue-300">
                             {previewSlideIndex + 1} / {previewSlides.length} •{" "}
                             {previewSlide?.label}
                           </span>
@@ -1908,12 +2128,12 @@ export const OperatorDeck: React.FC = () => {
                               isThisSlideLive
                                 ? "border-emerald-500/70 bg-emerald-950/30"
                                 : isPreviewed
-                                ? "border-[#D4AF37]/70 bg-[#4A0E1E]/50"
+                                ? "border-blue-500/70 bg-blue-950/40"
                                 : "border-neutral-800/80 bg-neutral-900/50 hover:border-neutral-700"
                             }`}
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <span className="w-5 shrink-0 font-mono text-[11px] font-bold text-[#D4AF37]">
+                              <span className="w-5 shrink-0 font-mono text-[11px] font-bold text-blue-400">
                                 {idx + 1}
                               </span>
                               <span className="shrink-0 rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] font-semibold text-neutral-200">
@@ -1955,7 +2175,7 @@ export const OperatorDeck: React.FC = () => {
                               isThisSlideLive
                                 ? "border-emerald-500 ring-2 ring-emerald-500/40"
                                 : isPreviewed
-                                ? "border-[#D4AF37] ring-2 ring-[#D4AF37]/30"
+                                ? "border-blue-500 ring-2 ring-blue-500/30"
                                 : "border-neutral-800 hover:border-neutral-600"
                             }`}
                           >
@@ -1987,6 +2207,7 @@ export const OperatorDeck: React.FC = () => {
                   onTranslationChange={handleSwitchTranslation}
                   songs={songs}
                   media={media}
+                  libraryPath={libraryPath}
                   themes={themes}
                   activeThemeId={activeThemeId}
                   themeAssignments={themeAssignments}
@@ -2001,6 +2222,10 @@ export const OperatorDeck: React.FC = () => {
                   auditLog={auditLog}
                   pipelineSettings={pipelineSettings}
                   onUpdatePipelineSettings={handleUpdatePipelineSettings}
+                  geminiValidation={geminiValidation}
+                  deepgramValidation={deepgramValidation}
+                  onSaveAndValidateGeminiKey={handleSaveAndValidateGeminiKey}
+                  onSaveAndValidateDeepgramKey={handleSaveAndValidateDeepgramKey}
                   pipelineStatusMsg={pipelineStatusMsg}
                   activeEngineLabel={activeEngineLabel}
                   telemetry={telemetry}
@@ -2043,15 +2268,27 @@ export const OperatorDeck: React.FC = () => {
                     void deleteCollectionItem("songs", id, next);
                   }}
                   onAddMedia={(asset) => {
-                    const next = [asset, ...media];
+                    const normalized = normalizeMediaAsset(asset, libraryPath);
+                    const next = [normalized, ...media];
                     setMedia(next);
-                    void saveCollectionItem("media_assets", asset, next);
+                    void saveCollectionItem("media_assets", normalized, next);
+                  }}
+                  onUpdateMediaAsset={(updated) => {
+                    const normalized = normalizeMediaAsset(updated, libraryPath);
+                    const next = media.map((m) => (m.id === normalized.id ? normalized : m));
+                    setMedia(next);
+                    void saveCollectionItem("media_assets", normalized, next);
+                  }}
+                  onReplaceAllMedia={(assets) => {
+                    const normalized = assets.map((a) => normalizeMediaAsset(a, libraryPath));
+                    setMedia(normalized);
                   }}
                   onDeleteMedia={(id) => {
                     const next = media.filter((m) => m.id !== id);
                     setMedia(next);
                     void deleteCollectionItem("media_assets", id, next);
                   }}
+                  onPreviewMedia={handlePreviewMedia}
                   onGoLiveMedia={handleGoLiveMedia}
                   onAddMediaToSchedule={(asset) =>
                     appendItemToSchedule({
@@ -2121,7 +2358,7 @@ export const OperatorDeck: React.FC = () => {
               <div
                 onMouseDown={startVerticalResize}
                 title="Drag to resize Slide Grid & Library Dock"
-                className="h-1 shrink-0 cursor-row-resize bg-neutral-800 hover:bg-[#D4AF37]/70 transition"
+                className="h-1 shrink-0 cursor-row-resize bg-neutral-800 hover:bg-blue-600/70 transition"
               />
             );
 
@@ -2302,7 +2539,7 @@ export const OperatorDeck: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => stepLive(1)}
-                        className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#D4AF37] py-1.5 text-xs font-bold text-[#24060F] hover:bg-[#e5c14d]"
+                        className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-blue-600 py-1.5 text-xs font-bold text-white hover:bg-blue-500"
                       >
                         {liveSlide?.kind === "scripture" && liveSlideIndex >= liveSlides.length - 1
                           ? "Next Verse"
@@ -2323,7 +2560,7 @@ export const OperatorDeck: React.FC = () => {
                             onClick={() => handleSwitchTranslation(t.code)}
                             className={`rounded px-1.5 py-0.5 text-[10px] font-bold transition ${
                               translation === t.code
-                                ? "bg-[#D4AF37] text-[#24060F]"
+                                ? "bg-blue-600 text-white"
                                 : "bg-neutral-900 text-neutral-400 border border-neutral-800 hover:text-white"
                             }`}
                           >
@@ -2339,14 +2576,14 @@ export const OperatorDeck: React.FC = () => {
                 <div
                   onMouseDown={startRightVerticalResize}
                   title="Drag to resize Live Output & Live Transcription panels"
-                  className="h-1 shrink-0 cursor-row-resize bg-neutral-800 hover:bg-[#D4AF37]/70 transition"
+                  className="h-1 shrink-0 cursor-row-resize bg-neutral-800 hover:bg-blue-600/70 transition"
                 />
 
                 {/* BOTTOM PANEL: ALWAYS-VISIBLE LIVE TRANSCRIPTION CONSOLE */}
                 <section className="flex flex-1 min-h-0 flex-col gap-2 overflow-hidden p-3 bg-neutral-950/90">
                   <div className="flex items-center justify-between gap-2 shrink-0">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#F0D78C]">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-blue-300">
                         <span
                           className={`h-2 w-2 rounded-full ${
                             isListening
@@ -2388,7 +2625,7 @@ export const OperatorDeck: React.FC = () => {
                         type="button"
                         onClick={() => setDockTab("pipeline")}
                         title="Open AI Pipeline configuration tab"
-                        className="rounded-md border border-neutral-800 bg-neutral-900 px-2 py-1 text-[10px] text-neutral-300 hover:border-[#D4AF37]/50 hover:text-white"
+                        className="rounded-md border border-neutral-800 bg-neutral-900 px-2 py-1 text-[10px] text-neutral-300 hover:border-blue-500/50 hover:text-white"
                       >
                         Config
                       </button>
@@ -2398,7 +2635,7 @@ export const OperatorDeck: React.FC = () => {
                         className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-bold transition ${
                           isListening
                             ? "bg-red-600 text-white hover:bg-red-500"
-                            : "bg-[#D4AF37] text-[#24060F] hover:bg-[#e5c14d]"
+                            : "bg-blue-600 text-white hover:bg-blue-500"
                         }`}
                       >
                         {isListening ? (
@@ -2413,9 +2650,9 @@ export const OperatorDeck: React.FC = () => {
 
                   {/* INCOMING SCRIPTURE DETECTION CARD (One-key Y Approve / N Dismiss) */}
                   {pendingDetection && (
-                    <div className="shrink-0 rounded-lg border-2 border-[#D4AF37] bg-[#4A0E1E]/85 p-2.5 shadow-xl space-y-1.5">
+                    <div className="shrink-0 rounded-lg border-2 border-blue-500 bg-blue-950/60 p-2.5 shadow-xl space-y-1.5">
                       <div className="flex items-center justify-between">
-                        <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">
+                        <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-blue-400">
                           <Sparkles className="h-3 w-3" />
                           {pendingDetection.event.pass === "pass_b2_semantic"
                             ? `Offline Semantic (Pass B2${
@@ -2427,12 +2664,12 @@ export const OperatorDeck: React.FC = () => {
                             ? "Uncited (Pass B)"
                             : "Detected (Pass A)"}
                         </span>
-                        <span className="rounded bg-black/40 px-1.5 py-0.5 text-[10px] font-mono text-[#F0D78C]">
+                        <span className="rounded bg-black/40 px-1.5 py-0.5 text-[10px] font-mono text-blue-300">
                           {Math.round(pendingDetection.event.confidence * 100)}% •{" "}
                           {pendingDetection.latencyMs}ms
                         </span>
                       </div>
-                      <div className="text-xs font-bold text-[#FBF7F0]">
+                      <div className="text-xs font-bold text-neutral-100">
                         {pendingDetection.event.referenceLabel} ({translation})
                       </div>
                       <div className="line-clamp-2 text-[11px] text-neutral-300">
@@ -2451,7 +2688,7 @@ export const OperatorDeck: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => resolvePendingDetection("accepted")}
-                          className="flex flex-1 items-center justify-center gap-1 rounded-md bg-[#D4AF37] py-1 text-[11px] font-bold text-[#24060F]"
+                          className="flex flex-1 items-center justify-center gap-1 rounded-md bg-blue-600 py-1 text-[11px] font-bold text-white"
                         >
                           <Check className="h-3 w-3" />
                           Approve ({shortcutMap.approveDetection})
@@ -2521,8 +2758,8 @@ export const OperatorDeck: React.FC = () => {
                           className={`leading-snug ${
                             i === 0
                               ? seg.isFinal
-                                ? "text-[#FBF7F0] font-medium"
-                                : "text-[#F0D78C] italic"
+                                ? "text-neutral-100 font-medium"
+                                : "text-blue-300 italic"
                               : "text-neutral-400"
                           }`}
                         >
@@ -2580,6 +2817,13 @@ export const OperatorDeck: React.FC = () => {
         }}
         pipelineSettings={pipelineSettings}
         onUpdatePipelineSettings={handleUpdatePipelineSettings}
+        geminiValidation={geminiValidation}
+        deepgramValidation={deepgramValidation}
+        onSaveAndValidateGeminiKey={handleSaveAndValidateGeminiKey}
+        onSaveAndValidateDeepgramKey={handleSaveAndValidateDeepgramKey}
+        onRevalidateKeys={handleRevalidateKeys}
+        uiThemePref={uiThemePref}
+        onChangeUiThemePref={handleChangeUiThemePref}
         onRemotePinChange={setRemotePin}
         onOpenEasyWorshipImport={() => setEwImportOpen(true)}
         onLibraryMoved={() => {
@@ -2654,11 +2898,11 @@ export const OperatorDeck: React.FC = () => {
           onClick={() => setShowNewSlideModal(false)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl border border-[#D4AF37]/40 bg-neutral-900 p-4 space-y-3 shadow-2xl"
+            className="w-full max-w-lg rounded-2xl border border-blue-500/40 bg-neutral-900 p-4 space-y-3 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-[#F0D78C]">Add Custom Slide / Announcement</h3>
+              <h3 className="text-sm font-bold text-blue-300">Add Custom Slide / Announcement</h3>
               <button
                 type="button"
                 onClick={() => setShowNewSlideModal(false)}
@@ -2697,7 +2941,7 @@ export const OperatorDeck: React.FC = () => {
               <button
                 type="button"
                 onClick={handleAddCustomSlide}
-                className="rounded-lg bg-[#D4AF37] px-4 py-1.5 text-xs font-bold text-[#24060F]"
+                className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-bold text-white"
               >
                 Add to Schedule
               </button>

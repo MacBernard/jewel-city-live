@@ -20,12 +20,22 @@ export interface Song {
   updatedAt: string;
 }
 
+export type MediaCategory = "image" | "video" | "audio" | "document" | "feed";
+
 export interface MediaAsset {
   id: string;
   name: string;
   folder: string;
-  kind: "image" | "video";
-  src: string; // data URL, asset URL, or local path
+  tags?: string[];
+  kind: MediaCategory;
+  /** Path relative to the active Data Library folder (e.g., "media/ew_import/images/foo.jpg"). Never an absolute C:\ path. */
+  relativePath?: string;
+  /** Thumbnail or video poster path relative to the active Data Library folder (e.g., "media/thumbnails/ew-media-1.jpg"). */
+  thumbnailRelativePath?: string;
+  /** Live stream URL for `feed` items or browser-preview fallback data URL. Empty for library-relative local files. */
+  src: string;
+  mimeType?: string;
+  legacyWmv?: boolean;
   createdAt: string;
 }
 
@@ -128,7 +138,8 @@ export interface RenderedSlide {
   body: string;
   footer?: string;
   mediaSrc?: string;
-  mediaKind?: "image" | "video";
+  mediaKind?: MediaCategory;
+  mediaPosterSrc?: string;
   theme: ThemeConfig;
   scriptureRef?: ScriptureRef;
   textColorOverride?: string;

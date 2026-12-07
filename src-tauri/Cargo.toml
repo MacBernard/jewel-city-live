@@ -32,3 +32,4 @@ thiserror = "2"
 regex = "1"
 cpal = "0.15"
 whisper-rs = { version = "0.13", optional = true }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp", "gif"] }

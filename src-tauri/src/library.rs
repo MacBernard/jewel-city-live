@@ -23,6 +23,23 @@ pub struct AppConfig {
     pub updated_at: String,
     #[serde(default = "default_true")]
     pub first_run_confirmed: bool,
+    #[serde(default)]
+    pub gemini_api_key: String,
+    #[serde(default)]
+    pub deepgram_api_key: String,
+    #[serde(default)]
+    pub api_bible_key: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AppApiKeys {
+    #[serde(default)]
+    pub gemini_api_key: String,
+    #[serde(default)]
+    pub deepgram_api_key: String,
+    #[serde(default)]
+    pub api_bible_key: String,
 }
 
 fn default_true() -> bool {
@@ -110,7 +127,7 @@ pub fn load_app_config(app_data_dir: &Path) -> Option<AppConfig> {
     serde_json::from_str::<AppConfig>(&raw).ok()
 }
 
-/// Atomically writes only the lightweight configuration pointer inside AppData.
+/// Atomically writes only the lightweight configuration inside AppData (preserving stored local API keys).
 pub fn save_app_config_atomic(
     app_data_dir: &Path,
     library_dir: &Path,
@@ -118,10 +135,14 @@ pub fn save_app_config_atomic(
 ) -> Result<PathBuf, String> {
     fs::create_dir_all(app_data_dir)
         .map_err(|e| format!("Failed to create AppData config directory: {}", e))?;
+    let existing = load_app_config(app_data_dir);
     let cfg = AppConfig {
         library_path: library_dir.to_string_lossy().to_string(),
         updated_at: chrono::Utc::now().to_rfc3339(),
         first_run_confirmed,
+        gemini_api_key: existing.as_ref().map(|c| c.gemini_api_key.clone()).unwrap_or_default(),
+        deepgram_api_key: existing.as_ref().map(|c| c.deepgram_api_key.clone()).unwrap_or_default(),
+        api_bible_key: existing.as_ref().map(|c| c.api_bible_key.clone()).unwrap_or_default(),
     };
     let json = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
     let target = config_file_path(app_data_dir);
@@ -132,6 +153,52 @@ pub fn save_app_config_atomic(
     }
     fs::rename(&tmp, &target).map_err(|e| format!("Failed to commit config.json: {}", e))?;
     Ok(target)
+}
+
+pub fn load_app_api_keys(app_data_dir: &Path) -> AppApiKeys {
+    match load_app_config(app_data_dir) {
+        Some(cfg) => AppApiKeys {
+            gemini_api_key: cfg.gemini_api_key,
+            deepgram_api_key: cfg.deepgram_api_key,
+            api_bible_key: cfg.api_bible_key,
+        },
+        None => AppApiKeys::default(),
+    }
+}
+
+pub fn save_app_api_keys(
+    app_data_dir: &Path,
+    library_dir: &Path,
+    keys: AppApiKeys,
+) -> Result<AppApiKeys, String> {
+    fs::create_dir_all(app_data_dir)
+        .map_err(|e| format!("Failed to create AppData config directory: {}", e))?;
+    let existing = load_app_config(app_data_dir);
+    let cfg = AppConfig {
+        library_path: existing
+            .as_ref()
+            .map(|c| c.library_path.clone())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| library_dir.to_string_lossy().to_string()),
+        updated_at: chrono::Utc::now().to_rfc3339(),
+        first_run_confirmed: existing.as_ref().map(|c| c.first_run_confirmed).unwrap_or(true),
+        gemini_api_key: keys.gemini_api_key.trim().to_string(),
+        deepgram_api_key: keys.deepgram_api_key.trim().to_string(),
+        api_bible_key: keys.api_bible_key.trim().to_string(),
+    };
+    let json = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
+    let target = config_file_path(app_data_dir);
+    let tmp = app_data_dir.join(format!("{}.tmp", CONFIG_FILENAME));
+    fs::write(&tmp, json).map_err(|e| format!("Failed to write config temp file: {}", e))?;
+    if target.exists() {
+        let _ = fs::remove_file(&target);
+    }
+    fs::rename(&tmp, &target).map_err(|e| format!("Failed to commit config.json: {}", e))?;
+    Ok(AppApiKeys {
+        gemini_api_key: cfg.gemini_api_key,
+        deepgram_api_key: cfg.deepgram_api_key,
+        api_bible_key: cfg.api_bible_key,
+    })
 }
 
 pub fn ensure_library_subfolders(library_dir: &Path) -> Result<(), String> {

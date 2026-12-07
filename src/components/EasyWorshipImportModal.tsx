@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   AlertTriangle,
@@ -29,7 +29,6 @@ import {
   tauriEwDryRun,
   tauriEwExecuteImport,
   tauriLibraryPickFolder,
-  toAssetUrl,
 } from "../lib/tauriBridge";
 
 interface EasyWorshipImportModalProps {
@@ -168,8 +167,12 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
         id: m.id,
         name: m.legacyWmv ? `${m.name} [WMV]` : m.name,
         folder: m.folder,
+        tags: ["easyworship-import"],
         kind: m.kind,
-        src: toAssetUrl(m.filePath),
+        relativePath: m.filePath,
+        thumbnailRelativePath: m.thumbnailPath ?? undefined,
+        src: "",
+        legacyWmv: m.legacyWmv,
         createdAt: new Date().toISOString(),
       }));
 
@@ -280,13 +283,13 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#D4AF37]/50 bg-neutral-900 shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-blue-500/50 bg-neutral-900 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-neutral-800 bg-[#18080D] px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-neutral-800 bg-neutral-900 px-5 py-3.5">
           <div>
-            <h2 className="text-sm font-bold uppercase tracking-wider text-[#F0D78C]">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-blue-300">
               EasyWorship 7 Migration Importer (PRD v1.4)
             </h2>
             <p className="text-[11px] text-neutral-400">
@@ -307,7 +310,7 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
           {/* Source folder + Bible exclusion note */}
           <div className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-3.5 space-y-2.5">
             <label className="flex flex-col gap-1">
-              <span className="flex items-center gap-1.5 font-semibold text-[#F0D78C]">
+              <span className="flex items-center gap-1.5 font-semibold text-blue-300">
                 <FolderOpen className="h-3.5 w-3.5" />
                 EasyWorship 7 Data Folder (Editable)
               </span>
@@ -324,7 +327,7 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
                     onClick={() => void handleBrowseFolder()}
                     className="flex shrink-0 items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
                   >
-                    <FolderOpen className="h-3.5 w-3.5 text-[#D4AF37]" />
+                    <FolderOpen className="h-3.5 w-3.5 text-blue-400" />
                     Browse...
                   </button>
                 )}
@@ -332,14 +335,14 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
                   type="button"
                   disabled={busy}
                   onClick={() => void handleRunDryRun()}
-                  className="flex shrink-0 items-center gap-1.5 rounded-lg bg-[#D4AF37] px-3.5 py-1.5 text-xs font-bold text-[#24060F] hover:bg-[#e5c14d] disabled:opacity-50"
+                  className="flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-blue-500 disabled:opacity-50"
                 >
                   <Play className="h-3.5 w-3.5" />
                   {busy ? `Scanning (${elapsedSec.toFixed(1)}s)...` : "Dry-Run Preview"}
                 </button>
                 {!isTauriRuntime() && (
-                  <label className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs text-neutral-200 hover:border-[#D4AF37]/50">
-                    <Upload className="h-3.5 w-3.5 text-[#D4AF37]" />
+                  <label className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs text-neutral-200 hover:border-blue-500/50">
+                    <Upload className="h-3.5 w-3.5 text-blue-400" />
                     <span>Load CLI Bundle</span>
                     <input
                       type="file"
@@ -358,7 +361,7 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
                   type="checkbox"
                   checked={importSongs}
                   onChange={(e) => setImportSongs(e.target.checked)}
-                  className="accent-[#D4AF37]"
+                  className="accent-blue-500"
                 />
                 <span>Songs (duplicate-skip on title)</span>
               </label>
@@ -367,7 +370,7 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
                   type="checkbox"
                   checked={importMedia}
                   onChange={(e) => setImportMedia(e.target.checked)}
-                  className="accent-[#D4AF37]"
+                  className="accent-blue-500"
                 />
                 <span>Copy &amp; re-index Media (images &amp; videos)</span>
               </label>
@@ -376,7 +379,7 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
                   type="checkbox"
                   checked={importPresentations}
                   onChange={(e) => setImportPresentations(e.target.checked)}
-                  className="accent-[#D4AF37]"
+                  className="accent-blue-500"
                 />
                 <span>Render original .pptx presentations</span>
               </label>
@@ -389,14 +392,14 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
 
           {/* Live Background Scan Progress Panel (never looks frozen) */}
           {busy && (
-            <div className="rounded-xl border border-[#D4AF37]/50 bg-[#4A0E1E]/35 p-3.5 space-y-2">
+            <div className="rounded-xl border border-blue-500/50 bg-blue-950/50/35 p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-semibold text-[#F0D78C]">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#D4AF37] animate-ping" />
+                <div className="flex items-center gap-2 font-semibold text-blue-300">
+                  <span className="h-2.5 w-2.5 rounded-full bg-blue-600 animate-ping" />
                   <span>{scanProgress?.message || "Starting read-only background scan..."}</span>
                 </div>
-                <span className="flex items-center gap-1 font-mono text-[11px] text-[#FBF7F0]">
-                  <Clock className="h-3.5 w-3.5 text-[#D4AF37]" />
+                <span className="flex items-center gap-1 font-mono text-[11px] text-neutral-100">
+                  <Clock className="h-3.5 w-3.5 text-blue-400" />
                   {elapsedSec.toFixed(1)}s
                 </span>
               </div>
@@ -407,14 +410,14 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
                   </div>
                   <div className="flex flex-wrap items-center gap-4 text-[11px] text-neutral-200">
                     <span>
-                      Songs found: <strong className="text-[#F0D78C]">{scanProgress.songsFound}</strong>
+                      Songs found: <strong className="text-blue-300">{scanProgress.songsFound}</strong>
                     </span>
                     <span>
-                      Media found: <strong className="text-[#F0D78C]">{scanProgress.mediaFound}</strong>
+                      Media found: <strong className="text-blue-300">{scanProgress.mediaFound}</strong>
                     </span>
                     <span>
                       Presentations:{" "}
-                      <strong className="text-[#F0D78C]">{scanProgress.presentationsFound}</strong>
+                      <strong className="text-blue-300">{scanProgress.presentationsFound}</strong>
                     </span>
                   </div>
                   {scanProgress.logPath && (
@@ -440,7 +443,7 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
               {(dryRun.logPath || dryRun.elapsedMs !== undefined) && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-800 bg-neutral-950/70 px-3 py-1.5 text-[10px] text-neutral-400">
                   <span>
-                    DB Version: <strong className="text-[#F0D78C]">{dryRun.dbVersion}</strong>
+                    DB Version: <strong className="text-blue-300">{dryRun.dbVersion}</strong>
                     {dryRun.elapsedMs !== undefined &&
                       ` • Scanned in ${(dryRun.elapsedMs / 1000).toFixed(2)}s (read-only)`}
                   </span>
@@ -471,7 +474,7 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
                 </div>
                 <div className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-2.5">
                   <div className="text-[10px] uppercase text-neutral-400">Dup Skipped</div>
-                  <div className="text-xl font-extrabold text-[#F0D78C]">{dryRun.songsDuplicateSkipped}</div>
+                  <div className="text-xl font-extrabold text-blue-300">{dryRun.songsDuplicateSkipped}</div>
                   <div className="text-[10px] text-neutral-500">by title match</div>
                 </div>
                 <div className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-2.5">
@@ -515,7 +518,7 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
                         onClick={() => setPreviewTab(id)}
                         className={`flex items-center gap-1 border-b-2 px-2.5 py-2 text-[11px] font-medium ${
                           previewTab === id
-                            ? "border-[#D4AF37] text-[#F0D78C]"
+                            ? "border-blue-500 text-blue-300"
                             : "border-transparent text-neutral-400 hover:text-white"
                         }`}
                       >
@@ -556,7 +559,7 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
                           {s.sequence.map((lbl, idx) => (
                             <span
                               key={idx}
-                              className="rounded bg-[#4A0E1E] px-1.5 py-0.5 text-[9px] font-semibold text-[#F0D78C]"
+                              className="rounded bg-blue-950/50 px-1.5 py-0.5 text-[9px] font-semibold text-blue-300"
                             >
                               {lbl}
                             </span>
@@ -654,7 +657,7 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
                       `jewel-city-ew7-migration-report-${new Date().toISOString().slice(0, 10)}.md`
                     )
                   }
-                  className="flex items-center gap-1 rounded-lg bg-[#D4AF37] px-3 py-1 text-[11px] font-bold text-[#24060F]"
+                  className="flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1 text-[11px] font-bold text-white"
                 >
                   <Download className="h-3.5 w-3.5" />
                   Download Manual Follow-Up Report (.md)
