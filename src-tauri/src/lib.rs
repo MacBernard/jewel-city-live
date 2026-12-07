@@ -38,7 +38,8 @@ use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use stt_whisper::{
-    download_whisper_model, list_whisper_models, spawn_whisper_worker, WhisperModelInfo,
+    download_whisper_model, list_whisper_models, probe_whisper_diagnostics, spawn_whisper_worker,
+    WhisperModelInfo, WorkerDiagnosticsPayload,
 };
 use tauri::{AppHandle, Manager, State};
 
@@ -347,6 +348,15 @@ fn whisper_list_models(state: State<'_, AppState>) -> Vec<WhisperModelInfo> {
 }
 
 #[tauri::command]
+fn whisper_diagnostics_probe(
+    state: State<'_, AppState>,
+    model_id: Option<String>,
+) -> WorkerDiagnosticsPayload {
+    let library_dir = state.current_library_dir();
+    probe_whisper_diagnostics(&library_dir, model_id.as_deref().unwrap_or("base.en"))
+}
+
+#[tauri::command]
 async fn whisper_download_model(
     state: State<'_, AppState>,
     model_id: String,
@@ -369,11 +379,11 @@ fn audio_start_capture(
     if let Some(prev) = guard.take() {
         prev.stop();
     }
-    let models_dir = state.current_library_dir().join("models");
+    let library_dir = state.current_library_dir();
     let (pcm_tx, pcm_rx) = tokio::sync::mpsc::unbounded_channel();
     spawn_whisper_worker(
         app.clone(),
-        models_dir,
+        library_dir,
         whisper_model.unwrap_or_else(|| "base.en".to_string()),
         pcm_rx,
     );
@@ -543,6 +553,7 @@ pub fn run() {
             pipeline_set_mode,
             audio_list_devices,
             whisper_list_models,
+            whisper_diagnostics_probe,
             whisper_download_model,
             audio_start_capture,
             audio_stop_capture,

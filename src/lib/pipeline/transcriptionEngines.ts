@@ -1,6 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
-import { isTauriRuntime } from "../tauriBridge";
+import {
+  isTauriRuntime,
+  NativeTranscriptError,
+  WorkerDiagnostics,
+} from "../tauriBridge";
 import { encodePcm16ToWav } from "./audioCapture";
 import { PipelineSettings, SttEngineId } from "./pipelineSettings";
 
@@ -16,6 +20,8 @@ export interface SttEngineCallbacks {
   onTranscript: (segment: TranscriptSegment) => void;
   onStatus: (message: string) => void;
   onFailoverNeeded: (reason: string) => void;
+  onDiagnostics?: (diag: WorkerDiagnostics) => void;
+  onError?: (err: NativeTranscriptError) => void;
 }
 
 /**
@@ -56,6 +62,8 @@ export class OfflineWhisperEngine implements TranscriptionEnginePlugin {
 
   private unlistenTranscript: UnlistenFn | null = null;
   private unlistenStatus: UnlistenFn | null = null;
+  private unlistenDiagnostics: UnlistenFn | null = null;
+  private unlistenError: UnlistenFn | null = null;
   private speechRec: { stop: () => void } | null = null;
   private active = false;
 
@@ -70,6 +78,20 @@ export class OfflineWhisperEngine implements TranscriptionEnginePlugin {
       }>("pipeline://status", (ev) => {
         callbacks.onStatus(ev.payload.message);
       });
+
+      this.unlistenDiagnostics = await listen<WorkerDiagnostics>(
+        "pipeline://diagnostics",
+        (ev) => {
+          callbacks.onDiagnostics?.(ev.payload);
+        }
+      );
+
+      this.unlistenError = await listen<NativeTranscriptError>(
+        "pipeline://transcript_error",
+        (ev) => {
+          callbacks.onError?.(ev.payload);
+        }
+      );
 
       this.unlistenTranscript = await listen<{
         id: string;
@@ -92,7 +114,8 @@ export class OfflineWhisperEngine implements TranscriptionEnginePlugin {
         gain: settings.inputGain,
         whisperModel: settings.whisperModel,
       });
-      callbacks.onStatus(`Native WASAPI + whisper.cpp (${settings.whisperModel}) active on ${deviceName}`);
+      // Do NOT overwrite Rust's real worker status if it already emitted a load/model error
+      callbacks.onStatus(`WASAPI capture active on ${deviceName} — initializing whisper.cpp (${settings.whisperModel})...`);
       return;
     }
 
@@ -151,6 +174,14 @@ export class OfflineWhisperEngine implements TranscriptionEnginePlugin {
     if (this.unlistenStatus) {
       this.unlistenStatus();
       this.unlistenStatus = null;
+    }
+    if (this.unlistenDiagnostics) {
+      this.unlistenDiagnostics();
+      this.unlistenDiagnostics = null;
+    }
+    if (this.unlistenError) {
+      this.unlistenError();
+      this.unlistenError = null;
     }
     if (this.unlistenTranscript) {
       this.unlistenTranscript();

@@ -1,0 +1,2304 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  AlignVerticalJustifyCenter,
+  AlignVerticalJustifyEnd,
+  AlignVerticalJustifyStart,
+  ArrowDown,
+  ArrowUp,
+  Bold,
+  BookOpen,
+  CalendarPlus,
+  Copy,
+  FileImage,
+  FolderPlus,
+  Image as ImageIcon,
+  Layers,
+  Music,
+  Palette,
+  Plus,
+  Presentation,
+  Radio,
+  RotateCcw,
+  Trash2,
+  Type,
+  Underline,
+  Upload,
+  X,
+} from "lucide-react";
+import {
+  MediaAsset,
+  Schedule,
+  ScheduleItem,
+  ServiceType,
+  SlideStyleOverride,
+  Song,
+  SongSection,
+  ThemeAssignments,
+  ThemeConfig,
+} from "../types/domain";
+import { CANONICAL_BOOKS, formatReferenceLabel } from "../lib/bibleParser";
+import { bibleStore } from "../lib/bibleStore";
+import { renderScheduleItemSlides } from "../lib/slideRenderer";
+import { wrapSelectionWithMarkup } from "../lib/richText";
+import {
+  classifyMediaKind,
+  resolveMediaAssetUrl,
+  resolveMediaThumbUrl,
+} from "../lib/mediaLibrary";
+import {
+  isTauriRuntime,
+  tauriMediaImportFiles,
+  tauriMediaPickFiles,
+} from "../lib/tauriBridge";
+import { SlideCanvas } from "./SlideCanvas";
+
+export type EasyWorshipEditorMode =
+  | "song"
+  | "scripture"
+  | "slide"
+  | "media"
+  | "presentation"
+  | "schedule";
+
+export interface EasyWorshipEditorModalProps {
+  open: boolean;
+  mode: EasyWorshipEditorMode;
+  editingItem?: ScheduleItem | null;
+  songs: Song[];
+  media: MediaAsset[];
+  themes: ThemeConfig[];
+  themeAssignments: ThemeAssignments;
+  libraryPath: string | null;
+  defaultTranslation: string;
+  activeSchedule: Schedule | null;
+  onClose: () => void;
+  onSaveScheduleItem: (item: ScheduleItem, isEditingExisting: boolean) => void;
+  onSaveSongToLibrary: (song: Song) => void;
+  onAddMediaAssets: (assets: MediaAsset[]) => void;
+  onCreateSchedule: (schedule: Schedule) => void;
+}
+
+interface EditableCustomSlide {
+  id: string;
+  heading: string;
+  body: string;
+  footer: string;
+  styleOverride?: SlideStyleOverride;
+  mediaSrc?: string;
+  mediaRelativePath?: string;
+  mediaKind?: MediaAsset["kind"];
+}
+
+const FONT_OPTIONS = [
+  { label: "Inherit Theme Font", value: "" },
+  { label: "Georgia (Classic Serif)", value: "Georgia, 'Times New Roman', serif" },
+  { label: "Inter / Clean Sans", value: "'Inter', 'Segoe UI', system-ui, sans-serif" },
+  { label: "Trebuchet MS (Worship Sans)", value: "'Trebuchet MS', 'Segoe UI', sans-serif" },
+  { label: "Garamond / Editorial Serif", value: "Garamond, Georgia, serif" },
+  { label: "Impact / Bold Display", value: "Impact, 'Arial Black', sans-serif" },
+  { label: "Consolas / Monospace", value: "Consolas, 'Courier New', monospace" },
+];
+
+const COLOR_SWATCHES = [
+  { label: "Cream", value: "#FBF7F0" },
+  { label: "Pure White", value: "#FFFFFF" },
+  { label: "Royal Gold", value: "#D4AF37" },
+  { label: "Warm Gold", value: "#F0D78C" },
+  { label: "Sky Blue", value: "#7DD3FC" },
+  { label: "Mint Green", value: "#86EFAC" },
+  { label: "Soft Rose", value: "#FCA5A5" },
+  { label: "Charcoal", value: "#171717" },
+];
+
+const SONG_SECTION_PRESETS = [
+  "Verse 1",
+  "Verse 2",
+  "Verse 3",
+  "Verse 4",
+  "Pre-Chorus",
+  "Chorus",
+  "Bridge",
+  "Tag",
+  "Outro",
+  "Ending",
+];
+
+const SERVICE_TYPES: ServiceType[] = [
+  "Sunday 8:30 AM",
+  "Monday School of the Spirit",
+  "Wednesday Revelation Hour",
+  "Friday Prayer Meeting",
+  "Special Service",
+];
+
+function cleanStyleOverride(ov?: SlideStyleOverride): SlideStyleOverride | undefined {
+  if (!ov) return undefined;
+  const cleaned: SlideStyleOverride = {};
+  if (ov.fontFamily) cleaned.fontFamily = ov.fontFamily;
+  if (typeof ov.fontSizePx === "number" && Number.isFinite(ov.fontSizePx) && ov.fontSizePx > 0) {
+    cleaned.fontSizePx = ov.fontSizePx;
+  }
+  if (ov.textColor) cleaned.textColor = ov.textColor;
+  if (ov.accentColor) cleaned.accentColor = ov.accentColor;
+  if (ov.align) cleaned.align = ov.align;
+  if (ov.verticalAlign) cleaned.verticalAlign = ov.verticalAlign;
+  if (ov.backgroundKind && ov.backgroundKind !== "inherit") {
+    cleaned.backgroundKind = ov.backgroundKind;
+    if (ov.backgroundColorStart) cleaned.backgroundColorStart = ov.backgroundColorStart;
+    if (ov.backgroundColorEnd) cleaned.backgroundColorEnd = ov.backgroundColorEnd;
+    if (typeof ov.backgroundAngleDeg === "number") cleaned.backgroundAngleDeg = ov.backgroundAngleDeg;
+    if (ov.backgroundMediaSrc) cleaned.backgroundMediaSrc = ov.backgroundMediaSrc;
+  }
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+}
+
+export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
+  open,
+  mode,
+  editingItem,
+  songs,
+  media,
+  themes,
+  themeAssignments,
+  libraryPath,
+  defaultTranslation,
+  activeSchedule,
+  onClose,
+  onSaveScheduleItem,
+  onSaveSongToLibrary,
+  onAddMediaAssets,
+  onCreateSchedule,
+}) => {
+  const isEditingExisting = Boolean(editingItem);
+  const effectiveMode: EasyWorshipEditorMode = useMemo(() => {
+    if (!editingItem) return mode;
+    if (editingItem.kind === "song") return "song";
+    if (editingItem.kind === "scripture") return "scripture";
+    if (editingItem.kind === "media") return "media";
+    if (
+      editingItem.kind === "slide" &&
+      (editingItem.subtitle?.toLowerCase().includes("presentation") ||
+        (editingItem.customSlides?.some((s) => Boolean(s.mediaSrc || s.mediaRelativePath)) ?? false))
+    ) {
+      return "presentation";
+    }
+    return "slide";
+  }, [editingItem, mode]);
+
+  // Common schedule item fields
+  const [title, setTitle] = useState("");
+  const [subtitle, setSubtitle] = useState("");
+  const [themeId, setThemeId] = useState("");
+  const [itemStyleOverride, setItemStyleOverride] = useState<SlideStyleOverride>({});
+  const [styleScope, setStyleScope] = useState<"item" | "section">("item");
+  const [activeSlideIdx, setActiveSlideIdx] = useState(0);
+
+  // Song editor state
+  const [songAuthor, setSongAuthor] = useState("");
+  const [songCopyright, setSongCopyright] = useState("");
+  const [songSections, setSongSections] = useState<SongSection[]>([]);
+  const [saveSongToLibraryFlag, setSaveSongToLibraryFlag] = useState(true);
+
+  // Scripture editor state
+  const [book, setBook] = useState("John");
+  const [chapter, setChapter] = useState(3);
+  const [verseStart, setVerseStart] = useState(16);
+  const [verseEnd, setVerseEnd] = useState(16);
+  const [translation, setTranslation] = useState(defaultTranslation || "KJV");
+  const [customScriptureText, setCustomScriptureText] = useState("");
+  const [useCustomScriptureText, setUseCustomScriptureText] = useState(false);
+
+  // Slide & Presentation editor state
+  const [customSlides, setCustomSlides] = useState<EditableCustomSlide[]>([]);
+  const slideBodyRef = useRef<HTMLTextAreaElement | null>(null);
+  const [richWordColor, setRichWordColor] = useState("#D4AF37");
+
+  // Media editor state
+  const [mediaTab, setMediaTab] = useState<"library" | "import" | "feed">("library");
+  const [selectedMediaId, setSelectedMediaId] = useState<string>("");
+  const [mediaSearch, setMediaSearch] = useState("");
+  const [feedName, setFeedName] = useState("");
+  const [feedUrl, setFeedUrl] = useState("");
+  const [feedFolder, setFeedFolder] = useState("Live Feeds");
+  const [importingBusy, setImportingBusy] = useState(false);
+  const [importNotice, setImportNotice] = useState<string | null>(null);
+
+  // New Schedule editor state
+  const [scheduleName, setScheduleName] = useState("");
+  const [scheduleServiceType, setScheduleServiceType] = useState<ServiceType>(SERVICE_TYPES[0]);
+  const [scheduleStartMode, setScheduleStartMode] = useState<"blank" | "copy">("blank");
+  const [scheduleIsTemplate, setScheduleIsTemplate] = useState(false);
+
+  // Initialize form whenever modal opens or target item changes
+  useEffect(() => {
+    if (!open) return;
+    setActiveSlideIdx(0);
+    setStyleScope("item");
+    setImportNotice(null);
+
+    if (editingItem) {
+      setTitle(editingItem.title);
+      setSubtitle(editingItem.subtitle ?? "");
+      setThemeId(editingItem.themeId ?? "");
+      setItemStyleOverride({
+        ...(editingItem.styleOverride ?? {}),
+        textColor: editingItem.styleOverride?.textColor ?? editingItem.textColorOverride,
+        accentColor: editingItem.styleOverride?.accentColor ?? editingItem.accentColorOverride,
+      });
+
+      if (editingItem.kind === "song") {
+        const master = songs.find((s) => s.id === editingItem.songId);
+        setSongAuthor(master?.author ?? editingItem.subtitle ?? "");
+        setSongCopyright(master?.copyright ?? "");
+        const initialSections =
+          editingItem.customSongSections && editingItem.customSongSections.length > 0
+            ? editingItem.customSongSections.map((sec) => ({
+                ...sec,
+                styleOverride: sec.styleOverride ? { ...sec.styleOverride } : undefined,
+              }))
+            : master?.sections.map((sec) => ({
+                ...sec,
+                styleOverride: sec.styleOverride ? { ...sec.styleOverride } : undefined,
+              })) ?? [
+                { id: `sec-${crypto.randomUUID()}`, label: "Verse 1", lines: "" },
+              ];
+        setSongSections(initialSections);
+        setSaveSongToLibraryFlag(false); // Non-destructive by default when editing schedule item!
+      } else if (editingItem.kind === "scripture" && editingItem.scriptureRef) {
+        const r = editingItem.scriptureRef;
+        setBook(r.book);
+        setChapter(r.chapter);
+        setVerseStart(r.verseStart);
+        setVerseEnd(r.verseEnd);
+        setTranslation(r.translation);
+        if (editingItem.customScriptureText) {
+          setCustomScriptureText(editingItem.customScriptureText);
+          setUseCustomScriptureText(true);
+        } else {
+          const verses = bibleStore.getVerseRange(r);
+          setCustomScriptureText(
+            verses.length === 1
+              ? verses[0].text
+              : verses.map((v) => `${v.verse} ${v.text}`).join("  ")
+          );
+          setUseCustomScriptureText(false);
+        }
+      } else if (editingItem.kind === "media") {
+        setSelectedMediaId(editingItem.mediaId ?? media[0]?.id ?? "");
+        setMediaTab("library");
+      } else {
+        const slides =
+          editingItem.customSlides && editingItem.customSlides.length > 0
+            ? editingItem.customSlides.map((s) => ({
+                id: s.id,
+                heading: s.heading ?? "",
+                body: s.body ?? "",
+                footer: s.footer ?? "",
+                styleOverride: s.styleOverride ? { ...s.styleOverride } : undefined,
+                mediaSrc: s.mediaSrc,
+                mediaRelativePath: s.mediaRelativePath,
+                mediaKind: s.mediaKind,
+              }))
+            : [
+                {
+                  id: `s-${crypto.randomUUID()}`,
+                  heading: editingItem.title,
+                  body: "",
+                  footer: "Jewel City Church Gombe",
+                },
+              ];
+        setCustomSlides(slides);
+      }
+      return;
+    }
+
+    // Fresh creation defaults by mode
+    setThemeId("");
+    setItemStyleOverride({});
+    setSubtitle("");
+
+    if (mode === "song") {
+      setTitle("");
+      setSongAuthor("");
+      setSongCopyright("");
+      setSongSections([
+        {
+          id: `sec-${crypto.randomUUID()}`,
+          label: "Verse 1",
+          lines: "Enter verse lyrics here...\nLine two of verse",
+        },
+        {
+          id: `sec-${crypto.randomUUID()}`,
+          label: "Chorus",
+          lines: "Enter chorus lyrics here...",
+        },
+      ]);
+      setSaveSongToLibraryFlag(true);
+    } else if (mode === "scripture") {
+      const tr = defaultTranslation || "KJV";
+      setBook("John");
+      setChapter(3);
+      setVerseStart(16);
+      setVerseEnd(16);
+      setTranslation(tr);
+      const verses = bibleStore.getVerseRange({
+        book: "John",
+        chapter: 3,
+        verseStart: 16,
+        verseEnd: 16,
+        translation: tr,
+      });
+      setCustomScriptureText(
+        verses.length === 1
+          ? verses[0].text
+          : verses.map((v) => `${v.verse} ${v.text}`).join("  ")
+      );
+      setUseCustomScriptureText(false);
+      setTitle(`John 3:16 (${tr})`);
+    } else if (mode === "slide") {
+      setTitle("Custom Slide");
+      setCustomSlides([
+        {
+          id: `s-${crypto.randomUUID()}`,
+          heading: "ANNOUNCEMENT",
+          body: "Type your slide message here.\nHighlight words to apply Bold, Underline, Colour, or Size.",
+          footer: "Jewel City Church Gombe",
+        },
+      ]);
+    } else if (mode === "presentation") {
+      setTitle("Sunday Presentation");
+      setSubtitle("Presentation Deck");
+      setCustomSlides([
+        {
+          id: `s-${crypto.randomUUID()}`,
+          heading: "WELCOME TO JEWEL CITY CHURCH",
+          body: "Slide 1 — Add slides below or import images / PowerPoint (.pptx)",
+          footer: "Jewel City Church Gombe",
+        },
+      ]);
+    } else if (mode === "media") {
+      setTitle("");
+      setSelectedMediaId(media[0]?.id ?? "");
+      setMediaTab(media.length > 0 ? "library" : "import");
+      setFeedName("");
+      setFeedUrl("");
+      setFeedFolder("Live Feeds");
+    } else if (mode === "schedule") {
+      const today = new Date().toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+      setScheduleName(`Sunday Service — ${today}`);
+      setScheduleServiceType(SERVICE_TYPES[0]);
+      setScheduleStartMode("blank");
+      setScheduleIsTemplate(false);
+    }
+  }, [open, mode, editingItem, defaultTranslation, songs, media]);
+
+  // Reload scripture master text helper
+  const reloadMasterVerseText = (
+    b: string,
+    c: number,
+    vs: number,
+    ve: number,
+    tr: string
+  ) => {
+    const safeStart = Math.max(1, vs);
+    const safeEnd = Math.max(safeStart, ve);
+    const verses = bibleStore.getVerseRange({
+      book: b,
+      chapter: Math.max(1, c),
+      verseStart: safeStart,
+      verseEnd: safeEnd,
+      translation: tr,
+    });
+    const combined =
+      verses.length === 1
+        ? verses[0].text
+        : verses.map((v) => `${v.verse} ${v.text}`).join("  ");
+    setCustomScriptureText(combined);
+    setUseCustomScriptureText(false);
+    setTitle(`${formatReferenceLabel(b, Math.max(1, c), safeStart, safeEnd)} (${tr})`);
+  };
+
+  // Build a live draft ScheduleItem so SlideCanvas renders an EXACT 1:1 WYSIWYG preview
+  const draftScheduleItem: ScheduleItem | null = useMemo(() => {
+    if (!open || effectiveMode === "schedule") return null;
+    const cleanedItemStyle = cleanStyleOverride(itemStyleOverride);
+
+    if (effectiveMode === "song") {
+      return {
+        id: editingItem?.id ?? "draft-song",
+        kind: "song",
+        title: title.trim() || "Untitled Song",
+        subtitle: songAuthor.trim() || undefined,
+        songId: editingItem?.songId,
+        customSongSections: songSections.map((sec) => ({
+          ...sec,
+          styleOverride: cleanStyleOverride(sec.styleOverride),
+        })),
+        themeId: themeId || undefined,
+        styleOverride: cleanedItemStyle,
+        textColorOverride: cleanedItemStyle?.textColor,
+        accentColorOverride: cleanedItemStyle?.accentColor,
+      };
+    }
+
+    if (effectiveMode === "scripture") {
+      const safeStart = Math.max(1, verseStart);
+      const safeEnd = Math.max(safeStart, verseEnd);
+      return {
+        id: editingItem?.id ?? "draft-scripture",
+        kind: "scripture",
+        title:
+          title.trim() ||
+          `${formatReferenceLabel(book, Math.max(1, chapter), safeStart, safeEnd)} (${translation})`,
+        subtitle: subtitle.trim() || undefined,
+        scriptureRef: {
+          book,
+          chapter: Math.max(1, chapter),
+          verseStart: safeStart,
+          verseEnd: safeEnd,
+          translation,
+        },
+        customScriptureText: useCustomScriptureText ? customScriptureText : undefined,
+        themeId: themeId || undefined,
+        styleOverride: cleanedItemStyle,
+        textColorOverride: cleanedItemStyle?.textColor,
+        accentColorOverride: cleanedItemStyle?.accentColor,
+      };
+    }
+
+    if (effectiveMode === "media") {
+      if (mediaTab === "feed" && feedUrl.trim()) {
+        return {
+          id: editingItem?.id ?? "draft-feed",
+          kind: "slide",
+          title: feedName.trim() || "Live Feed",
+          customSlides: [
+            {
+              id: "draft-feed-slide",
+              heading: feedName.trim() || "Live Feed",
+              body: "",
+              mediaSrc: feedUrl.trim(),
+              mediaKind: "feed",
+            },
+          ],
+          themeId: themeId || undefined,
+        };
+      }
+      const chosen = media.find((m) => m.id === selectedMediaId);
+      return {
+        id: editingItem?.id ?? "draft-media",
+        kind: "media",
+        title: title.trim() || chosen?.name || "Media Item",
+        subtitle: subtitle.trim() || chosen?.folder,
+        mediaId: selectedMediaId || undefined,
+        themeId: themeId || undefined,
+      };
+    }
+
+    // slide or presentation
+    return {
+      id: editingItem?.id ?? "draft-slide",
+      kind: editingItem?.kind === "announcement" ? "announcement" : "slide",
+      title: title.trim() || customSlides[0]?.heading || (effectiveMode === "presentation" ? "Presentation" : "Custom Slide"),
+      subtitle:
+        subtitle.trim() || (effectiveMode === "presentation" ? "Presentation Deck" : undefined),
+      themeId: themeId || undefined,
+      styleOverride: cleanedItemStyle,
+      textColorOverride: cleanedItemStyle?.textColor,
+      accentColorOverride: cleanedItemStyle?.accentColor,
+      customSlides: customSlides.map((s) => ({
+        id: s.id,
+        heading: s.heading.trim() || undefined,
+        body: s.body,
+        footer: s.footer.trim() || undefined,
+        styleOverride: cleanStyleOverride(s.styleOverride),
+        mediaSrc: s.mediaSrc,
+        mediaRelativePath: s.mediaRelativePath,
+        mediaKind: s.mediaKind,
+      })),
+    };
+  }, [
+    open,
+    effectiveMode,
+    editingItem,
+    title,
+    subtitle,
+    themeId,
+    itemStyleOverride,
+    songAuthor,
+    songSections,
+    book,
+    chapter,
+    verseStart,
+    verseEnd,
+    translation,
+    useCustomScriptureText,
+    customScriptureText,
+    mediaTab,
+    feedName,
+    feedUrl,
+    media,
+    selectedMediaId,
+    customSlides,
+  ]);
+
+  const previewSlides = useMemo(() => {
+    if (!draftScheduleItem) return [];
+    return renderScheduleItemSlides(
+      draftScheduleItem,
+      songs,
+      media,
+      themes,
+      themeAssignments,
+      libraryPath
+    );
+  }, [draftScheduleItem, songs, media, themes, themeAssignments, libraryPath]);
+
+  const safePreviewIdx = Math.max(0, Math.min(activeSlideIdx, Math.max(0, previewSlides.length - 1)));
+  const currentPreviewSlide = previewSlides[safePreviewIdx] ?? null;
+
+  if (!open) return null;
+
+  // Read/write active style override (Item-wide vs Current Section/Slide)
+  const supportsSectionScope =
+    effectiveMode === "song" || effectiveMode === "slide" || effectiveMode === "presentation";
+
+  const currentStyleTarget: SlideStyleOverride = (() => {
+    if (styleScope === "section") {
+      if (effectiveMode === "song") {
+        return songSections[safePreviewIdx]?.styleOverride ?? {};
+      }
+      if (effectiveMode === "slide" || effectiveMode === "presentation") {
+        return customSlides[safePreviewIdx]?.styleOverride ?? {};
+      }
+    }
+    return itemStyleOverride;
+  })();
+
+  const patchStyleOverride = (patch: Partial<SlideStyleOverride>) => {
+    if (styleScope === "section") {
+      if (effectiveMode === "song") {
+        setSongSections((prev) =>
+          prev.map((sec, idx) =>
+            idx === safePreviewIdx
+              ? { ...sec, styleOverride: { ...(sec.styleOverride ?? {}), ...patch } }
+              : sec
+          )
+        );
+        return;
+      }
+      if (effectiveMode === "slide" || effectiveMode === "presentation") {
+        setCustomSlides((prev) =>
+          prev.map((sl, idx) =>
+            idx === safePreviewIdx
+              ? { ...sl, styleOverride: { ...(sl.styleOverride ?? {}), ...patch } }
+              : sl
+          )
+        );
+        return;
+      }
+    }
+    setItemStyleOverride((prev) => ({ ...prev, ...patch }));
+  };
+
+  const resetCurrentStyleOverride = () => {
+    if (styleScope === "section") {
+      if (effectiveMode === "song") {
+        setSongSections((prev) =>
+          prev.map((sec, idx) => (idx === safePreviewIdx ? { ...sec, styleOverride: undefined } : sec))
+        );
+        return;
+      }
+      if (effectiveMode === "slide" || effectiveMode === "presentation") {
+        setCustomSlides((prev) =>
+          prev.map((sl, idx) => (idx === safePreviewIdx ? { ...sl, styleOverride: undefined } : sl))
+        );
+        return;
+      }
+    }
+    setItemStyleOverride({});
+  };
+
+  // Rich text selection formatter for Slide body
+  const applyRichTextFormat = (prefix: string, suffix: string) => {
+    const el = slideBodyRef.current;
+    const currentSlide = customSlides[safePreviewIdx];
+    if (!currentSlide) return;
+    const start = el ? el.selectionStart : currentSlide.body.length;
+    const end = el ? el.selectionEnd : currentSlide.body.length;
+    const res = wrapSelectionWithMarkup(currentSlide.body, start, end, prefix, suffix);
+    setCustomSlides((prev) =>
+      prev.map((s, idx) => (idx === safePreviewIdx ? { ...s, body: res.nextText } : s))
+    );
+    requestAnimationFrame(() => {
+      if (slideBodyRef.current) {
+        slideBodyRef.current.focus();
+        slideBodyRef.current.setSelectionRange(res.nextCursorStart, res.nextCursorEnd);
+      }
+    });
+  };
+
+  // Native or browser file import for Media / Presentation
+  const handleNativeImportFiles = async (forPresentation: boolean) => {
+    if (!isTauriRuntime()) return;
+    setImportingBusy(true);
+    setImportNotice(null);
+    try {
+      const paths = await tauriMediaPickFiles();
+      if (!paths || paths.length === 0) return;
+      const imported = await tauriMediaImportFiles({
+        sourcePaths: paths,
+        folder: forPresentation ? "Presentations" : "Imported Media",
+      });
+      if (imported.length > 0) {
+        onAddMediaAssets(imported);
+        if (forPresentation) {
+          const newSlides: EditableCustomSlide[] = imported.map((asset) => ({
+            id: `pres-${crypto.randomUUID()}`,
+            heading: "",
+            body: "",
+            footer: "",
+            mediaSrc: resolveMediaAssetUrl(asset, libraryPath),
+            mediaRelativePath: asset.relativePath,
+            mediaKind: asset.kind,
+          }));
+          setCustomSlides((prev) => {
+            const isDefaultPlaceholder =
+              prev.length === 1 && !prev[0].mediaSrc && prev[0].heading === "WELCOME TO JEWEL CITY CHURCH";
+            return isDefaultPlaceholder ? newSlides : [...prev, ...newSlides];
+          });
+          if (!title.trim() || title === "Sunday Presentation") {
+            setTitle(imported[0].name.replace(/\.[^.]+$/, ""));
+          }
+          setImportNotice(`Imported ${imported.length} presentation slide(s) into Media Library.`);
+        } else {
+          setSelectedMediaId(imported[0].id);
+          setTitle(imported[0].name);
+          setMediaTab("library");
+          setImportNotice(`Imported ${imported.length} media file(s) and generated thumbnails.`);
+        }
+      }
+    } catch (err) {
+      setImportNotice(err instanceof Error ? err.message : "Import failed.");
+    } finally {
+      setImportingBusy(false);
+    }
+  };
+
+  const handleBrowserFileUpload = (
+    e: React.ChangeEvent<HTMLInputElement>,
+    forPresentation: boolean
+  ) => {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+    const createdAssets: MediaAsset[] = [];
+    const createdSlides: EditableCustomSlide[] = [];
+
+    files.forEach((file) => {
+      const url = URL.createObjectURL(file);
+      const kind = classifyMediaKind(file.name, file.type);
+      const asset: MediaAsset = {
+        id: `media-${crypto.randomUUID()}`,
+        name: file.name,
+        kind,
+        src: url,
+        folder: forPresentation ? "Presentations" : "Imported Media",
+        createdAt: new Date().toISOString(),
+      };
+      createdAssets.push(asset);
+      if (forPresentation) {
+        createdSlides.push({
+          id: `pres-${crypto.randomUUID()}`,
+          heading: kind === "document" ? file.name : "",
+          body: kind === "document" ? `Imported document: ${file.name}` : "",
+          footer: "",
+          mediaSrc: url,
+          mediaKind: kind,
+        });
+      }
+    });
+
+    onAddMediaAssets(createdAssets);
+    if (forPresentation) {
+      setCustomSlides((prev) => {
+        const isDefaultPlaceholder =
+          prev.length === 1 && !prev[0].mediaSrc && prev[0].heading === "WELCOME TO JEWEL CITY CHURCH";
+        return isDefaultPlaceholder ? createdSlides : [...prev, ...createdSlides];
+      });
+      setImportNotice(`Added ${createdSlides.length} slide(s) to presentation.`);
+    } else if (createdAssets[0]) {
+      setSelectedMediaId(createdAssets[0].id);
+      setTitle(createdAssets[0].name);
+      setMediaTab("library");
+      setImportNotice(`Added ${createdAssets.length} media file(s).`);
+    }
+    e.target.value = "";
+  };
+
+  const handleCommit = () => {
+    if (effectiveMode === "schedule") {
+      const cleanName = scheduleName.trim() || "New Service Schedule";
+      const created: Schedule = {
+        id: `sched-${crypto.randomUUID()}`,
+        name: cleanName,
+        serviceType: scheduleServiceType,
+        isTemplate: scheduleIsTemplate,
+        items:
+          scheduleStartMode === "copy" && activeSchedule
+            ? activeSchedule.items.map((it) => ({ ...it, id: `item-${crypto.randomUUID()}` }))
+            : [],
+        detectedVerses: [],
+        activeItemIndex: 0,
+        activeSlideIndex: 0,
+        updatedAt: new Date().toISOString(),
+      };
+      onCreateSchedule(created);
+      onClose();
+      return;
+    }
+
+    const cleanedItemStyle = cleanStyleOverride(itemStyleOverride);
+
+    if (effectiveMode === "song") {
+      const cleanedSections: SongSection[] = songSections
+        .map((s) => ({
+          ...s,
+          label: s.label.trim() || "Verse",
+          lines: s.lines.trim(),
+          styleOverride: cleanStyleOverride(s.styleOverride),
+        }))
+        .filter((s) => s.lines.length > 0);
+      if (cleanedSections.length === 0) return;
+
+      const songTitle = title.trim() || "Untitled Song";
+      let linkedSongId = editingItem?.songId;
+
+      if (saveSongToLibraryFlag) {
+        const existingMaster = linkedSongId ? songs.find((s) => s.id === linkedSongId) : undefined;
+        const songObj: Song = {
+          id: linkedSongId ?? `song-${crypto.randomUUID()}`,
+          title: songTitle,
+          author: songAuthor.trim(),
+          copyright: songCopyright.trim(),
+          tags: existingMaster?.tags ?? [],
+          themeId: themeId || undefined,
+          sections: cleanedSections,
+          updatedAt: new Date().toISOString(),
+        };
+        onSaveSongToLibrary(songObj);
+        linkedSongId = songObj.id;
+      }
+
+      const nextItem: ScheduleItem = {
+        ...(editingItem ?? { id: `item-${crypto.randomUUID()}`, kind: "song" as const }),
+        kind: "song",
+        title: songTitle,
+        subtitle: songAuthor.trim() || subtitle.trim() || undefined,
+        songId: linkedSongId,
+        customSongSections: saveSongToLibraryFlag ? undefined : cleanedSections,
+        themeId: themeId || undefined,
+        styleOverride: cleanedItemStyle,
+        textColorOverride: cleanedItemStyle?.textColor,
+        accentColorOverride: cleanedItemStyle?.accentColor,
+      };
+      onSaveScheduleItem(nextItem, isEditingExisting);
+      onClose();
+      return;
+    }
+
+    if (effectiveMode === "scripture") {
+      const safeStart = Math.max(1, verseStart);
+      const safeEnd = Math.max(safeStart, verseEnd);
+      const refLabel = `${formatReferenceLabel(
+        book,
+        Math.max(1, chapter),
+        safeStart,
+        safeEnd
+      )} (${translation})`;
+      const nextItem: ScheduleItem = {
+        ...(editingItem ?? { id: `item-${crypto.randomUUID()}`, kind: "scripture" as const }),
+        kind: "scripture",
+        title: useCustomScriptureText ? `${refLabel} • Edited` : refLabel,
+        subtitle: subtitle.trim() || undefined,
+        scriptureRef: {
+          book,
+          chapter: Math.max(1, chapter),
+          verseStart: safeStart,
+          verseEnd: safeEnd,
+          translation,
+        },
+        customScriptureText: useCustomScriptureText ? customScriptureText.trim() : undefined,
+        themeId: themeId || undefined,
+        styleOverride: cleanedItemStyle,
+        textColorOverride: cleanedItemStyle?.textColor,
+        accentColorOverride: cleanedItemStyle?.accentColor,
+      };
+      onSaveScheduleItem(nextItem, isEditingExisting);
+      onClose();
+      return;
+    }
+
+    if (effectiveMode === "media") {
+      if (mediaTab === "feed") {
+        const url = feedUrl.trim();
+        if (!url) return;
+        const asset: MediaAsset = {
+          id: `feed-${crypto.randomUUID()}`,
+          name: feedName.trim() || "Live Video Feed",
+          kind: "feed",
+          src: url,
+          folder: feedFolder.trim() || "Live Feeds",
+          createdAt: new Date().toISOString(),
+        };
+        onAddMediaAssets([asset]);
+        const nextItem: ScheduleItem = {
+          ...(editingItem ?? { id: `item-${crypto.randomUUID()}`, kind: "media" as const }),
+          kind: "media",
+          title: asset.name,
+          subtitle: asset.folder,
+          mediaId: asset.id,
+          themeId: themeId || undefined,
+        };
+        onSaveScheduleItem(nextItem, isEditingExisting);
+        onClose();
+        return;
+      }
+
+      const chosen = media.find((m) => m.id === selectedMediaId);
+      if (!chosen) return;
+      const nextItem: ScheduleItem = {
+        ...(editingItem ?? { id: `item-${crypto.randomUUID()}`, kind: "media" as const }),
+        kind: "media",
+        title: title.trim() || chosen.name,
+        subtitle: subtitle.trim() || chosen.folder,
+        mediaId: chosen.id,
+        themeId: themeId || undefined,
+      };
+      onSaveScheduleItem(nextItem, isEditingExisting);
+      onClose();
+      return;
+    }
+
+    // Slide or Presentation
+    const validSlides = customSlides.map((s) => ({
+      id: s.id,
+      heading: s.heading.trim() || undefined,
+      body: s.body,
+      footer: s.footer.trim() || undefined,
+      styleOverride: cleanStyleOverride(s.styleOverride),
+      mediaSrc: s.mediaSrc,
+      mediaRelativePath: s.mediaRelativePath,
+      mediaKind: s.mediaKind,
+    }));
+    if (validSlides.length === 0) return;
+
+    const nextItem: ScheduleItem = {
+      ...(editingItem ?? { id: `item-${crypto.randomUUID()}`, kind: "slide" as const }),
+      kind: editingItem?.kind === "announcement" ? "announcement" : "slide",
+      title:
+        title.trim() ||
+        validSlides[0].heading ||
+        (effectiveMode === "presentation" ? "Presentation" : "Custom Slide"),
+      subtitle:
+        subtitle.trim() ||
+        (effectiveMode === "presentation" ? `Presentation (${validSlides.length} slides)` : undefined),
+      themeId: themeId || undefined,
+      styleOverride: cleanedItemStyle,
+      textColorOverride: cleanedItemStyle?.textColor,
+      accentColorOverride: cleanedItemStyle?.accentColor,
+      customSlides: validSlides,
+    };
+    onSaveScheduleItem(nextItem, isEditingExisting);
+    onClose();
+  };
+
+  const modeMeta: Record<
+    EasyWorshipEditorMode,
+    { label: string; subtitle: string; icon: React.ReactNode }
+  > = {
+    song: {
+      label: isEditingExisting ? "Edit Schedule Song (Non-Destructive)" : "New Song Editor",
+      subtitle: "Section tagging (Verse / Chorus / Bridge / Tag), per-section styling & live preview",
+      icon: <Music className="h-4 w-4 text-sky-400" />,
+    },
+    scripture: {
+      label: isEditingExisting ? "Edit Schedule Scripture (Non-Destructive)" : "New Scripture Editor",
+      subtitle: "Choose Book, Chapter, Verse range, Translation & custom per-item styling",
+      icon: <BookOpen className="h-4 w-4 text-blue-400" />,
+    },
+    slide: {
+      label: isEditingExisting ? "Edit Slide Item" : "New Slide Editor",
+      subtitle: "Rich text selection formatting (Bold, Underline, Colour, Size) & multi-slide deck",
+      icon: <Layers className="h-4 w-4 text-emerald-400" />,
+    },
+    media: {
+      label: isEditingExisting ? "Edit Schedule Media" : "New Media / Live Feed",
+      subtitle: "Import local image/video/audio, add a live stream URL, or choose from Media Library",
+      icon: <ImageIcon className="h-4 w-4 text-purple-400" />,
+    },
+    presentation: {
+      label: isEditingExisting ? "Edit Presentation Deck" : "New Presentation Editor",
+      subtitle: "Import .pptx or slide images, reorder slide thumbnails & customize backgrounds",
+      icon: <Presentation className="h-4 w-4 text-amber-400" />,
+    },
+    schedule: {
+      label: "New Service Schedule",
+      subtitle: "Create a new blank or duplicated service order for your next gathering",
+      icon: <CalendarPlus className="h-4 w-4 text-blue-400" />,
+    },
+  };
+
+  const imageAssets = media.filter((m) => m.kind === "image");
+  const filteredMedia = media.filter(
+    (m) =>
+      !mediaSearch.trim() ||
+      m.name.toLowerCase().includes(mediaSearch.toLowerCase()) ||
+      (m.folder ?? "").toLowerCase().includes(mediaSearch.toLowerCase())
+  );
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        className={`flex w-full flex-col overflow-hidden rounded-2xl border border-neutral-700 bg-neutral-900 shadow-2xl ${
+          effectiveMode === "schedule" ? "max-w-lg" : "max-w-5xl max-h-[92vh]"
+        }`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-neutral-800 bg-neutral-900 px-4 py-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-950">
+              {modeMeta[effectiveMode].icon}
+            </div>
+            <div className="min-w-0">
+              <h3 className="truncate text-sm font-bold text-neutral-100">
+                {modeMeta[effectiveMode].label}
+              </h3>
+              <p className="truncate text-[11px] text-neutral-400">
+                {modeMeta[effectiveMode].subtitle}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        {effectiveMode === "schedule" ? (
+          <div className="p-4 space-y-3 text-xs">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-neutral-300">Schedule Name</span>
+              <input
+                value={scheduleName}
+                onChange={(e) => setScheduleName(e.target.value)}
+                placeholder="e.g. Sunday Worship Service — 8:30 AM"
+                className="rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-white focus:border-blue-500 focus:outline-none"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-neutral-300">Service Type</span>
+              <select
+                value={scheduleServiceType}
+                onChange={(e) => setScheduleServiceType(e.target.value as ServiceType)}
+                className="rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-white focus:border-blue-500 focus:outline-none"
+              >
+                {SERVICE_TYPES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setScheduleStartMode("blank")}
+                className={`rounded-lg border p-2.5 text-left transition ${
+                  scheduleStartMode === "blank"
+                    ? "border-blue-500 bg-blue-950/40 text-white"
+                    : "border-neutral-800 bg-neutral-950 text-neutral-400 hover:border-neutral-700"
+                }`}
+              >
+                <div className="font-semibold">Start Blank</div>
+                <div className="text-[10px] text-neutral-400">Empty service order</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setScheduleStartMode("copy")}
+                className={`rounded-lg border p-2.5 text-left transition ${
+                  scheduleStartMode === "copy"
+                    ? "border-blue-500 bg-blue-950/40 text-white"
+                    : "border-neutral-800 bg-neutral-950 text-neutral-400 hover:border-neutral-700"
+                }`}
+              >
+                <div className="font-semibold">Copy Current Schedule</div>
+                <div className="text-[10px] text-neutral-400">
+                  Clone {activeSchedule?.items.length ?? 0} existing items
+                </div>
+              </button>
+            </div>
+            <label className="flex items-center gap-2 text-neutral-300 pt-1">
+              <input
+                type="checkbox"
+                checked={scheduleIsTemplate}
+                onChange={(e) => setScheduleIsTemplate(e.target.checked)}
+                className="accent-blue-500"
+              />
+              <span>Mark as reusable service template</span>
+            </label>
+          </div>
+        ) : (
+          <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-12 overflow-hidden">
+            {/* LEFT COLUMN: Content + EasyWorship Formatting Controls */}
+            <div className="lg:col-span-7 overflow-y-auto border-b lg:border-b-0 lg:border-r border-neutral-800 p-4 space-y-4 text-xs">
+              {/* Common Title & Subtitle (except media library pick where title auto-fills) */}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
+                    {effectiveMode === "song" ? "Song Title" : "Schedule Title"}
+                  </span>
+                  <input
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder={
+                      effectiveMode === "song" ? "e.g. Way Maker" : "Item title in Service Schedule"
+                    }
+                    className="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-white focus:border-blue-500 focus:outline-none"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
+                    {effectiveMode === "song" ? "Author / Artist" : "Subtitle / Service Note"}
+                  </span>
+                  <input
+                    value={effectiveMode === "song" ? songAuthor : subtitle}
+                    onChange={(e) =>
+                      effectiveMode === "song"
+                        ? setSongAuthor(e.target.value)
+                        : setSubtitle(e.target.value)
+                    }
+                    placeholder={
+                      effectiveMode === "song" ? "e.g. Sinach" : "Optional booth note"
+                    }
+                    className="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-white focus:border-blue-500 focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              {/* === SONG EDITOR === */}
+              {effectiveMode === "song" && (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2 items-center">
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
+                        Copyright / CCLI
+                      </span>
+                      <input
+                        value={songCopyright}
+                        onChange={(e) => setSongCopyright(e.target.value)}
+                        placeholder="e.g. Public Domain / CCLI #"
+                        className="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-white"
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 pt-4 text-[11px] text-neutral-300">
+                      <input
+                        type="checkbox"
+                        checked={saveSongToLibraryFlag}
+                        onChange={(e) => setSaveSongToLibraryFlag(e.target.checked)}
+                        className="accent-blue-500"
+                      />
+                      <span>
+                        {isEditingExisting
+                          ? "Also update master Song Library"
+                          : "Save to master Song Library"}
+                      </span>
+                    </label>
+                  </div>
+
+                  <div className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-[11px] font-semibold text-blue-300">
+                        Song Sections ({songSections.length})
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {["Verse", "Chorus", "Bridge", "Pre-Chorus", "Tag", "Outro"].map((tag) => (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => {
+                              const count =
+                                songSections.filter((s) =>
+                                  s.label.toLowerCase().startsWith(tag.toLowerCase())
+                                ).length + 1;
+                              const label =
+                                tag === "Verse" || count > 1 ? `${tag} ${count}` : tag;
+                              setSongSections((prev) => [
+                                ...prev,
+                                { id: `sec-${crypto.randomUUID()}`, label, lines: "" },
+                              ]);
+                              setActiveSlideIdx(songSections.length);
+                            }}
+                            className="rounded border border-neutral-700 bg-neutral-900 px-1.5 py-0.5 text-[10px] text-neutral-200 hover:border-blue-500"
+                          >
+                            + {tag}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Section Tabs */}
+                    <div className="flex flex-wrap gap-1">
+                      {songSections.map((sec, idx) => (
+                        <button
+                          key={sec.id}
+                          type="button"
+                          onClick={() => setActiveSlideIdx(idx)}
+                          className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                            idx === safePreviewIdx
+                              ? "bg-blue-600 text-white"
+                              : "border border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-neutral-600"
+                          }`}
+                        >
+                          {idx + 1}. {sec.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {songSections[safePreviewIdx] && (
+                      <div className="space-y-2 pt-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] text-neutral-400">Section Tag:</span>
+                            <select
+                              value={
+                                SONG_SECTION_PRESETS.includes(songSections[safePreviewIdx].label)
+                                  ? songSections[safePreviewIdx].label
+                                  : "__custom__"
+                              }
+                              onChange={(e) => {
+                                if (e.target.value !== "__custom__") {
+                                  setSongSections((prev) =>
+                                    prev.map((s, idx) =>
+                                      idx === safePreviewIdx ? { ...s, label: e.target.value } : s
+                                    )
+                                  );
+                                }
+                              }}
+                              className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-[11px] text-white"
+                            >
+                              {SONG_SECTION_PRESETS.map((p) => (
+                                <option key={p} value={p}>
+                                  {p}
+                                </option>
+                              ))}
+                              <option value="__custom__">Custom...</option>
+                            </select>
+                            <input
+                              value={songSections[safePreviewIdx].label}
+                              onChange={(e) =>
+                                setSongSections((prev) =>
+                                  prev.map((s, idx) =>
+                                    idx === safePreviewIdx ? { ...s, label: e.target.value } : s
+                                  )
+                                )
+                              }
+                              className="w-28 rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-[11px] text-white"
+                            />
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              title="Move section up"
+                              disabled={safePreviewIdx === 0}
+                              onClick={() => {
+                                const copy = [...songSections];
+                                const [m] = copy.splice(safePreviewIdx, 1);
+                                copy.splice(safePreviewIdx - 1, 0, m);
+                                setSongSections(copy);
+                                setActiveSlideIdx(safePreviewIdx - 1);
+                              }}
+                              className="rounded border border-neutral-700 bg-neutral-900 p-1 text-neutral-300 disabled:opacity-40"
+                            >
+                              <ArrowUp className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Move section down"
+                              disabled={safePreviewIdx >= songSections.length - 1}
+                              onClick={() => {
+                                const copy = [...songSections];
+                                const [m] = copy.splice(safePreviewIdx, 1);
+                                copy.splice(safePreviewIdx + 1, 0, m);
+                                setSongSections(copy);
+                                setActiveSlideIdx(safePreviewIdx + 1);
+                              }}
+                              className="rounded border border-neutral-700 bg-neutral-900 p-1 text-neutral-300 disabled:opacity-40"
+                            >
+                              <ArrowDown className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Duplicate section"
+                              onClick={() => {
+                                const dup = {
+                                  ...songSections[safePreviewIdx],
+                                  id: `sec-${crypto.randomUUID()}`,
+                                };
+                                const copy = [...songSections];
+                                copy.splice(safePreviewIdx + 1, 0, dup);
+                                setSongSections(copy);
+                                setActiveSlideIdx(safePreviewIdx + 1);
+                              }}
+                              className="rounded border border-neutral-700 bg-neutral-900 p-1 text-neutral-300 hover:text-white"
+                            >
+                              <Copy className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Delete section"
+                              disabled={songSections.length <= 1}
+                              onClick={() => {
+                                setSongSections((prev) =>
+                                  prev.filter((_, idx) => idx !== safePreviewIdx)
+                                );
+                                setActiveSlideIdx(Math.max(0, safePreviewIdx - 1));
+                              }}
+                              className="rounded border border-neutral-700 bg-neutral-900 p-1 text-neutral-400 hover:text-red-400 disabled:opacity-40"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </div>
+                        <textarea
+                          rows={5}
+                          value={songSections[safePreviewIdx].lines}
+                          onChange={(e) =>
+                            setSongSections((prev) =>
+                              prev.map((s, idx) =>
+                                idx === safePreviewIdx ? { ...s, lines: e.target.value } : s
+                              )
+                            )
+                          }
+                          placeholder="Type lyrics for this section..."
+                          className="w-full rounded-lg border border-neutral-700 bg-neutral-900 p-2.5 text-xs text-white leading-relaxed focus:border-blue-500 focus:outline-none"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* === SCRIPTURE EDITOR === */}
+              {effectiveMode === "scripture" && (
+                <div className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-3 space-y-2.5">
+                  <div className="grid grid-cols-6 gap-1.5">
+                    <label className="col-span-2 flex flex-col gap-0.5">
+                      <span className="text-[10px] text-neutral-400">Book</span>
+                      <select
+                        value={book}
+                        onChange={(e) => {
+                          setBook(e.target.value);
+                          setChapter(1);
+                          setVerseStart(1);
+                          setVerseEnd(1);
+                          reloadMasterVerseText(e.target.value, 1, 1, 1, translation);
+                        }}
+                        className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-white"
+                      >
+                        {CANONICAL_BOOKS.map((b) => (
+                          <option key={b.canonical} value={b.canonical}>
+                            {b.canonical}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[10px] text-neutral-400">Ch</span>
+                      <input
+                        type="number"
+                        min={1}
+                        value={chapter}
+                        onChange={(e) => {
+                          const c = Math.max(1, Number(e.target.value));
+                          setChapter(c);
+                          reloadMasterVerseText(book, c, verseStart, verseEnd, translation);
+                        }}
+                        className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-white"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[10px] text-neutral-400">From</span>
+                      <input
+                        type="number"
+                        min={1}
+                        value={verseStart}
+                        onChange={(e) => {
+                          const vs = Math.max(1, Number(e.target.value));
+                          const ve = Math.max(vs, verseEnd);
+                          setVerseStart(vs);
+                          setVerseEnd(ve);
+                          reloadMasterVerseText(book, chapter, vs, ve, translation);
+                        }}
+                        className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-white"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[10px] text-neutral-400">To</span>
+                      <input
+                        type="number"
+                        min={verseStart}
+                        value={verseEnd}
+                        onChange={(e) => {
+                          const ve = Math.max(verseStart, Number(e.target.value));
+                          setVerseEnd(ve);
+                          reloadMasterVerseText(book, chapter, verseStart, ve, translation);
+                        }}
+                        className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-white"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[10px] text-neutral-400">Bible</span>
+                      <select
+                        value={translation}
+                        onChange={(e) => {
+                          setTranslation(e.target.value);
+                          reloadMasterVerseText(book, chapter, verseStart, verseEnd, e.target.value);
+                        }}
+                        className="rounded border border-neutral-700 bg-neutral-900 px-1.5 py-1 text-white"
+                      >
+                        {bibleStore.listInstalledTranslations().map((t) => (
+                          <option key={t.code} value={t.code}>
+                            {t.code}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-medium text-blue-300">
+                        Wording {useCustomScriptureText ? "(Schedule Override Active)" : "(Master Bible Text)"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          reloadMasterVerseText(book, chapter, verseStart, verseEnd, translation)
+                        }
+                        className="flex items-center gap-1 rounded bg-neutral-800 px-2 py-0.5 text-[10px] text-neutral-300 hover:text-white"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Reset to Master
+                      </button>
+                    </div>
+                    <textarea
+                      rows={4}
+                      value={customScriptureText}
+                      onChange={(e) => {
+                        setCustomScriptureText(e.target.value);
+                        setUseCustomScriptureText(true);
+                      }}
+                      placeholder="Edit wording for this service only (blank lines split into multiple slides)..."
+                      className="w-full rounded-lg border border-neutral-700 bg-neutral-900 p-2.5 text-xs text-white leading-relaxed focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* === SLIDE & PRESENTATION EDITOR === */}
+              {(effectiveMode === "slide" || effectiveMode === "presentation") && (
+                <div className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-blue-300">
+                      {effectiveMode === "presentation" ? "Presentation Slides" : "Slides"} (
+                      {customSlides.length})
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {effectiveMode === "presentation" && (
+                        isTauriRuntime() ? (
+                          <button
+                            type="button"
+                            disabled={importingBusy}
+                            onClick={() => void handleNativeImportFiles(true)}
+                            className="flex items-center gap-1 rounded-md border border-blue-500/50 bg-blue-950/50 px-2 py-1 text-[10px] font-semibold text-blue-200 hover:bg-blue-900/60 disabled:opacity-50"
+                          >
+                            <Upload className="h-3 w-3" />
+                            {importingBusy ? "Importing..." : "Import Images / .pptx"}
+                          </button>
+                        ) : (
+                          <label className="flex cursor-pointer items-center gap-1 rounded-md border border-blue-500/50 bg-blue-950/50 px-2 py-1 text-[10px] font-semibold text-blue-200 hover:bg-blue-900/60">
+                            <Upload className="h-3 w-3" />
+                            Import Images / .pptx
+                            <input
+                              type="file"
+                              multiple
+                              accept="image/*,.pptx,.pdf"
+                              onChange={(e) => handleBrowserFileUpload(e, true)}
+                              className="hidden"
+                            />
+                          </label>
+                        )
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next: EditableCustomSlide = {
+                            id: `s-${crypto.randomUUID()}`,
+                            heading: `SLIDE ${customSlides.length + 1}`,
+                            body: "",
+                            footer: "Jewel City Church Gombe",
+                          };
+                          setCustomSlides((prev) => [...prev, next]);
+                          setActiveSlideIdx(customSlides.length);
+                        }}
+                        className="flex items-center gap-1 rounded-md bg-blue-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-blue-500"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Add Slide
+                      </button>
+                    </div>
+                  </div>
+
+                  {importNotice && (
+                    <div className="rounded-lg border border-blue-500/40 bg-blue-950/30 px-2.5 py-1.5 text-[11px] text-blue-200">
+                      {importNotice}
+                    </div>
+                  )}
+
+                  {/* Slide Strip */}
+                  <div className="flex flex-wrap gap-1">
+                    {customSlides.map((sl, idx) => (
+                      <button
+                        key={sl.id}
+                        type="button"
+                        onClick={() => setActiveSlideIdx(idx)}
+                        className={`flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                          idx === safePreviewIdx
+                            ? "bg-blue-600 text-white"
+                            : "border border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-neutral-600"
+                        }`}
+                      >
+                        {sl.mediaSrc && <FileImage className="h-3 w-3" />}
+                        <span>
+                          {idx + 1}. {sl.heading || (sl.mediaSrc ? "Image Slide" : "Slide")}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {customSlides[safePreviewIdx] && (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <input
+                          value={customSlides[safePreviewIdx].heading}
+                          onChange={(e) =>
+                            setCustomSlides((prev) =>
+                              prev.map((s, idx) =>
+                                idx === safePreviewIdx ? { ...s, heading: e.target.value } : s
+                              )
+                            )
+                          }
+                          placeholder="Slide Heading (optional)"
+                          className="flex-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-white"
+                        />
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            title="Move slide up"
+                            disabled={safePreviewIdx === 0}
+                            onClick={() => {
+                              const copy = [...customSlides];
+                              const [m] = copy.splice(safePreviewIdx, 1);
+                              copy.splice(safePreviewIdx - 1, 0, m);
+                              setCustomSlides(copy);
+                              setActiveSlideIdx(safePreviewIdx - 1);
+                            }}
+                            className="rounded border border-neutral-700 bg-neutral-900 p-1 text-neutral-300 disabled:opacity-40"
+                          >
+                            <ArrowUp className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Move slide down"
+                            disabled={safePreviewIdx >= customSlides.length - 1}
+                            onClick={() => {
+                              const copy = [...customSlides];
+                              const [m] = copy.splice(safePreviewIdx, 1);
+                              copy.splice(safePreviewIdx + 1, 0, m);
+                              setCustomSlides(copy);
+                              setActiveSlideIdx(safePreviewIdx + 1);
+                            }}
+                            className="rounded border border-neutral-700 bg-neutral-900 p-1 text-neutral-300 disabled:opacity-40"
+                          >
+                            <ArrowDown className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Duplicate slide"
+                            onClick={() => {
+                              const dup = {
+                                ...customSlides[safePreviewIdx],
+                                id: `s-${crypto.randomUUID()}`,
+                              };
+                              const copy = [...customSlides];
+                              copy.splice(safePreviewIdx + 1, 0, dup);
+                              setCustomSlides(copy);
+                              setActiveSlideIdx(safePreviewIdx + 1);
+                            }}
+                            className="rounded border border-neutral-700 bg-neutral-900 p-1 text-neutral-300"
+                          >
+                            <Copy className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Delete slide"
+                            disabled={customSlides.length <= 1}
+                            onClick={() => {
+                              setCustomSlides((prev) =>
+                                prev.filter((_, idx) => idx !== safePreviewIdx)
+                              );
+                              setActiveSlideIdx(Math.max(0, safePreviewIdx - 1));
+                            }}
+                            className="rounded border border-neutral-700 bg-neutral-900 p-1 text-neutral-400 hover:text-red-400 disabled:opacity-40"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Rich Text Formatting Toolbar on Selected Words */}
+                      <div className="flex flex-wrap items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-900 px-2 py-1">
+                        <span className="mr-1 text-[10px] font-semibold text-neutral-400">
+                          Selection:
+                        </span>
+                        <button
+                          type="button"
+                          title="Bold selected words (**text**)"
+                          onClick={() => applyRichTextFormat("**", "**")}
+                          className="flex items-center gap-0.5 rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-[10px] font-bold text-neutral-200 hover:border-blue-500"
+                        >
+                          <Bold className="h-3 w-3" />
+                          Bold
+                        </button>
+                        <button
+                          type="button"
+                          title="Underline selected words (__text__)"
+                          onClick={() => applyRichTextFormat("__", "__")}
+                          className="flex items-center gap-0.5 rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-[10px] text-neutral-200 hover:border-blue-500"
+                        >
+                          <Underline className="h-3 w-3" />
+                          Underline
+                        </button>
+
+                        <div className="mx-1 h-4 w-px bg-neutral-800" />
+
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="color"
+                            value={richWordColor}
+                            onChange={(e) => setRichWordColor(e.target.value)}
+                            title="Pick colour for selected words"
+                            className="h-5 w-5 cursor-pointer rounded border border-neutral-700 bg-neutral-950 p-0.5"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              applyRichTextFormat(`[color=${richWordColor}]`, "[/color]")
+                            }
+                            className="rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-[10px] text-neutral-200 hover:border-blue-500"
+                          >
+                            Colour
+                          </button>
+                        </div>
+
+                        <div className="mx-1 h-4 w-px bg-neutral-800" />
+
+                        <span className="text-[10px] text-neutral-400">Size:</span>
+                        {[
+                          { label: "S", mult: "0.8" },
+                          { label: "L", mult: "1.25" },
+                          { label: "XL", mult: "1.55" },
+                        ].map((sz) => (
+                          <button
+                            key={sz.label}
+                            type="button"
+                            title={`Scale selected words to ${sz.mult}x`}
+                            onClick={() => applyRichTextFormat(`[size=${sz.mult}]`, "[/size]")}
+                            className="rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-[10px] font-semibold text-neutral-200 hover:border-blue-500"
+                          >
+                            {sz.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <textarea
+                        ref={slideBodyRef}
+                        rows={4}
+                        value={customSlides[safePreviewIdx].body}
+                        onChange={(e) =>
+                          setCustomSlides((prev) =>
+                            prev.map((s, idx) =>
+                              idx === safePreviewIdx ? { ...s, body: e.target.value } : s
+                            )
+                          )
+                        }
+                        placeholder="Type slide body text (highlight words and click Bold / Underline / Colour / Size above)..."
+                        className="w-full rounded-lg border border-neutral-700 bg-neutral-900 p-2.5 text-xs text-white leading-relaxed focus:border-blue-500 focus:outline-none"
+                      />
+
+                      <input
+                        value={customSlides[safePreviewIdx].footer}
+                        onChange={(e) =>
+                          setCustomSlides((prev) =>
+                            prev.map((s, idx) =>
+                              idx === safePreviewIdx ? { ...s, footer: e.target.value } : s
+                            )
+                          )
+                        }
+                        placeholder="Slide Footer (optional)"
+                        className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-white"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* === MEDIA EDITOR === */}
+              {effectiveMode === "media" && (
+                <div className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-3 space-y-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { id: "library" as const, label: "Media Library", icon: <ImageIcon className="h-3 w-3" /> },
+                      { id: "import" as const, label: "Import Local File", icon: <Upload className="h-3 w-3" /> },
+                      { id: "feed" as const, label: "Live Feed URL", icon: <Radio className="h-3 w-3" /> },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setMediaTab(tab.id)}
+                        className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                          mediaTab === tab.id
+                            ? "bg-blue-600 text-white"
+                            : "border border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-neutral-600"
+                        }`}
+                      >
+                        {tab.icon}
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {importNotice && (
+                    <div className="rounded-lg border border-blue-500/40 bg-blue-950/30 px-2.5 py-1.5 text-[11px] text-blue-200">
+                      {importNotice}
+                    </div>
+                  )}
+
+                  {mediaTab === "library" && (
+                    <div className="space-y-2">
+                      <input
+                        value={mediaSearch}
+                        onChange={(e) => setMediaSearch(e.target.value)}
+                        placeholder="Filter library media by name or folder..."
+                        className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-white"
+                      />
+                      <div className="grid max-h-56 grid-cols-3 gap-2 overflow-y-auto pr-1">
+                        {filteredMedia.length === 0 ? (
+                          <div className="col-span-3 py-6 text-center text-neutral-500">
+                            No media items found. Switch to "Import Local File" or "Live Feed URL".
+                          </div>
+                        ) : (
+                          filteredMedia.map((asset) => {
+                            const thumb = resolveMediaThumbUrl(asset, libraryPath);
+                            const active = asset.id === selectedMediaId;
+                            return (
+                              <button
+                                key={asset.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedMediaId(asset.id);
+                                  setTitle(asset.name);
+                                }}
+                                className={`overflow-hidden rounded-lg border text-left transition ${
+                                  active
+                                    ? "border-blue-500 ring-2 ring-blue-500/40"
+                                    : "border-neutral-800 bg-neutral-900 hover:border-neutral-600"
+                                }`}
+                              >
+                                <div className="aspect-video w-full bg-neutral-950 flex items-center justify-center overflow-hidden">
+                                  {thumb ? (
+                                    <img
+                                      src={thumb}
+                                      alt={asset.name}
+                                      className="h-full w-full object-cover"
+                                    />
+                                  ) : (
+                                    <span className="text-[10px] uppercase text-neutral-500">
+                                      {asset.kind}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="truncate bg-neutral-900 px-1.5 py-1 text-[10px] text-neutral-200">
+                                  {asset.name}
+                                </div>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {mediaTab === "import" && (
+                    <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-neutral-700 bg-neutral-900/60 p-6 text-center">
+                      <FolderPlus className="h-6 w-6 text-blue-400" />
+                      <div className="text-xs font-medium text-neutral-200">
+                        Import Images, Videos, Audio, or Documents into your Media Library
+                      </div>
+                      <div className="text-[11px] text-neutral-400">
+                        Thumbnails and video poster frames are indexed automatically.
+                      </div>
+                      {isTauriRuntime() ? (
+                        <button
+                          type="button"
+                          disabled={importingBusy}
+                          onClick={() => void handleNativeImportFiles(false)}
+                          className="mt-1 rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-blue-500 disabled:opacity-50"
+                        >
+                          {importingBusy ? "Importing..." : "Browse Computer Files..."}
+                        </button>
+                      ) : (
+                        <label className="mt-1 cursor-pointer rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-blue-500">
+                          Choose File(s)...
+                          <input
+                            type="file"
+                            multiple
+                            accept="image/*,video/*,audio/*,.pdf,.pptx"
+                            onChange={(e) => handleBrowserFileUpload(e, false)}
+                            className="hidden"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )}
+
+                  {mediaTab === "feed" && (
+                    <div className="space-y-2">
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[10px] text-neutral-400">Feed Title</span>
+                        <input
+                          value={feedName}
+                          onChange={(e) => setFeedName(e.target.value)}
+                          placeholder="e.g. Sanctuary Camera 1 or YouTube Live"
+                          className="rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-white"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[10px] text-neutral-400">
+                          Stream URL (YouTube Live, HLS .m3u8, IP Camera MJPEG)
+                        </span>
+                        <input
+                          value={feedUrl}
+                          onChange={(e) => setFeedUrl(e.target.value)}
+                          placeholder="https://youtube.com/watch?v=... or http://192.168.1.50/stream.mjpg"
+                          className="rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-white"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[10px] text-neutral-400">Folder</span>
+                        <input
+                          value={feedFolder}
+                          onChange={(e) => setFeedFolder(e.target.value)}
+                          className="rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-white"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* === EASYWORSHIP PER-ITEM / PER-SECTION APPEARANCE & TYPOGRAPHY INSPECTOR === */}
+              {effectiveMode !== "media" && (
+                <div className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-3 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-300">
+                      <Palette className="h-3.5 w-3.5" />
+                      EasyWorship Theme, Font &amp; Background Overrides
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {supportsSectionScope && (
+                        <div className="flex rounded-md border border-neutral-700 bg-neutral-900 p-0.5 text-[10px]">
+                          <button
+                            type="button"
+                            onClick={() => setStyleScope("item")}
+                            className={`rounded px-2 py-0.5 font-medium ${
+                              styleScope === "item"
+                                ? "bg-blue-600 text-white"
+                                : "text-neutral-400 hover:text-white"
+                            }`}
+                          >
+                            All Slides
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setStyleScope("section")}
+                            className={`rounded px-2 py-0.5 font-medium ${
+                              styleScope === "section"
+                                ? "bg-blue-600 text-white"
+                                : "text-neutral-400 hover:text-white"
+                            }`}
+                          >
+                            Slide {safePreviewIdx + 1} Only
+                          </button>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={resetCurrentStyleOverride}
+                        className="rounded bg-neutral-800 px-2 py-0.5 text-[10px] text-neutral-300 hover:text-white"
+                      >
+                        Reset
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Theme + Font + Size */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[10px] text-neutral-400">Theme Preset</span>
+                      <select
+                        value={themeId}
+                        onChange={(e) => setThemeId(e.target.value)}
+                        className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-[11px] text-white"
+                      >
+                        <option value="">Default Theme for Kind</option>
+                        {themes.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="flex items-center gap-1 text-[10px] text-neutral-400">
+                        <Type className="h-3 w-3" /> Font Family
+                      </span>
+                      <select
+                        value={currentStyleTarget.fontFamily ?? ""}
+                        onChange={(e) =>
+                          patchStyleOverride({ fontFamily: e.target.value || undefined })
+                        }
+                        className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-[11px] text-white"
+                      >
+                        {FONT_OPTIONS.map((f) => (
+                          <option key={f.label} value={f.value}>
+                            {f.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[10px] text-neutral-400">
+                        Font Size ({currentStyleTarget.fontSizePx ? `${currentStyleTarget.fontSizePx}px` : "Inherit"})
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="range"
+                          min={24}
+                          max={96}
+                          step={2}
+                          value={currentStyleTarget.fontSizePx ?? 56}
+                          onChange={(e) =>
+                            patchStyleOverride({ fontSizePx: Number(e.target.value) })
+                          }
+                          className="flex-1 accent-blue-500"
+                        />
+                        {currentStyleTarget.fontSizePx && (
+                          <button
+                            type="button"
+                            onClick={() => patchStyleOverride({ fontSizePx: undefined })}
+                            className="text-[10px] text-neutral-400 hover:text-white"
+                          >
+                            Auto
+                          </button>
+                        )}
+                      </div>
+                    </label>
+                  </div>
+
+                  {/* Text & Accent Colours */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[10px] text-neutral-400">
+                        <span>Text Colour</span>
+                        {currentStyleTarget.textColor && (
+                          <button
+                            type="button"
+                            onClick={() => patchStyleOverride({ textColor: undefined })}
+                            className="text-neutral-400 hover:text-white"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {COLOR_SWATCHES.map((sw) => (
+                          <button
+                            key={`tc-${sw.value}`}
+                            type="button"
+                            title={sw.label}
+                            onClick={() => patchStyleOverride({ textColor: sw.value })}
+                            className={`h-5 w-5 rounded-full border-2 ${
+                              currentStyleTarget.textColor === sw.value
+                                ? "border-blue-400 scale-110"
+                                : "border-neutral-700"
+                            }`}
+                            style={{ backgroundColor: sw.value }}
+                          />
+                        ))}
+                        <input
+                          type="color"
+                          value={currentStyleTarget.textColor || "#FBF7F0"}
+                          onChange={(e) => patchStyleOverride({ textColor: e.target.value })}
+                          className="h-5 w-6 cursor-pointer rounded border border-neutral-700 bg-neutral-900"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[10px] text-neutral-400">
+                        <span>Heading / Accent Colour</span>
+                        {currentStyleTarget.accentColor && (
+                          <button
+                            type="button"
+                            onClick={() => patchStyleOverride({ accentColor: undefined })}
+                            className="text-neutral-400 hover:text-white"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {COLOR_SWATCHES.map((sw) => (
+                          <button
+                            key={`ac-${sw.value}`}
+                            type="button"
+                            title={sw.label}
+                            onClick={() => patchStyleOverride({ accentColor: sw.value })}
+                            className={`h-5 w-5 rounded-full border-2 ${
+                              currentStyleTarget.accentColor === sw.value
+                                ? "border-blue-400 scale-110"
+                                : "border-neutral-700"
+                            }`}
+                            style={{ backgroundColor: sw.value }}
+                          />
+                        ))}
+                        <input
+                          type="color"
+                          value={currentStyleTarget.accentColor || "#D4AF37"}
+                          onChange={(e) => patchStyleOverride({ accentColor: e.target.value })}
+                          className="h-5 w-6 cursor-pointer rounded border border-neutral-700 bg-neutral-900"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Horizontal & Vertical Alignment */}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <span className="text-[10px] text-neutral-400">Horizontal Alignment</span>
+                      <div className="flex items-center gap-1">
+                        {(
+                          [
+                            { id: "left" as const, icon: <AlignLeft className="h-3.5 w-3.5" /> },
+                            { id: "center" as const, icon: <AlignCenter className="h-3.5 w-3.5" /> },
+                            { id: "right" as const, icon: <AlignRight className="h-3.5 w-3.5" /> },
+                          ] as const
+                        ).map((al) => (
+                          <button
+                            key={al.id}
+                            type="button"
+                            onClick={() =>
+                              patchStyleOverride({
+                                align: currentStyleTarget.align === al.id ? undefined : al.id,
+                              })
+                            }
+                            className={`rounded border px-2 py-1 ${
+                              currentStyleTarget.align === al.id
+                                ? "border-blue-500 bg-blue-600 text-white"
+                                : "border-neutral-700 bg-neutral-900 text-neutral-300"
+                            }`}
+                          >
+                            {al.icon}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-[10px] text-neutral-400">Vertical Alignment</span>
+                      <div className="flex items-center gap-1">
+                        {(
+                          [
+                            { id: "top" as const, icon: <AlignVerticalJustifyStart className="h-3.5 w-3.5" /> },
+                            { id: "center" as const, icon: <AlignVerticalJustifyCenter className="h-3.5 w-3.5" /> },
+                            { id: "bottom" as const, icon: <AlignVerticalJustifyEnd className="h-3.5 w-3.5" /> },
+                          ] as const
+                        ).map((val) => (
+                          <button
+                            key={val.id}
+                            type="button"
+                            onClick={() =>
+                              patchStyleOverride({
+                                verticalAlign:
+                                  currentStyleTarget.verticalAlign === val.id ? undefined : val.id,
+                              })
+                            }
+                            className={`rounded border px-2 py-1 ${
+                              currentStyleTarget.verticalAlign === val.id
+                                ? "border-blue-500 bg-blue-600 text-white"
+                                : "border-neutral-700 bg-neutral-900 text-neutral-300"
+                            }`}
+                          >
+                            {val.icon}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Background Override */}
+                  <div className="space-y-2 border-t border-neutral-800 pt-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] text-neutral-400">Slide Background</span>
+                      <div className="flex gap-1">
+                        {(["inherit", "solid", "gradient", "image"] as const).map((bgk) => {
+                          const active = (currentStyleTarget.backgroundKind ?? "inherit") === bgk;
+                          return (
+                            <button
+                              key={bgk}
+                              type="button"
+                              onClick={() =>
+                                patchStyleOverride({
+                                  backgroundKind: bgk,
+                                  backgroundColorStart:
+                                    currentStyleTarget.backgroundColorStart ?? "#24060F",
+                                  backgroundColorEnd:
+                                    currentStyleTarget.backgroundColorEnd ?? "#0A0A0F",
+                                })
+                              }
+                              className={`rounded px-2 py-0.5 text-[10px] capitalize ${
+                                active
+                                  ? "bg-blue-600 font-semibold text-white"
+                                  : "border border-neutral-700 bg-neutral-900 text-neutral-300"
+                              }`}
+                            >
+                              {bgk}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {currentStyleTarget.backgroundKind === "solid" && (
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] text-neutral-400">Solid Colour:</span>
+                        <input
+                          type="color"
+                          value={currentStyleTarget.backgroundColorStart ?? "#24060F"}
+                          onChange={(e) =>
+                            patchStyleOverride({ backgroundColorStart: e.target.value })
+                          }
+                          className="h-6 w-10 cursor-pointer rounded border border-neutral-700 bg-neutral-900"
+                        />
+                        <span className="font-mono text-[10px] text-neutral-300">
+                          {currentStyleTarget.backgroundColorStart ?? "#24060F"}
+                        </span>
+                      </div>
+                    )}
+
+                    {currentStyleTarget.backgroundKind === "gradient" && (
+                      <div className="flex flex-wrap items-center gap-3">
+                        <label className="flex items-center gap-1.5 text-[10px] text-neutral-400">
+                          <span>Start</span>
+                          <input
+                            type="color"
+                            value={currentStyleTarget.backgroundColorStart ?? "#4A0E1E"}
+                            onChange={(e) =>
+                              patchStyleOverride({ backgroundColorStart: e.target.value })
+                            }
+                            className="h-6 w-8 cursor-pointer rounded border border-neutral-700 bg-neutral-900"
+                          />
+                        </label>
+                        <label className="flex items-center gap-1.5 text-[10px] text-neutral-400">
+                          <span>End</span>
+                          <input
+                            type="color"
+                            value={currentStyleTarget.backgroundColorEnd ?? "#0F0A14"}
+                            onChange={(e) =>
+                              patchStyleOverride({ backgroundColorEnd: e.target.value })
+                            }
+                            className="h-6 w-8 cursor-pointer rounded border border-neutral-700 bg-neutral-900"
+                          />
+                        </label>
+                        <label className="flex items-center gap-1.5 text-[10px] text-neutral-400">
+                          <span>Angle {currentStyleTarget.backgroundAngleDeg ?? 145}°</span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={360}
+                            value={currentStyleTarget.backgroundAngleDeg ?? 145}
+                            onChange={(e) =>
+                              patchStyleOverride({ backgroundAngleDeg: Number(e.target.value) })
+                            }
+                            className="w-24 accent-blue-500"
+                          />
+                        </label>
+                      </div>
+                    )}
+
+                    {currentStyleTarget.backgroundKind === "image" && (
+                      <div className="space-y-1.5">
+                        <input
+                          value={currentStyleTarget.backgroundMediaSrc ?? ""}
+                          onChange={(e) =>
+                            patchStyleOverride({ backgroundMediaSrc: e.target.value })
+                          }
+                          placeholder="Paste image URL or pick from Media Library below..."
+                          className="w-full rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-[11px] text-white"
+                        />
+                        {imageAssets.length > 0 && (
+                          <div className="flex gap-1.5 overflow-x-auto pb-1">
+                            {imageAssets.slice(0, 12).map((img) => {
+                              const url = resolveMediaAssetUrl(img, libraryPath);
+                              const thumb = resolveMediaThumbUrl(img, libraryPath) ?? url;
+                              return (
+                                <button
+                                  key={img.id}
+                                  type="button"
+                                  onClick={() => patchStyleOverride({ backgroundMediaSrc: url })}
+                                  className={`h-10 w-16 shrink-0 overflow-hidden rounded border ${
+                                    currentStyleTarget.backgroundMediaSrc === url
+                                      ? "border-blue-500 ring-1 ring-blue-500"
+                                      : "border-neutral-700"
+                                  }`}
+                                  title={img.name}
+                                >
+                                  <img
+                                    src={thumb}
+                                    alt={img.name}
+                                    className="h-full w-full object-cover"
+                                  />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* RIGHT COLUMN: LIVE WYSIWYG SLIDE PREVIEW */}
+            <div className="lg:col-span-5 flex flex-col bg-neutral-950 p-4 gap-3 overflow-y-auto">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-blue-300">
+                  Live WYSIWYG Preview
+                </span>
+                <span className="font-mono text-[10px] text-neutral-400">
+                  {previewSlides.length > 0
+                    ? `Slide ${safePreviewIdx + 1} / ${previewSlides.length}`
+                    : "No slides"}
+                </span>
+              </div>
+
+              <div className="overflow-hidden rounded-xl border-2 border-blue-500/50 shadow-2xl">
+                <SlideCanvas slide={currentPreviewSlide} mode="live" scale="monitor" />
+              </div>
+
+              <div className="text-[11px] text-neutral-400">
+                Exact projection preview — reflects theme, font, colour, alignment, rich text, and
+                background overrides in real time.
+              </div>
+
+              {/* Thumbnail Strip when multiple slides exist */}
+              {previewSlides.length > 1 && (
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+                    Slides in this Item ({previewSlides.length})
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+                    {previewSlides.map((sl, idx) => (
+                      <button
+                        key={sl.id}
+                        type="button"
+                        onClick={() => setActiveSlideIdx(idx)}
+                        className={`overflow-hidden rounded-lg border text-left transition ${
+                          idx === safePreviewIdx
+                            ? "border-blue-500 ring-2 ring-blue-500/40"
+                            : "border-neutral-800 hover:border-neutral-600"
+                        }`}
+                      >
+                        <SlideCanvas slide={sl} mode="live" scale="thumbnail" />
+                        <div className="truncate bg-neutral-900 px-1.5 py-0.5 text-[10px] text-neutral-200">
+                          {idx + 1}. {sl.label}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Footer */}
+        <div className="flex items-center justify-between border-t border-neutral-800 bg-neutral-900 px-4 py-3 shrink-0">
+          <div className="text-[11px] text-neutral-500">
+            {isEditingExisting
+              ? "Non-destructive edit: changes save only to this schedule item unless library sync is checked."
+              : effectiveMode === "schedule"
+              ? "Creates and activates the new service schedule immediately."
+              : "Adds this item straight to the active Service Schedule and loads it in Preview."}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg bg-neutral-800 px-3.5 py-1.5 text-xs text-neutral-300 hover:bg-neutral-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleCommit}
+              className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-blue-500"
+            >
+              {effectiveMode === "schedule"
+                ? "Create Schedule"
+                : isEditingExisting
+                ? "Save Schedule Item"
+                : "Add to Schedule"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -2,6 +2,7 @@ import React from "react";
 import { AlertBanner, OutputMode, RenderedSlide, ThemeStyleRule } from "../types/domain";
 import { JEWEL_CITY_ROYAL_THEME } from "../lib/storage";
 import { parseFeedEmbed } from "../lib/mediaLibrary";
+import { renderRichSlideText, stripRichMarkup } from "../lib/richText";
 
 interface SlideCanvasProps {
   slide: RenderedSlide | null;
@@ -75,7 +76,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   const textAlign = rule.align;
 
   // Adapt body font size subtly for very long scriptures so nothing ever overflows
-  const bodyLength = slide?.body?.length ?? 0;
+  const bodyLength = slide?.body ? stripRichMarkup(slide.body).length : 0;
   const lengthAdjustment =
     slide?.kind === "scripture"
       ? bodyLength > 260
@@ -311,7 +312,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               textShadow: rule.textShadow ? "0 3px 18px rgba(0,0,0,0.75)" : undefined,
             }}
           >
-            {slide.body}
+            {renderRichSlideText(slide.body)}
           </div>
 
           {slide.footer && (

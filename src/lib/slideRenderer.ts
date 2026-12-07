@@ -4,14 +4,78 @@ import {
   ScheduleItem,
   ScriptureRef,
   SlideKind,
+  SlideStyleOverride,
   Song,
   ThemeAssignments,
   ThemeConfig,
+  ThemeStyleRule,
 } from "../types/domain";
 import { bibleStore } from "./bibleStore";
 import { formatReferenceLabel } from "./bibleParser";
 import { JEWEL_CITY_ROYAL_THEME } from "./storage";
-import { resolveMediaAssetUrl, resolveMediaThumbUrl } from "./mediaLibrary";
+import { joinLibraryPath, resolveMediaAssetUrl, resolveMediaThumbUrl } from "./mediaLibrary";
+import { toAssetUrl } from "./tauriBridge";
+
+function mergeStyleRule(
+  base: ThemeStyleRule,
+  override?: SlideStyleOverride
+): ThemeStyleRule {
+  if (!override) return base;
+  return {
+    ...base,
+    fontFamily: override.fontFamily ?? base.fontFamily,
+    fontSizePx: override.fontSizePx ?? base.fontSizePx,
+    textColor: override.textColor ?? base.textColor,
+    accentColor: override.accentColor ?? base.accentColor,
+    align: override.align ?? base.align,
+    verticalAlign: override.verticalAlign ?? base.verticalAlign,
+  };
+}
+
+/**
+ * Merges EasyWorship per-item and per-section visual overrides (font, size, colour, alignment,
+ * background) cleanly onto a cloned ThemeConfig without mutating the shared theme preset.
+ */
+export function applyStyleOverridesToTheme(
+  baseTheme: ThemeConfig,
+  kind: SlideKind,
+  itemOverride?: SlideStyleOverride,
+  sectionOverride?: SlideStyleOverride
+): ThemeConfig {
+  if (!itemOverride && !sectionOverride) return baseTheme;
+
+  const combined: SlideStyleOverride = {
+    ...(itemOverride ?? {}),
+    ...(sectionOverride ?? {}),
+  };
+
+  let nextBg = baseTheme.background;
+  if (combined.backgroundKind && combined.backgroundKind !== "inherit") {
+    nextBg = {
+      ...baseTheme.background,
+      kind: combined.backgroundKind,
+      colorStart: combined.backgroundColorStart ?? baseTheme.background.colorStart,
+      colorEnd: combined.backgroundColorEnd ?? baseTheme.background.colorEnd,
+      angleDeg: combined.backgroundAngleDeg ?? baseTheme.background.angleDeg,
+      mediaSrc: combined.backgroundMediaSrc ?? baseTheme.background.mediaSrc,
+    };
+  }
+
+  const ruleKey: "song" | "scripture" | "announcement" | "slide" =
+    kind === "song"
+      ? "song"
+      : kind === "scripture"
+      ? "scripture"
+      : kind === "announcement"
+      ? "announcement"
+      : "slide";
+
+  return {
+    ...baseTheme,
+    background: nextBg,
+    [ruleKey]: mergeStyleRule(baseTheme[ruleKey], combined),
+  };
+}
 
 export const DEFAULT_THEME_ASSIGNMENTS: ThemeAssignments = {
   song: JEWEL_CITY_ROYAL_THEME.id,
@@ -166,19 +230,37 @@ export function buildScriptureSlides(
 export function buildSongSlides(
   song: Song,
   theme: ThemeConfig,
-  overrides?: { textColorOverride?: string; accentColorOverride?: string }
+  overrides?: {
+    textColorOverride?: string;
+    accentColorOverride?: string;
+    itemStyleOverride?: SlideStyleOverride;
+  }
 ): RenderedSlide[] {
-  return song.sections.map((section, idx) => ({
-    id: `${song.id}-${section.id}-${idx}`,
-    kind: "song",
-    label: section.label || `Slide ${idx + 1}`,
-    heading: undefined,
-    body: section.lines,
-    footer: idx === 0 ? `${song.title}${song.author ? ` — ${song.author}` : ""}` : song.title,
-    theme,
-    textColorOverride: overrides?.textColorOverride,
-    accentColorOverride: overrides?.accentColorOverride,
-  }));
+  return song.sections.map((section, idx) => {
+    const resolvedTheme = applyStyleOverridesToTheme(
+      theme,
+      "song",
+      overrides?.itemStyleOverride,
+      section.styleOverride
+    );
+    return {
+      id: `${song.id}-${section.id}-${idx}`,
+      kind: "song",
+      label: section.label || `Slide ${idx + 1}`,
+      heading: undefined,
+      body: section.lines,
+      footer: idx === 0 ? `${song.title}${song.author ? ` — ${song.author}` : ""}` : song.title,
+      theme: resolvedTheme,
+      textColorOverride:
+        section.styleOverride?.textColor ??
+        overrides?.itemStyleOverride?.textColor ??
+        overrides?.textColorOverride,
+      accentColorOverride:
+        section.styleOverride?.accentColor ??
+        overrides?.itemStyleOverride?.accentColor ??
+        overrides?.accentColorOverride,
+    };
+  });
 }
 
 export function renderScheduleItemSlides(
@@ -189,9 +271,7 @@ export function renderScheduleItemSlides(
   defaultThemeOrAssignments: ThemeConfig | ThemeAssignments = JEWEL_CITY_ROYAL_THEME,
   libraryPath: string | null = null
 ): RenderedSlide[] {
-  const isAssignments =
-    "song" in defaultThemeOrAssignments &&
-    typeof defaultThemeOrAssignments.song === "string";
+  const isAssignments = !("background" in defaultThemeOrAssignments);
 
   const pickTheme = (kind: SlideKind, itemThemeId?: string) => {
     if (isAssignments) {
@@ -205,28 +285,43 @@ export function renderScheduleItemSlides(
     return themes.find((t) => t.id === itemThemeId) ?? (defaultThemeOrAssignments as ThemeConfig);
   };
 
-  if (item.kind === "song" && item.songId) {
-    const song = songs.find((s) => s.id === item.songId);
-    if (!song) return [];
-    const theme = pickTheme("song", item.themeId ?? song.themeId);
-    return buildSongSlides(song, theme, {
+  if (item.kind === "song") {
+    const masterSong = item.songId ? songs.find((s) => s.id === item.songId) : undefined;
+    const effectiveSections = item.customSongSections ?? masterSong?.sections ?? [];
+    if (effectiveSections.length === 0) return [];
+    const effectiveSong: Song = masterSong
+      ? { ...masterSong, title: item.title || masterSong.title, sections: effectiveSections }
+      : {
+          id: item.id,
+          title: item.title,
+          author: item.subtitle ?? "",
+          copyright: "",
+          tags: [],
+          sections: effectiveSections,
+          updatedAt: "",
+        };
+    const theme = pickTheme("song", item.themeId ?? masterSong?.themeId);
+    return buildSongSlides(effectiveSong, theme, {
       textColorOverride: item.textColorOverride,
       accentColorOverride: item.accentColorOverride,
+      itemStyleOverride: item.styleOverride,
     });
   }
 
   if (item.kind === "scripture" && item.scriptureRef) {
-    const theme = pickTheme("scripture", item.themeId);
+    const baseTheme = pickTheme("scripture", item.themeId);
+    const theme = applyStyleOverridesToTheme(baseTheme, "scripture", item.styleOverride);
     return buildScriptureSlides(item.scriptureRef, theme, {
       customScriptureText: item.customScriptureText,
-      textColorOverride: item.textColorOverride,
-      accentColorOverride: item.accentColorOverride,
+      textColorOverride: item.styleOverride?.textColor ?? item.textColorOverride,
+      accentColorOverride: item.styleOverride?.accentColor ?? item.accentColorOverride,
     });
   }
 
   if (item.kind === "media" && item.mediaId) {
     const asset = media.find((m) => m.id === item.mediaId);
-    const theme = pickTheme("media", item.themeId);
+    const baseTheme = pickTheme("media", item.themeId);
+    const theme = applyStyleOverridesToTheme(baseTheme, "media", item.styleOverride);
     return [
       {
         id: `media-${item.id}`,
@@ -241,16 +336,32 @@ export function renderScheduleItemSlides(
     ];
   }
 
-  const theme = pickTheme(item.kind, item.themeId);
-  return (item.customSlides ?? []).map((s, idx) => ({
-    id: s.id || `${item.id}-slide-${idx}`,
-    kind: item.kind,
-    label: s.heading || `${item.title} (${idx + 1})`,
-    heading: s.heading,
-    body: s.body,
-    footer: s.footer,
-    theme,
-    textColorOverride: item.textColorOverride,
-    accentColorOverride: item.accentColorOverride,
-  }));
+  const baseTheme = pickTheme(item.kind, item.themeId);
+  return (item.customSlides ?? []).map((s, idx) => {
+    const slideTheme = applyStyleOverridesToTheme(
+      baseTheme,
+      item.kind,
+      item.styleOverride,
+      s.styleOverride
+    );
+    const resolvedSlideMedia = s.mediaRelativePath && libraryPath
+      ? toAssetUrl(joinLibraryPath(libraryPath, s.mediaRelativePath))
+      : s.mediaSrc;
+    const isMediaSlide = Boolean(resolvedSlideMedia);
+    return {
+      id: s.id || `${item.id}-slide-${idx}`,
+      kind: isMediaSlide ? "media" : item.kind,
+      label: s.heading || `${item.title} (${idx + 1})`,
+      heading: s.heading,
+      body: s.body,
+      footer: s.footer,
+      mediaSrc: resolvedSlideMedia,
+      mediaKind: isMediaSlide ? s.mediaKind ?? "image" : undefined,
+      theme: slideTheme,
+      textColorOverride:
+        s.styleOverride?.textColor ?? item.styleOverride?.textColor ?? item.textColorOverride,
+      accentColorOverride:
+        s.styleOverride?.accentColor ?? item.styleOverride?.accentColor ?? item.accentColorOverride,
+    };
+  });
 }

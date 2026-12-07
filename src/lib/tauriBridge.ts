@@ -294,6 +294,34 @@ export interface WhisperModelStatus {
   compiled: boolean;
 }
 
+export interface WorkerDiagnostics {
+  activeCargoFeatures: string;
+  localWhisperCompiled: boolean;
+  modelId: string;
+  modelPath: string;
+  modelExists: boolean;
+  modelSizeBytes: number;
+  modelLoaded: boolean;
+  modelLoadError: string | null;
+  chunksTotal: number;
+  chunksPerSec: number;
+  speechWindowsDetected: number;
+  inferenceAttempts: number;
+  transcriptsEmitted: number;
+  lastRmsDb: number;
+  lastError: string | null;
+  transcriptTopic: string;
+  logPath: string;
+}
+
+export interface NativeTranscriptError {
+  stage: string;
+  message: string;
+  modelId: string;
+  modelPath: string;
+  timestampMs: number;
+}
+
 export async function tauriListAudioDevices(): Promise<NativeAudioInputDevice[]> {
   if (!isTauriRuntime()) return [];
   try {
@@ -329,6 +357,33 @@ export async function tauriWhisperDownloadModel(modelId: string): Promise<Whispe
     throw new Error("Whisper model downloads run inside the installed Windows .exe.");
   }
   return invoke<WhisperModelStatus>("whisper_download_model", { modelId });
+}
+
+export async function tauriWhisperDiagnosticsProbe(
+  modelId: string
+): Promise<WorkerDiagnostics> {
+  if (!isTauriRuntime()) {
+    return {
+      activeCargoFeatures: "browser-preview",
+      localWhisperCompiled: false,
+      modelId,
+      modelPath: `(Browser Preview — native models load from Data Library\\models\\ggml-${modelId}.bin)`,
+      modelExists: false,
+      modelSizeBytes: 0,
+      modelLoaded: false,
+      modelLoadError: null,
+      chunksTotal: 0,
+      chunksPerSec: 0,
+      speechWindowsDetected: 0,
+      inferenceAttempts: 0,
+      transcriptsEmitted: 0,
+      lastRmsDb: -60,
+      lastError: null,
+      transcriptTopic: "pipeline://transcript",
+      logPath: "",
+    };
+  }
+  return invoke<WorkerDiagnostics>("whisper_diagnostics_probe", { modelId });
 }
 
 export interface MediaReindexResult {

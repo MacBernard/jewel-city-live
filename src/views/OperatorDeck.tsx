@@ -1,12 +1,15 @@
 ﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  CalendarPlus,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
+  Download,
   EyeOff,
   GripVertical,
   Image as ImageIcon,
@@ -20,6 +23,7 @@ import {
   Music,
   Pencil,
   Plus,
+  Presentation,
   Radio,
   RotateCcw,
   Search,
@@ -80,11 +84,16 @@ import {
   saveCollectionItem,
 } from "../lib/storage";
 import {
+  isTauriRuntime,
+  NativeTranscriptError,
   tauriGetAppApiKeys,
   tauriLibraryGetInfo,
   tauriListDisplays,
   tauriOpenDisplay,
   tauriSetAppApiKeys,
+  tauriWhisperDiagnosticsProbe,
+  tauriWhisperDownloadModel,
+  WorkerDiagnostics,
 } from "../lib/tauriBridge";
 import { loadApiBibleKey, saveApiBibleKey } from "../lib/apiBibleClient";
 import {
@@ -128,7 +137,10 @@ import { LyricFollowMode } from "../components/AgenticPanel";
 import { matchSungLyricSlide } from "../lib/agentic/lyricFollower";
 import { parseVoiceCommand } from "../lib/agentic/voiceCommands";
 import { SettingsAndShipModal } from "../components/SettingsAndShipModal";
-import { ScheduleItemEditorModal } from "../components/ScheduleItemEditorModal";
+import {
+  EasyWorshipEditorModal,
+  EasyWorshipEditorMode,
+} from "../components/EasyWorshipEditorModal";
 import { EasyWorshipImportModal } from "../components/EasyWorshipImportModal";
 import { FirstLaunchLibraryModal } from "../components/FirstLaunchLibraryModal";
 import {
@@ -234,6 +246,10 @@ export const OperatorDeck: React.FC = () => {
   const [activeEngineLabel, setActiveEngineLabel] = useState("Idle");
   const [telemetry, setTelemetry] = useState<AudioSignalTelemetry>(IDLE_TELEMETRY);
   const [transcripts, setTranscripts] = useState<TranscriptSegment[]>([]);
+  const [workerDiagnostics, setWorkerDiagnostics] = useState<WorkerDiagnostics | null>(null);
+  const [transcriptError, setTranscriptError] = useState<NativeTranscriptError | null>(null);
+  const [downloadingWhisperModel, setDownloadingWhisperModel] = useState(false);
+  const [modelDownloadNote, setModelDownloadNote] = useState<string | null>(null);
   const [pendingDetection, setPendingDetection] = useState<{
     event: VerseDetectionEvent;
     latencyMs: number;
@@ -259,13 +275,12 @@ export const OperatorDeck: React.FC = () => {
   const [dockTab, setDockTab] = useState<DockTab>("scripture");
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
-  const [showNewSlideModal, setShowNewSlideModal] = useState(false);
+  const [newMenuOpen, setNewMenuOpen] = useState(false);
+  const newMenuRef = useRef<HTMLDivElement | null>(null);
+  const [editorMode, setEditorMode] = useState<EasyWorshipEditorMode | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [ewImportOpen, setEwImportOpen] = useState(false);
   const [remotePin, setRemotePin] = useState(() => loadRemotePin());
-  const [newSlideHeading, setNewSlideHeading] = useState("");
-  const [newSlideBody, setNewSlideBody] = useState("");
-  const [newSlideFooter, setNewSlideFooter] = useState("Jewel City Church Gombe");
 
   // Apply console UI theme and listen to OS preference changes when set to "system"
   useEffect(() => {
@@ -1046,6 +1061,15 @@ export const OperatorDeck: React.FC = () => {
         setIsListening(running);
         setActiveEngineLabel(label);
       },
+      onDiagnostics: (diag) => {
+        setWorkerDiagnostics(diag);
+        if (!diag.lastError) {
+          setTranscriptError(null);
+        }
+      },
+      onTranscriptError: (err) => {
+        setTranscriptError(err);
+      },
     });
     runnerRef.current = runner;
     return () => {
@@ -1054,6 +1078,65 @@ export const OperatorDeck: React.FC = () => {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Probe active Cargo features & exact Whisper model path/existence on boot & model switch (Bug 12/13)
+  useEffect(() => {
+    let cancelled = false;
+    void tauriWhisperDiagnosticsProbe(pipelineSettings.whisperModel)
+      .then((diag) => {
+        if (!cancelled) {
+          setWorkerDiagnostics((prev) =>
+            prev && prev.modelId === diag.modelId && prev.modelLoaded
+              ? { ...prev, modelExists: diag.modelExists, modelPath: diag.modelPath }
+              : diag
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [pipelineSettings.whisperModel, libraryPath]);
+
+  // Close EasyWorship "+ New" dropdown on outside click
+  useEffect(() => {
+    if (!newMenuOpen) return;
+    const onPointerDown = (ev: MouseEvent) => {
+      if (newMenuRef.current && !newMenuRef.current.contains(ev.target as Node)) {
+        setNewMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    return () => window.removeEventListener("mousedown", onPointerDown);
+  }, [newMenuOpen]);
+
+  const handleQuickDownloadWhisperModel = useCallback(async () => {
+    if (downloadingWhisperModel) return;
+    setDownloadingWhisperModel(true);
+    setModelDownloadNote(`Downloading Whisper ${pipelineSettings.whisperModel}...`);
+    try {
+      const info = await tauriWhisperDownloadModel(pipelineSettings.whisperModel);
+      const probed = await tauriWhisperDiagnosticsProbe(pipelineSettings.whisperModel);
+      setWorkerDiagnostics(probed);
+      setTranscriptError(null);
+      setModelDownloadNote(`Downloaded ${info.filename} (${info.sizeMb} MB).`);
+      if (runnerRef.current?.isRunning()) {
+        await runnerRef.current.start(pipelineSettings);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to download Whisper model";
+      setModelDownloadNote(null);
+      setTranscriptError({
+        stage: "model_download",
+        message: msg,
+        modelId: pipelineSettings.whisperModel,
+        modelPath: workerDiagnostics?.modelPath ?? "",
+        timestampMs: Date.now(),
+      });
+    } finally {
+      setDownloadingWhisperModel(false);
+    }
+  }, [downloadingWhisperModel, pipelineSettings, workerDiagnostics?.modelPath]);
 
   const handleUpdatePipelineSettings = useCallback((next: PipelineSettings) => {
     setPipelineSettings(next);
@@ -1141,7 +1224,7 @@ export const OperatorDeck: React.FC = () => {
         return;
       }
 
-      if (inInput || quickJumpOpen || showNewSlideModal || editingScheduleIndex !== null || settingsOpen) {
+      if (inInput || quickJumpOpen || editorMode !== null || editingScheduleIndex !== null || settingsOpen) {
         return;
       }
 
@@ -1217,7 +1300,7 @@ export const OperatorDeck: React.FC = () => {
   }, [
     shortcutMap,
     quickJumpOpen,
-    showNewSlideModal,
+    editorMode,
     editingScheduleIndex,
     settingsOpen,
     pendingDetection,
@@ -1478,24 +1561,15 @@ export const OperatorDeck: React.FC = () => {
     void saveCollectionItem("schedules", copy, next);
   };
 
-  const handleAddCustomSlide = () => {
-    if (!newSlideBody.trim()) return;
-    appendItemToSchedule({
-      id: `item-${crypto.randomUUID()}`,
-      kind: "slide",
-      title: newSlideHeading.trim() || "Custom Slide",
-      customSlides: [
-        {
-          id: `s-${crypto.randomUUID()}`,
-          heading: newSlideHeading.trim() || undefined,
-          body: newSlideBody.trim(),
-          footer: newSlideFooter.trim() || undefined,
-        },
-      ],
-    });
-    setNewSlideHeading("");
-    setNewSlideBody("");
-    setShowNewSlideModal(false);
+  const handleCreateNewSchedule = (created: Schedule) => {
+    const next = [created, ...schedules];
+    setSchedules(next);
+    setActiveScheduleId(created.id);
+    saveActiveScheduleId(created.id);
+    setPreviewOverrideItem(null);
+    setSelectedItemIndex(0);
+    setPreviewSlideIndex(0);
+    void saveCollectionItem("schedules", created, next);
   };
 
   const itemIcon = (kind: ScheduleItem["kind"]) => {
@@ -1896,14 +1970,75 @@ export const OperatorDeck: React.FC = () => {
                           {activeSchedule?.items.length ?? 0} items • drag or reorder
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setShowNewSlideModal(true)}
-                        className="flex shrink-0 items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-[11px] text-neutral-200 hover:border-blue-500/50"
-                      >
-                        <Plus className="h-3 w-3 text-blue-400" />
-                        Slide
-                      </button>
+                      <div ref={newMenuRef} className="relative shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setNewMenuOpen((v) => !v)}
+                          aria-haspopup="menu"
+                          aria-expanded={newMenuOpen}
+                          className="flex shrink-0 items-center gap-1 rounded-md border border-blue-500/50 bg-blue-950/40 px-2 py-1 text-[11px] font-semibold text-blue-200 hover:bg-blue-600 hover:text-white transition"
+                        >
+                          <Plus className="h-3 w-3" />
+                          New
+                          <ChevronDown className="h-3 w-3 opacity-80" />
+                        </button>
+                        {newMenuOpen && (
+                          <div
+                            role="menu"
+                            className="absolute right-0 top-full z-40 mt-1 w-44 overflow-hidden rounded-xl border border-neutral-700 bg-neutral-900 py-1 shadow-2xl"
+                          >
+                            {(
+                              [
+                                {
+                                  mode: "song" as const,
+                                  label: "New Song",
+                                  icon: <Music className="h-3.5 w-3.5 text-sky-400" />,
+                                },
+                                {
+                                  mode: "scripture" as const,
+                                  label: "New Scripture",
+                                  icon: <BookOpen className="h-3.5 w-3.5 text-blue-400" />,
+                                },
+                                {
+                                  mode: "slide" as const,
+                                  label: "New Slide",
+                                  icon: <Layers className="h-3.5 w-3.5 text-emerald-400" />,
+                                },
+                                {
+                                  mode: "media" as const,
+                                  label: "New Media",
+                                  icon: <ImageIcon className="h-3.5 w-3.5 text-purple-400" />,
+                                },
+                                {
+                                  mode: "presentation" as const,
+                                  label: "New Presentation",
+                                  icon: <Presentation className="h-3.5 w-3.5 text-amber-400" />,
+                                },
+                                {
+                                  mode: "schedule" as const,
+                                  label: "New Schedule",
+                                  icon: <CalendarPlus className="h-3.5 w-3.5 text-neutral-300" />,
+                                },
+                              ] as const
+                            ).map((entry) => (
+                              <button
+                                key={entry.mode}
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setNewMenuOpen(false);
+                                  setEditingScheduleIndex(null);
+                                  setEditorMode(entry.mode);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-neutral-200 hover:bg-blue-600/25 hover:text-white transition"
+                              >
+                                {entry.icon}
+                                <span>{entry.label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex-1 overflow-y-auto p-1.5 space-y-1 min-h-0">
@@ -1911,7 +2046,11 @@ export const OperatorDeck: React.FC = () => {
                       const isSelected = !previewOverrideItem && idx === selectedItemIndex;
                       const isLive = item.id === liveItemId && outputMode === "live";
                       const hasOverrides = Boolean(
-                        item.customScriptureText || item.textColorOverride || item.themeId
+                        item.customScriptureText ||
+                          item.textColorOverride ||
+                          item.themeId ||
+                          item.styleOverride ||
+                          item.customSongSections
                       );
                       return (
                         <div
@@ -2862,12 +3001,175 @@ export const OperatorDeck: React.FC = () => {
                     </div>
                   )}
 
-                  {/* SCROLLING LIVE TRANSCRIPT FEED */}
+                  {/* BUG 12 & 13: PERSISTENT WORKER BANNERS (Missing Cargo feature, Missing Model + 1-Click Download, Loud Errors) */}
+                  {isTauriRuntime() &&
+                    pipelineSettings.sttMode === "offline_whisper" &&
+                    workerDiagnostics &&
+                    !workerDiagnostics.localWhisperCompiled && (
+                      <div className="shrink-0 rounded-lg border border-red-500/60 bg-red-950/60 px-2.5 py-2 text-[11px] text-red-100 space-y-1">
+                        <div className="flex items-center gap-1.5 font-bold text-red-300">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          Offline Whisper NOT Compiled in This Build
+                        </div>
+                        <div className="text-[10px] text-red-200/90 leading-snug">
+                          Active Cargo features:{" "}
+                          <code className="rounded bg-black/40 px-1 py-0.5 font-mono">
+                            {workerDiagnostics.activeCargoFeatures}
+                          </code>
+                          . Rebuild with <code className="font-mono">--features local-whisper</code>{" "}
+                          or switch to Deepgram / Gemini in Config.
+                        </div>
+                      </div>
+                    )}
+
+                  {isTauriRuntime() &&
+                    pipelineSettings.sttMode === "offline_whisper" &&
+                    workerDiagnostics?.localWhisperCompiled &&
+                    !workerDiagnostics.modelExists && (
+                      <div className="shrink-0 rounded-lg border border-amber-500/60 bg-amber-950/50 px-2.5 py-2 text-[11px] text-amber-100 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="flex items-center gap-1.5 font-bold text-amber-300">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            Whisper Model File Missing ({workerDiagnostics.modelId})
+                          </span>
+                          <button
+                            type="button"
+                            disabled={downloadingWhisperModel}
+                            onClick={() => void handleQuickDownloadWhisperModel()}
+                            className="flex shrink-0 items-center gap-1 rounded-md bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-neutral-950 hover:bg-amber-400 disabled:opacity-50"
+                          >
+                            <Download className="h-3 w-3" />
+                            {downloadingWhisperModel ? "Downloading..." : "Download Model"}
+                          </button>
+                        </div>
+                        <div
+                          className="truncate font-mono text-[9px] text-amber-200/80"
+                          title={workerDiagnostics.modelPath}
+                        >
+                          Expected: {workerDiagnostics.modelPath}
+                        </div>
+                      </div>
+                    )}
+
+                  {modelDownloadNote && (
+                    <div className="shrink-0 rounded-md border border-emerald-500/40 bg-emerald-950/40 px-2 py-1 text-[10px] text-emerald-200 flex items-center justify-between gap-2">
+                      <span className="truncate">{modelDownloadNote}</span>
+                      <button
+                        type="button"
+                        onClick={() => setModelDownloadNote(null)}
+                        className="text-emerald-300 hover:text-white"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  )}
+
+                  {(transcriptError || workerDiagnostics?.lastError) && (
+                    <div className="shrink-0 rounded-lg border border-red-500/70 bg-red-950/70 px-2.5 py-1.5 text-[10px] text-red-100 space-y-0.5">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="flex items-center gap-1 font-bold uppercase tracking-wider text-red-300">
+                          <AlertTriangle className="h-3 w-3 shrink-0" />
+                          STT Worker Error
+                          {transcriptError?.stage ? ` (${transcriptError.stage})` : ""}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setTranscriptError(null)}
+                          className="text-red-300 hover:text-white"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                      <div className="break-words text-red-100/95 leading-snug">
+                        {transcriptError?.message || workerDiagnostics?.lastError}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ONE-LINE WORKER DIAGNOSTICS STRIP (Features • Model • Chunks/s • Windows • Inference • Out) */}
+                  <div
+                    title={
+                      workerDiagnostics
+                        ? `Features: ${workerDiagnostics.activeCargoFeatures}\nModel Path: ${workerDiagnostics.modelPath} (${
+                            workerDiagnostics.modelExists
+                              ? `${Math.round(workerDiagnostics.modelSizeBytes / 1048576)} MB`
+                              : "MISSING"
+                          })\nBus Topic: ${workerDiagnostics.transcriptTopic}\nLog: ${workerDiagnostics.logPath || "n/a"}`
+                        : pipelineStatusMsg
+                    }
+                    className="shrink-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border border-neutral-800 bg-neutral-900/90 px-2 py-1 font-mono text-[9.5px] text-neutral-300"
+                  >
+                    <span className="text-neutral-400">
+                      Feat:{" "}
+                      <strong
+                        className={
+                          workerDiagnostics?.localWhisperCompiled
+                            ? "text-emerald-400"
+                            : "text-amber-300"
+                        }
+                      >
+                        {workerDiagnostics?.activeCargoFeatures ??
+                          (isTauriRuntime() ? "probing..." : "browser")}
+                      </strong>
+                    </span>
+                    <span className="text-neutral-600">•</span>
+                    <span>
+                      Model:{" "}
+                      <strong
+                        className={
+                          workerDiagnostics?.modelLoaded
+                            ? "text-emerald-400"
+                            : workerDiagnostics?.modelExists
+                            ? "text-blue-300"
+                            : "text-red-400"
+                        }
+                      >
+                        {workerDiagnostics?.modelLoaded
+                          ? `LOADED (${workerDiagnostics.modelId})`
+                          : workerDiagnostics?.modelExists
+                          ? `ON DISK (${workerDiagnostics.modelId})`
+                          : `MISSING (${pipelineSettings.whisperModel})`}
+                      </strong>
+                    </span>
+                    <span className="text-neutral-600">•</span>
+                    <span>
+                      In:{" "}
+                      <strong className="text-neutral-100">
+                        {workerDiagnostics ? `${workerDiagnostics.chunksPerSec.toFixed(1)} ch/s` : "0 ch/s"}
+                      </strong>
+                    </span>
+                    <span className="text-neutral-600">•</span>
+                    <span>
+                      Win:{" "}
+                      <strong className="text-neutral-100">
+                        {workerDiagnostics?.speechWindowsDetected ?? 0}
+                      </strong>
+                    </span>
+                    <span className="text-neutral-600">•</span>
+                    <span>
+                      Inf:{" "}
+                      <strong className="text-neutral-100">
+                        {workerDiagnostics?.inferenceAttempts ?? 0}
+                      </strong>
+                    </span>
+                    <span className="text-neutral-600">•</span>
+                    <span>
+                      Out:{" "}
+                      <strong className="text-blue-300">
+                        {workerDiagnostics
+                          ? Math.max(workerDiagnostics.transcriptsEmitted, transcripts.length)
+                          : transcripts.length}
+                      </strong>
+                    </span>
+                  </div>
+
+                  {/* SCROLLING LIVE TRANSCRIPT FEED (Renders BOTH partial & final segments) */}
                   <div className="flex-1 min-h-0 overflow-y-auto rounded-lg border border-neutral-800/80 bg-black/60 px-2.5 py-2 text-[11px] space-y-1.5">
                     {transcripts.length === 0 ? (
                       <div className="text-[11px] text-neutral-500">
                         {isListening
-                          ? "Listening for sermon speech — live transcript & detected verses will stream here..."
+                          ? pipelineStatusMsg ||
+                            "Listening for sermon speech — live transcript & detected verses will stream here..."
                           : `Click Listen above to start live transcription, or configure engines in the AI Pipeline tab.`}
                       </div>
                     ) : (
@@ -2875,16 +3177,21 @@ export const OperatorDeck: React.FC = () => {
                         <div
                           key={seg.id}
                           className={`leading-snug ${
-                            i === 0
-                              ? seg.isFinal
-                                ? "text-neutral-100 font-medium"
-                                : "text-blue-300 italic"
+                            !seg.isFinal
+                              ? "text-blue-300 italic"
+                              : i === 0
+                              ? "text-neutral-100 font-medium"
                               : "text-neutral-400"
                           }`}
                         >
                           <span className="mr-1.5 rounded bg-neutral-900 px-1 py-0.2 text-[9px] text-neutral-500">
                             {seg.engine}
                           </span>
+                          {!seg.isFinal && (
+                            <span className="mr-1 rounded bg-blue-950 px-1 py-0.2 text-[8.5px] font-bold uppercase text-blue-300">
+                              Live
+                            </span>
+                          )}
                           {seg.text}
                         </div>
                       ))
@@ -2898,26 +3205,57 @@ export const OperatorDeck: React.FC = () => {
         })}
       </div>
 
-      {/* PER-SCHEDULE-ITEM NON-DESTRUCTIVE EDITOR MODAL (PRD v1.3) */}
-      <ScheduleItemEditorModal
-        item={
+      {/* UNIFIED EASYWORSHIP WYSIWYG EDITOR MODAL (New Dropdown + Non-Destructive Schedule Item Editing) */}
+      <EasyWorshipEditorModal
+        open={editorMode !== null || editingScheduleIndex !== null}
+        mode={editorMode ?? "slide"}
+        editingItem={
           editingScheduleIndex !== null && activeSchedule
             ? activeSchedule.items[editingScheduleIndex] ?? null
             : null
         }
+        songs={songs}
+        media={media}
         themes={themes}
-        onClose={() => setEditingScheduleIndex(null)}
-        onSave={(updatedItem) => {
-          if (!activeSchedule || editingScheduleIndex === null) return;
-          const nextItems = activeSchedule.items.map((it, idx) =>
-            idx === editingScheduleIndex ? updatedItem : it
-          );
-          persistSchedule({
-            ...activeSchedule,
-            items: nextItems,
-            updatedAt: new Date().toISOString(),
-          });
+        themeAssignments={themeAssignments}
+        libraryPath={libraryPath}
+        defaultTranslation={translation}
+        activeSchedule={activeSchedule ?? null}
+        onClose={() => {
+          setEditorMode(null);
+          setEditingScheduleIndex(null);
         }}
+        onSaveScheduleItem={(savedItem, isEditingExisting) => {
+          if (isEditingExisting && activeSchedule && editingScheduleIndex !== null) {
+            const nextItems = activeSchedule.items.map((it, idx) =>
+              idx === editingScheduleIndex ? savedItem : it
+            );
+            persistSchedule({
+              ...activeSchedule,
+              items: nextItems,
+              updatedAt: new Date().toISOString(),
+            });
+          } else {
+            setPreviewOverrideItem(null);
+            appendItemToSchedule(savedItem);
+          }
+        }}
+        onSaveSongToLibrary={(song) => {
+          const exists = songs.some((s) => s.id === song.id);
+          const next = exists
+            ? songs.map((s) => (s.id === song.id ? song : s))
+            : [song, ...songs];
+          setSongs(next);
+          void saveCollectionItem("songs", song, next);
+        }}
+        onAddMediaAssets={(assets) => {
+          if (assets.length === 0) return;
+          const normalized = assets.map((a) => normalizeMediaAsset(a, libraryPath));
+          const next = [...normalized, ...media];
+          setMedia(next);
+          normalized.forEach((a) => void saveCollectionItem("media_assets", a, next));
+        }}
+        onCreateSchedule={handleCreateNewSchedule}
       />
 
       {/* SETTINGS, SHORTCUTS, PHONE REMOTE, BACKUP & SUNDAY CHECKLIST MODAL */}
@@ -3009,65 +3347,6 @@ export const OperatorDeck: React.FC = () => {
         onGoLiveScripture={handleGoLiveScripture}
         onGoLiveSong={handleGoLiveSong}
       />
-
-      {/* NEW CUSTOM SLIDE MODAL */}
-      {showNewSlideModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-          onClick={() => setShowNewSlideModal(false)}
-        >
-          <div
-            className="w-full max-w-lg rounded-2xl border border-blue-500/40 bg-neutral-900 p-4 space-y-3 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-blue-300">Add Custom Slide / Announcement</h3>
-              <button
-                type="button"
-                onClick={() => setShowNewSlideModal(false)}
-                className="text-neutral-400 hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <input
-              value={newSlideHeading}
-              onChange={(e) => setNewSlideHeading(e.target.value)}
-              placeholder="Heading (e.g. SERMON POINT 1 or ANNOUNCEMENT)"
-              className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs text-white"
-            />
-            <textarea
-              rows={4}
-              value={newSlideBody}
-              onChange={(e) => setNewSlideBody(e.target.value)}
-              placeholder="Slide body text..."
-              className="w-full rounded-lg border border-neutral-700 bg-neutral-950 p-3 text-xs text-white"
-            />
-            <input
-              value={newSlideFooter}
-              onChange={(e) => setNewSlideFooter(e.target.value)}
-              placeholder="Footer (optional)"
-              className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs text-white"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowNewSlideModal(false)}
-                className="rounded-lg bg-neutral-800 px-3 py-1.5 text-xs text-neutral-300"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleAddCustomSlide}
-                className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-bold text-white"
-              >
-                Add to Schedule
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

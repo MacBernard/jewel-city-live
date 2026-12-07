@@ -2,10 +2,26 @@ export type SlideKind = "song" | "scripture" | "slide" | "announcement" | "media
 
 export type OutputMode = "live" | "black" | "clear" | "logo";
 
+export interface SlideStyleOverride {
+  fontFamily?: string;
+  fontSizePx?: number;
+  textColor?: string;
+  accentColor?: string;
+  align?: "left" | "center" | "right";
+  verticalAlign?: "top" | "center" | "bottom";
+  backgroundKind?: "inherit" | "solid" | "gradient" | "image";
+  backgroundColorStart?: string;
+  backgroundColorEnd?: string;
+  backgroundAngleDeg?: number;
+  backgroundMediaSrc?: string;
+}
+
 export interface SongSection {
   id: string;
   label: string; // e.g., "Verse 1", "Chorus", "Bridge"
   lines: string;
+  /** Optional per-section EasyWorship visual override (font, size, colour, alignment, background). */
+  styleOverride?: SlideStyleOverride;
 }
 
 export interface Song {
@@ -87,13 +103,26 @@ export interface ScheduleItem {
   subtitle?: string;
   songId?: string;
   scriptureRef?: ScriptureRef;
+  /** Non-destructive per-schedule song section override (never modifies master Song library). */
+  customSongSections?: SongSection[];
   /** Non-destructive wording override for a scripture placed on the schedule (never modifies master Bible). */
   customScriptureText?: string;
   /** Per-item text colour override (e.g. "#F0D78C", "#FFFFFF"). */
   textColorOverride?: string;
   /** Per-item accent/reference colour override. */
   accentColorOverride?: string;
-  customSlides?: { id: string; heading?: string; body: string; footer?: string }[];
+  /** EasyWorship per-item visual override (font, size, colour, alignment, background). */
+  styleOverride?: SlideStyleOverride;
+  customSlides?: {
+    id: string;
+    heading?: string;
+    body: string;
+    footer?: string;
+    mediaSrc?: string;
+    mediaRelativePath?: string;
+    mediaKind?: MediaCategory;
+    styleOverride?: SlideStyleOverride;
+  }[];
   mediaId?: string;
   themeId?: string;
   autoLoopSeconds?: number;

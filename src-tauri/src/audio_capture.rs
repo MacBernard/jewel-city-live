@@ -178,30 +178,60 @@ pub fn spawn_wasapi_capture(
         let app_cb = app.clone();
         let name_cb = name_for_thread.clone();
         let err_fn = |err| eprintln!("[AudioCapture] WASAPI stream error: {}", err);
+        let sample_format = supported_config.sample_format();
         let stream_config: cpal::StreamConfig = supported_config.into();
 
-        let stream_res = device.build_input_stream(
-            &stream_config,
-            move |data: &[f32], _| {
-                let current_gain = gain_cb.lock().map(|g| *g).unwrap_or(1.0);
-                let pcm_16k = downmix_and_resample_to_16k(data, channels, sample_rate, current_gain);
-                let (rms_db, peak_db, status, speech_active) = compute_signal_health(&pcm_16k);
+        let process_f32 = move |data: &[f32]| {
+            let current_gain = gain_cb.lock().map(|g| *g).unwrap_or(1.0);
+            let pcm_16k = downmix_and_resample_to_16k(data, channels, sample_rate, current_gain);
+            let (rms_db, peak_db, status, speech_active) = compute_signal_health(&pcm_16k);
 
-                let _ = app_cb.emit(
-                    "pipeline://telemetry",
-                    AudioTelemetryEvent {
-                        device_name: name_cb.clone(),
-                        rms_db,
-                        peak_db,
-                        status,
-                        speech_active,
-                    },
-                );
-                let _ = pcm_tx.send(pcm_16k);
-            },
-            err_fn,
-            None,
-        );
+            let _ = app_cb.emit(
+                "pipeline://telemetry",
+                AudioTelemetryEvent {
+                    device_name: name_cb.clone(),
+                    rms_db,
+                    peak_db,
+                    status,
+                    speech_active,
+                },
+            );
+            let _ = pcm_tx.send(pcm_16k);
+        };
+
+        let stream_res = match sample_format {
+            cpal::SampleFormat::F32 => device.build_input_stream(
+                &stream_config,
+                move |data: &[f32], _| process_f32(data),
+                err_fn,
+                None,
+            ),
+            cpal::SampleFormat::I16 => device.build_input_stream(
+                &stream_config,
+                move |data: &[i16], _| {
+                    let f32_buf: Vec<f32> = data.iter().map(|&s| s as f32 / 32768.0).collect();
+                    process_f32(&f32_buf);
+                },
+                err_fn,
+                None,
+            ),
+            cpal::SampleFormat::U16 => device.build_input_stream(
+                &stream_config,
+                move |data: &[u16], _| {
+                    let f32_buf: Vec<f32> =
+                        data.iter().map(|&s| (s as f32 / 32768.0) - 1.0).collect();
+                    process_f32(&f32_buf);
+                },
+                err_fn,
+                None,
+            ),
+            _ => device.build_input_stream(
+                &stream_config,
+                move |data: &[f32], _| process_f32(data),
+                err_fn,
+                None,
+            ),
+        };
 
         match stream_res {
             Ok(stream) => {

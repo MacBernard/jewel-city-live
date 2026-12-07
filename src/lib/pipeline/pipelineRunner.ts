@@ -1,7 +1,12 @@
 import { VerseDetectionEvent } from "../../types/domain";
 import { detectScripturePassA } from "../bibleParser";
 import { bibleStore } from "../bibleStore";
-import { isTauriRuntime, tauriAudioSetGain } from "../tauriBridge";
+import {
+  isTauriRuntime,
+  NativeTranscriptError,
+  tauriAudioSetGain,
+  WorkerDiagnostics,
+} from "../tauriBridge";
 import { AudioSignalTelemetry, IDLE_TELEMETRY, MixerAudioCapture } from "./audioCapture";
 import { detectScripturePassB2, PassB2Options } from "./passB2Semantic";
 import { detectScripturePassBGemini, PassBOptions } from "./passBGemini";
@@ -24,6 +29,8 @@ export interface PipelineRunnerCallbacks {
   onTranscript: (segment: TranscriptSegment) => void;
   onDetection: (result: DetectionResultWithLatency) => void;
   onStatus: (message: string, isRunning: boolean, activeEngineLabel: string) => void;
+  onDiagnostics?: (diag: WorkerDiagnostics) => void;
+  onTranscriptError?: (err: NativeTranscriptError) => void;
 }
 
 export interface PipelineRunnerDeps {
@@ -98,6 +105,12 @@ export class PipelineRunner {
       onStatus: (msg: string) => {
         this.callbacks.onStatus(msg, this.running, engine.label);
       },
+      onDiagnostics: (diag: WorkerDiagnostics) => {
+        this.callbacks.onDiagnostics?.(diag);
+      },
+      onError: (err: NativeTranscriptError) => {
+        this.callbacks.onTranscriptError?.(err);
+      },
       onFailoverNeeded: (reason: string) => {
         if (!this.running || engine.isOffline) return;
         this.callbacks.onStatus(reason, true, "Offline Whisper (Failover)");
@@ -143,6 +156,13 @@ export class PipelineRunner {
       this.running = false;
       this.callbacks.onTelemetry(IDLE_TELEMETRY);
       this.callbacks.onStatus(`Stopped: ${msg}`, false, "Idle");
+      this.callbacks.onTranscriptError?.({
+        stage: "start",
+        message: msg,
+        modelId: this.settings.whisperModel,
+        modelPath: "",
+        timestampMs: Date.now(),
+      });
     }
   }
 
@@ -158,6 +178,8 @@ export class PipelineRunner {
         void this.evaluateTranscript(seg);
       },
       onStatus: (msg) => this.callbacks.onStatus(msg, this.running, offline.label),
+      onDiagnostics: (diag) => this.callbacks.onDiagnostics?.(diag),
+      onError: (err) => this.callbacks.onTranscriptError?.(err),
       onFailoverNeeded: () => {},
     });
   }
