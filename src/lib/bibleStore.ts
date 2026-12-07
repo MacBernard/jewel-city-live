@@ -5,7 +5,7 @@ import {
   ScriptureRef,
   TranslationAvailabilityStatus,
 } from "../types/domain";
-import { CANONICAL_BOOKS } from "./bibleParser";
+import { CANONICAL_BOOKS, registerVerseCountResolver } from "./bibleParser";
 import { JEWEL_CITY_TRANSLATION_CATALOG } from "./bibleCatalog";
 import { ApiBibleEntry, loadApiBibleKey } from "./apiBibleClient";
 import { isTauriRuntime, tauriDbGetCollection, tauriDbUpsert } from "./tauriBridge";
@@ -405,7 +405,9 @@ class BibleStore {
     const chIdx = ref.chapter - 1;
     if (chIdx < 0 || chIdx >= bk.chapters.length) return [];
     const ch = bk.chapters[chIdx];
-    const start = Math.max(1, Math.min(ref.verseStart, ch.length));
+    if (!ch || ch.length === 0) return [];
+    if (ref.verseStart < 1 || ref.verseStart > ch.length) return [];
+    const start = ref.verseStart;
     const end = Math.max(start, Math.min(ref.verseEnd, ch.length));
     const out: { verse: number; text: string }[] = [];
     for (let v = start; v <= end; v++) {
@@ -456,7 +458,9 @@ class BibleStore {
       if (bookIdx - 1 >= 0) {
         const prevBook = t.books[bookIdx - 1];
         const lastCh = prevBook.chapters.length;
-        const lastV = prevBook.chapters[lastCh - 1].length;
+        if (lastCh === 0) return null;
+        const lastV = prevBook.chapters[lastCh - 1]?.length ?? 0;
+        if (lastV === 0) return null;
         return {
           ...ref,
           book: prevBook.name,
@@ -514,3 +518,13 @@ export function cleanVerseText(raw: string): string {
 }
 
 export const bibleStore = new BibleStore();
+
+registerVerseCountResolver((book, chapter) => {
+  const installed = bibleStore.listInstalledTranslations();
+  if (installed.length === 0) return null;
+  const preferred = bibleStore.isInstalled("KJV") ? "KJV" : installed[0].code;
+  // If the translation doesn't contain this book at all (e.g. NT-only pack), skip verse-level check
+  const bk = bibleStore.getBook(book, preferred);
+  if (!bk) return null;
+  return bibleStore.getVerseCount(book, chapter, preferred);
+});

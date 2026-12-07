@@ -55,9 +55,14 @@ export async function validateGeminiApiKey(
     };
   }
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(trimmed)}&pageSize=1`;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models?pageSize=1`;
   try {
-    const resp = await fetchWithTimeout(endpoint, { method: "GET" }, 8000, fetchImpl);
+    const resp = await fetchWithTimeout(
+      endpoint,
+      { method: "GET", headers: { "x-goog-api-key": trimmed } },
+      8000,
+      fetchImpl
+    );
     if (resp.ok) {
       return {
         status: "valid",

@@ -68,18 +68,25 @@ Transcript:
 """${windowText}"""`;
 
   const fetcher = options.fetchImpl ?? fetch;
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`;
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), 7_500);
 
   try {
     const resp = await fetcher(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": key,
+      },
+      signal: controller.signal,
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
           temperature: 0.0,
           responseMimeType: "application/json",
-          maxOutputTokens: 160,
+          maxOutputTokens: 256,
+          thinkingConfig: { thinkingBudget: 0 },
         },
       }),
     });
@@ -100,25 +107,32 @@ Transcript:
     const parsed = JSON.parse(cleanedJson) as GeminiVerseResponse;
     if (!parsed.found) return null;
 
-    const confidence = typeof parsed.confidence === "number" ? parsed.confidence : 0;
+    const rawConf = typeof parsed.confidence === "number" && Number.isFinite(parsed.confidence)
+      ? parsed.confidence
+      : 0;
+    const confidence = Math.max(0, Math.min(1, rawConf));
     // Silence discipline: never guess loudly below threshold
     if (confidence < options.confidenceThreshold) return null;
 
     const canonicalBook = parsed.book ? normalizeCanonicalBook(parsed.book) : null;
     const chapter = Math.floor(Number(parsed.chapter));
     const verseStart = Math.floor(Number(parsed.verseStart));
-    const verseEnd = Math.max(verseStart, Math.floor(Number(parsed.verseEnd ?? verseStart)));
+    const parsedEnd = parsed.verseEnd !== undefined ? Math.floor(Number(parsed.verseEnd)) : verseStart;
+    let verseEnd = Number.isFinite(parsedEnd) ? Math.max(verseStart, parsedEnd) : verseStart;
 
     if (!canonicalBook || !Number.isFinite(chapter) || chapter <= 0 || !Number.isFinite(verseStart) || verseStart <= 0) {
       return null;
     }
 
-    // Anti-hallucination verification against local offline Bible store (when loaded)
-    if (bibleStore.isInstalled("KJV")) {
-      const chCount = bibleStore.getChapterCount(canonicalBook, "KJV");
-      if (chapter > chCount) return null;
-      const vCount = bibleStore.getVerseCount(canonicalBook, chapter, "KJV");
-      if (verseStart > vCount) return null;
+    // Anti-hallucination verification against any installed local Bible translation
+    const installed = bibleStore.listInstalledTranslations();
+    const verifyCode = bibleStore.isInstalled("KJV") ? "KJV" : installed[0]?.code;
+    if (verifyCode) {
+      const chCount = bibleStore.getChapterCount(canonicalBook, verifyCode);
+      if (chCount <= 0 || chapter > chCount) return null;
+      const vCount = bibleStore.getVerseCount(canonicalBook, chapter, verifyCode);
+      if (vCount <= 0 || verseStart > vCount) return null;
+      if (verseEnd > vCount) verseEnd = vCount;
     }
 
     return {
@@ -130,10 +144,16 @@ Transcript:
       referenceLabel: formatReferenceLabel(canonicalBook, chapter, verseStart, verseEnd),
       pass: "pass_b_gemini",
       confidence,
+      matchedTranslation:
+        typeof parsed.matchedTranslation === "string" && parsed.matchedTranslation.trim()
+          ? parsed.matchedTranslation.trim().toUpperCase()
+          : undefined,
       transcriptSnippet: windowText.slice(-180),
       detectedAt: new Date().toISOString(),
     };
   } catch {
     return null;
+  } finally {
+    globalThis.clearTimeout(timer);
   }
 }

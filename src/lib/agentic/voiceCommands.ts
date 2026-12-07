@@ -56,28 +56,37 @@ export function parseVoiceCommand(
 
   let commandText = clean;
   if (requireWakePhrase) {
-    const wakeMatch = /\b(?:jewel city|media|booth)\s+(.+)$/.exec(clean);
+    // Wake phrase must immediately precede the command (<= 5 words after wake) so casual
+    // preaching mentioning "Jewel City" earlier in a sentence can NEVER trigger a booth action.
+    const wakeMatch = /\b(?:booth command|booth|operator|jewel city)\s+([a-z0-9]+(?:\s+[a-z0-9]+){0,4})$/.exec(
+      clean
+    );
     if (!wakeMatch) return null;
     commandText = wakeMatch[1].trim();
   }
 
   // Translation switch: "switch to Hausa", "switch translation to KJV", "switch translation"
-  const switchMatch = /\b(?:switch|change)(?:\s+translation)?\s+to\s+([a-z\s]{2,20})$/.exec(
-    commandText
-  );
+  const switchRegex = requireWakePhrase
+    ? /^(?:switch|change)(?:\s+translation)?\s+to\s+([a-z\s]{2,20})$/
+    : /\b(?:switch|change)(?:\s+translation)?\s+to\s+([a-z\s]{2,20})$/;
+  const switchMatch = switchRegex.exec(commandText);
   if (switchMatch) {
     const rawTarget = switchMatch[1].trim();
-    for (const [phrase, code] of Object.entries(TRANSLATION_PHRASE_MAP)) {
-      if (rawTarget === phrase || rawTarget.startsWith(phrase)) {
-        return {
-          action: { type: "switch_translation", code },
-          label: `Switch Bible → ${code}`,
-          matchedPhrase: switchMatch[0],
-        };
-      }
+    // Exact phrase match only — prevents "network" -> NET, "passionate" -> TPT, "websites" -> WEB
+    if (rawTarget in TRANSLATION_PHRASE_MAP) {
+      const code = TRANSLATION_PHRASE_MAP[rawTarget];
+      return {
+        action: { type: "switch_translation", code },
+        label: `Switch Bible → ${code}`,
+        matchedPhrase: switchMatch[0],
+      };
     }
   }
-  if (/\b(?:switch|next)\s+translation\b/.test(commandText)) {
+
+  const cycleRegex = requireWakePhrase
+    ? /^(?:switch|next)\s+translation$/
+    : /\b(?:switch|next)\s+translation\s*$/;
+  if (cycleRegex.test(commandText)) {
     return {
       action: { type: "switch_translation" },
       label: "Cycle Bible Translation",
@@ -85,23 +94,27 @@ export function parseVoiceCommand(
     };
   }
 
-  // Strict constrained commands (matched at end of utterance to reduce false positives)
-  if (/\b(?:next\s+slide|next\s+verse)\s*$/.test(commandText)) {
+  // Strict constrained commands: anchored ^...$ when wake phrase is required, end-anchored otherwise.
+  // Removed ambiguous "go back" to prevent sermon phrases ("never go back") from stepping slides.
+  const anchor = (pattern: string) =>
+    requireWakePhrase ? new RegExp(`^(?:${pattern})$`) : new RegExp(`\\b(?:${pattern})\\s*$`);
+
+  if (anchor("next\\s+slide|next\\s+verse").test(commandText)) {
     return { action: { type: "next" }, label: "Next Slide / Verse", matchedPhrase: commandText };
   }
-  if (/\b(?:previous\s+slide|previous\s+verse|go\s+back|back\s+slide)\s*$/.test(commandText)) {
+  if (anchor("previous\\s+slide|previous\\s+verse|back\\s+slide").test(commandText)) {
     return { action: { type: "prev" }, label: "Previous Slide / Verse", matchedPhrase: commandText };
   }
-  if (/\b(?:clear\s+screen|clear\s+text)\s*$/.test(commandText)) {
+  if (anchor("clear\\s+screen|clear\\s+text").test(commandText)) {
     return { action: { type: "clear" }, label: "Clear Text", matchedPhrase: commandText };
   }
-  if (/\b(?:black\s+screen|blank\s+screen)\s*$/.test(commandText)) {
+  if (anchor("black\\s+screen|blank\\s+screen").test(commandText)) {
     return { action: { type: "black" }, label: "Black Screen", matchedPhrase: commandText };
   }
-  if (/\b(?:show\s+logo|church\s+logo)\s*$/.test(commandText)) {
+  if (anchor("show\\s+logo|church\\s+logo").test(commandText)) {
     return { action: { type: "logo" }, label: "Church Logo", matchedPhrase: commandText };
   }
-  if (/\b(?:go\s+live|show\s+screen|resume\s+screen)\s*$/.test(commandText)) {
+  if (anchor("go\\s+live|show\\s+screen|resume\\s+screen").test(commandText)) {
     return { action: { type: "live" }, label: "Resume Live", matchedPhrase: commandText };
   }
 

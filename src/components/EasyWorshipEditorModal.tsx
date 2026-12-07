@@ -402,7 +402,10 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
       setScheduleStartMode("blank");
       setScheduleIsTemplate(false);
     }
-  }, [open, mode, editingItem, defaultTranslation, songs, media]);
+    // Only re-initialize form when modal opens or editing target/mode changes — never when
+    // `songs` or `media` updates (otherwise importing files inside the modal wipes unsaved slides).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, mode, editingItem?.id, defaultTranslation]);
 
   // Reload scripture master text helper
   const reloadMasterVerseText = (

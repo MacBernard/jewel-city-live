@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AlertBanner, OutputMode, RenderedSlide, ThemeStyleRule } from "../types/domain";
 import { JEWEL_CITY_ROYAL_THEME } from "../lib/storage";
 import { parseFeedEmbed } from "../lib/mediaLibrary";
@@ -23,8 +23,26 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   const theme = slide?.theme ?? JEWEL_CITY_ROYAL_THEME;
   const safeBg = theme?.background ?? JEWEL_CITY_ROYAL_THEME.background;
 
-  // Font scaling relative to canvas size so thumbnails, monitors, and 1080p fullscreen match proportions
-  const scaleFactor = scale === "fullscreen" ? 1 : scale === "monitor" ? 0.34 : 0.17;
+  // Dynamic container-aware scaling relative to 1080p reference height so 720p,
+  // 150%-DPI projectors, 4K displays, resized monitors, and thumbnails match auto-fit 1:1.
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [measuredHeight, setMeasuredHeight] = useState<number>(0);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const update = () => {
+      const h = el.clientHeight;
+      if (h > 0) setMeasuredHeight(h);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const fallbackScale = scale === "fullscreen" ? 1 : scale === "monitor" ? 0.34 : 0.17;
+  const scaleFactor = measuredHeight > 0 ? measuredHeight / 1080 : fallbackScale;
 
   const getRule = (): ThemeStyleRule => {
     if (!slide) return theme?.slide ?? JEWEL_CITY_ROYAL_THEME.slide;
@@ -56,8 +74,9 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       return { backgroundColor: bg.colorStart };
     }
     if (bg.kind === "image" && bg.mediaSrc) {
+      const safeCssUrl = bg.mediaSrc.replace(/["\\\r\n]/g, "");
       return {
-        backgroundImage: `url(${bg.mediaSrc})`,
+        backgroundImage: `url("${safeCssUrl}")`,
         backgroundSize: "cover",
         backgroundPosition: "center",
       };
@@ -100,6 +119,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
 
   return (
     <div
+      ref={containerRef}
       className={`slide-canvas-preserve relative aspect-video w-full overflow-hidden select-none ${className}`}
       style={backgroundStyle()}
     >
@@ -180,10 +200,19 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               />
             );
           }
+          if (!embed.url) {
+            return (
+              <div className="absolute inset-0 flex items-center justify-center bg-black/90 text-xs text-red-300">
+                Blocked unsafe feed URL (only http:// and https:// streams are permitted).
+              </div>
+            );
+          }
           return (
             <iframe
               src={embed.url}
               title={slide.label}
+              sandbox="allow-scripts allow-same-origin allow-presentation"
+              referrerPolicy="no-referrer"
               allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
               allowFullScreen
               className="absolute inset-0 h-full w-full border-0 bg-black"

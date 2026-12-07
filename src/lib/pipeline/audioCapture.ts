@@ -204,10 +204,44 @@ export class MixerAudioCapture {
       throw new Error("Microphone / mixer audio capture is unavailable in this environment.");
     }
 
+    // Resolve browser MediaDeviceId safely: in Tauri, PipelinePanel stores the Windows WASAPI
+    // display name (e.g. "Line In (Realtek...)"), which would throw OverconstrainedError if passed
+    // as `{ exact }` to WebView2 getUserMedia. Match by deviceId OR label, falling back cleanly.
+    let resolvedDeviceConstraint: ConstrainDOMString | undefined;
+    if (options.deviceId) {
+      const requested = options.deviceId.trim();
+      if (navigator.mediaDevices.enumerateDevices) {
+        try {
+          const all = await navigator.mediaDevices.enumerateDevices();
+          const inputs = all.filter((d) => d.kind === "audioinput");
+          const byId = inputs.find((d) => d.deviceId === requested);
+          if (byId) {
+            resolvedDeviceConstraint = { exact: byId.deviceId };
+          } else {
+            const reqLower = requested.toLowerCase();
+            const byLabel = inputs.find(
+              (d) =>
+                d.label &&
+                (d.label.toLowerCase() === reqLower ||
+                  d.label.toLowerCase().includes(reqLower) ||
+                  reqLower.includes(d.label.toLowerCase()))
+            );
+            if (byLabel && byLabel.deviceId) {
+              resolvedDeviceConstraint = { ideal: byLabel.deviceId };
+            }
+          }
+        } catch {
+          resolvedDeviceConstraint = { ideal: requested };
+        }
+      } else {
+        resolvedDeviceConstraint = { ideal: requested };
+      }
+    }
+
     // Disable browser echoCancellation / AGC / noiseSuppression so direct mixer feeds stay clean!
     const constraints: MediaStreamConstraints = {
       audio: {
-        deviceId: options.deviceId ? { exact: options.deviceId } : undefined,
+        deviceId: resolvedDeviceConstraint,
         echoCancellation: false,
         noiseSuppression: false,
         autoGainControl: false,
@@ -221,16 +255,34 @@ export class MixerAudioCapture {
 
     const track = stream.getAudioTracks()[0];
     const deviceName = track?.label || "Hall Mixer / Audio Input";
+    if (track) {
+      track.onended = () => {
+        options.onTelemetry({
+          deviceName,
+          rmsDb: -60,
+          peakDb: -60,
+          status: "disconnected",
+          speechActive: false,
+        });
+      };
+    }
 
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new AudioCtx();
     this.ctx = ctx;
+    if (ctx.state === "suspended") {
+      await ctx.resume().catch(() => {});
+    }
 
     const source = ctx.createMediaStreamSource(stream);
     this.source = source;
 
     const processor = ctx.createScriptProcessor(4096, 1, 1);
     this.processor = processor;
+
+    // Route through a zero-gain node so audio never leaks back into local speakers
+    const silentSink = ctx.createGain();
+    silentSink.gain.value = 0;
 
     processor.onaudioprocess = (ev) => {
       const input = ev.inputBuffer.getChannelData(0);
@@ -244,7 +296,8 @@ export class MixerAudioCapture {
     };
 
     source.connect(processor);
-    processor.connect(ctx.destination);
+    processor.connect(silentSink);
+    silentSink.connect(ctx.destination);
     return deviceName;
   }
 

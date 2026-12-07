@@ -61,6 +61,8 @@ export class PipelineRunner {
   private rollingFinalSegments: string[] = [];
   private recentDetections = new Map<string, number>();
   private passBInFlight = false;
+  private failoverInFlight = false;
+  private runGeneration = 0;
 
   constructor(
     initialSettings: PipelineSettings,
@@ -86,13 +88,16 @@ export class PipelineRunner {
 
   async start(settings: PipelineSettings): Promise<void> {
     await this.stop();
+    const gen = ++this.runGeneration;
     this.settings = settings;
     this.running = true;
+    this.failoverInFlight = false;
     this.rollingFinalSegments = [];
+    this.recentDetections.clear();
     this.callbacks.onWindowChange?.("");
 
     const chosenEngine = createSttEngine(settings.sttMode);
-    await this.startWithEngine(chosenEngine);
+    await this.startWithEngine(chosenEngine, gen);
   }
 
   getEvaluationWindowText(): string {
@@ -105,35 +110,55 @@ export class PipelineRunner {
     this.callbacks.onWindowChange?.("");
   }
 
-  private async startWithEngine(engine: TranscriptionEnginePlugin): Promise<void> {
+  private async startWithEngine(
+    engine: TranscriptionEnginePlugin,
+    gen: number
+  ): Promise<void> {
+    if (!this.running || gen !== this.runGeneration) return;
     this.engine = engine;
     this.callbacks.onStatus(`Starting ${engine.label}...`, true, engine.label);
 
     const engineCallbacks = {
       onTranscript: (seg: TranscriptSegment) => {
+        if (!this.running || gen !== this.runGeneration) return;
         this.callbacks.onTranscript(seg);
         void this.evaluateTranscript(seg);
       },
       onStatus: (msg: string) => {
+        if (gen !== this.runGeneration) return;
         this.callbacks.onStatus(msg, this.running, engine.label);
       },
       onDiagnostics: (diag: WorkerDiagnostics) => {
+        if (gen !== this.runGeneration) return;
         this.callbacks.onDiagnostics?.(diag);
       },
       onError: (err: NativeTranscriptError) => {
+        if (gen !== this.runGeneration) return;
         this.callbacks.onTranscriptError?.(err);
       },
       onFailoverNeeded: (reason: string) => {
-        if (!this.running || engine.isOffline) return;
+        if (
+          !this.running ||
+          gen !== this.runGeneration ||
+          this.engine !== engine ||
+          engine.isOffline ||
+          this.failoverInFlight
+        ) {
+          return;
+        }
         this.callbacks.onStatus(reason, true, "Offline Whisper (Failover)");
-        void this.failoverToOffline();
+        void this.failoverToOffline(gen);
       },
     };
 
     try {
       // In Tauri native Whisper mode, Rust owns WASAPI capture & emits pipeline://telemetry
       if (isTauriRuntime() && engine.id === "offline_whisper") {
-        this.unlistenNativeTelemetry = await listen<{
+        if (this.unlistenNativeTelemetry) {
+          this.unlistenNativeTelemetry();
+          this.unlistenNativeTelemetry = null;
+        }
+        const unlisten = await listen<{
           device_name: string;
           rms_db: number;
           peak_db: number;
@@ -143,6 +168,7 @@ export class PipelineRunner {
           noise_floor_db?: number;
           pcm_send_failures?: number;
         }>("pipeline://telemetry", (ev) => {
+          if (!this.running || gen !== this.runGeneration) return;
           this.callbacks.onTelemetry({
             deviceName: ev.payload.device_name,
             rmsDb: ev.payload.rms_db,
@@ -154,6 +180,11 @@ export class PipelineRunner {
             pcmSendFailures: ev.payload.pcm_send_failures,
           });
         });
+        if (!this.running || gen !== this.runGeneration) {
+          unlisten();
+          return;
+        }
+        this.unlistenNativeTelemetry = unlisten;
         await engine.start(this.settings, engineCallbacks);
         return;
       }
@@ -162,16 +193,32 @@ export class PipelineRunner {
       await this.capture.start({
         deviceId: this.settings.selectedAudioDeviceId || undefined,
         gain: this.settings.inputGain,
-        onTelemetry: (t) => this.callbacks.onTelemetry(t),
+        onTelemetry: (t) => {
+          if (this.running && gen === this.runGeneration) this.callbacks.onTelemetry(t);
+        },
         onPcm16Chunk: (pcm, rate, speechActive) => {
-          this.engine?.pushAudioPcm16?.(pcm, rate, speechActive);
+          if (this.running && gen === this.runGeneration) {
+            this.engine?.pushAudioPcm16?.(pcm, rate, speechActive);
+          }
         },
       });
+
+      if (!this.running || gen !== this.runGeneration) {
+        await this.capture.stop().catch(() => {});
+        return;
+      }
 
       await engine.start(this.settings, engineCallbacks);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to start audio pipeline";
       this.running = false;
+      if (this.unlistenNativeTelemetry) {
+        this.unlistenNativeTelemetry();
+        this.unlistenNativeTelemetry = null;
+      }
+      await engine.stop().catch(() => {});
+      await this.capture.stop().catch(() => {});
+      if (this.engine === engine) this.engine = null;
       this.callbacks.onTelemetry(IDLE_TELEMETRY);
       this.callbacks.onStatus(`Stopped: ${msg}`, false, "Idle");
       this.callbacks.onTranscriptError?.({
@@ -184,26 +231,27 @@ export class PipelineRunner {
     }
   }
 
-  private async failoverToOffline(): Promise<void> {
-    if (this.engine) {
-      await this.engine.stop().catch(() => {});
+  private async failoverToOffline(gen: number): Promise<void> {
+    if (this.failoverInFlight || !this.running || gen !== this.runGeneration) return;
+    this.failoverInFlight = true;
+    try {
+      if (this.engine) {
+        await this.engine.stop().catch(() => {});
+        this.engine = null;
+      }
+      // Stop Web Audio capture before starting Rust WASAPI so Windows audio devices never contend
+      await this.capture.stop().catch(() => {});
+      if (!this.running || gen !== this.runGeneration) return;
+      await this.startWithEngine(new OfflineWhisperEngine(), gen);
+    } finally {
+      this.failoverInFlight = false;
     }
-    const offline = new OfflineWhisperEngine();
-    this.engine = offline;
-    await offline.start(this.settings, {
-      onTranscript: (seg) => {
-        this.callbacks.onTranscript(seg);
-        void this.evaluateTranscript(seg);
-      },
-      onStatus: (msg) => this.callbacks.onStatus(msg, this.running, offline.label),
-      onDiagnostics: (diag) => this.callbacks.onDiagnostics?.(diag),
-      onError: (err) => this.callbacks.onTranscriptError?.(err),
-      onFailoverNeeded: () => {},
-    });
   }
 
   async stop(): Promise<void> {
+    this.runGeneration++;
     this.running = false;
+    this.failoverInFlight = false;
     if (this.unlistenNativeTelemetry) {
       this.unlistenNativeTelemetry();
       this.unlistenNativeTelemetry = null;

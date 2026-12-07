@@ -86,40 +86,57 @@ export function matchSungLyricSlide(
   // Use the tail of the sung window (most recent ~10 words)
   const recentTokens = tokens.slice(-10);
 
+  // Require at least 3 distinct content tokens to prevent short worship ad-libs ("jesus is lord")
+  // from firing spurious slide jumps
+  const distinctRecent = new Set(recentTokens);
+  if (distinctRecent.size < 3) return null;
+
+  const currentRawScore =
+    slides[currentSlideIndex]?.kind === "song"
+      ? scoreSlideAgainstTranscript(recentTokens, slides[currentSlideIndex].body)
+      : 0;
+
   let bestIndex = -1;
-  let bestScore = 0;
+  let bestRawScore = 0;
+  let bestRankScore = 0;
 
   for (let i = 0; i < slides.length; i++) {
-    if (slides[i].kind !== "song") continue;
-    let score = scoreSlideAgainstTranscript(recentTokens, slides[i].body);
-    // Natural forward bias for the immediate next slide in a song
-    if (i === currentSlideIndex + 1 && score >= 0.35) {
-      score = Math.min(1, score + 0.12);
-    }
-    if (score > bestScore) {
-      bestScore = score;
+    if (slides[i].kind !== "song" || i === currentSlideIndex) continue;
+    const rawScore = scoreSlideAgainstTranscript(recentTokens, slides[i].body);
+    if (rawScore <= 0) continue;
+
+    // Tie-breaking preference ONLY (never inflates rawScore past the anti-flip-flop margin):
+    // 1. Immediate next slide gets a slight tie-break bonus
+    // 2. Any forward slide (i > currentSlideIndex) beats an earlier duplicate chorus on ties
+    const forwardTieBreak =
+      i === currentSlideIndex + 1 ? 0.04 : i > currentSlideIndex ? 0.015 : 0;
+    const rankScore = rawScore + forwardTieBreak;
+
+    if (
+      rankScore > bestRankScore ||
+      (Math.abs(rankScore - bestRankScore) < 1e-6 &&
+        i > currentSlideIndex &&
+        (bestIndex < currentSlideIndex || i < bestIndex))
+    ) {
+      bestRankScore = rankScore;
+      bestRawScore = rawScore;
       bestIndex = i;
     }
   }
 
-  // Only suggest moving if a different slide clearly beats threshold
-  if (bestIndex === -1 || bestIndex === currentSlideIndex || bestScore < minConfidence) {
+  // Only suggest moving if a different slide clearly beats threshold AND beats the current
+  // slide's RAW score by a genuine margin (prevents split/repeated chorus flip-flopping).
+  if (bestIndex === -1 || bestRawScore < minConfidence) {
     return null;
   }
-
-  // Also ensure the candidate beats the current slide by a clear margin to avoid flip-flopping
-  const currentScore =
-    slides[currentSlideIndex]?.kind === "song"
-      ? scoreSlideAgainstTranscript(recentTokens, slides[currentSlideIndex].body)
-      : 0;
-  if (bestScore < currentScore + 0.12) {
+  if (bestRawScore < currentRawScore + 0.12) {
     return null;
   }
 
   return {
     targetSlideIndex: bestIndex,
     targetSlideLabel: slides[bestIndex].label,
-    confidence: Number(bestScore.toFixed(2)),
+    confidence: Number(bestRawScore.toFixed(2)),
     matchedSnippet: transcriptSnippet.trim().slice(-100),
     detectedAt: new Date().toISOString(),
   };

@@ -602,6 +602,7 @@ export const OperatorDeck: React.FC = () => {
       setLiveSlideIndex(safeIdx);
       setLiveItemTitle(title);
       setLiveItemId(itemId);
+      setLyricSuggestion(null);
       setOutputMode("live");
     },
     []
@@ -900,6 +901,7 @@ export const OperatorDeck: React.FC = () => {
       const nextIdx = liveSlideIndex + delta;
       if (nextIdx >= 0 && nextIdx < liveSlides.length) {
         setLiveSlideIndex(nextIdx);
+        setLyricSuggestion(null);
         setOutputMode("live");
         return;
       }
@@ -992,6 +994,9 @@ export const OperatorDeck: React.FC = () => {
   // Unified Module 3 transcript consumer: Lyric Following + Toggleable Voice Commands + Sermon Recorder
   const handleModule3Transcript = useCallback(
     (seg: TranscriptSegment) => {
+      // Never pollute sermon archive transcripts or trigger live booth actions from Simulator tests
+      if (seg.engine === "Simulator") return;
+
       if (seg.isFinal && seg.text.trim()) {
         setSessionTranscriptLines((prev) => [...prev, seg.text.trim()]);
       }
@@ -1032,8 +1037,15 @@ export const OperatorDeck: React.FC = () => {
                 setOutputMode("live");
                 break;
               case "switch_translation":
-                if (match.action.code && bibleStore.isInstalled(match.action.code)) {
-                  handleSwitchTranslation(match.action.code);
+                if (match.action.code) {
+                  // Only switch if the requested translation is actually installed; never silently cycle to a random Bible
+                  if (bibleStore.isInstalled(match.action.code)) {
+                    handleSwitchTranslation(match.action.code);
+                  } else {
+                    setPipelineStatusMsg(
+                      `Voice command ignored: ${match.action.code} is not installed.`
+                    );
+                  }
                 } else {
                   handleCycleTranslation(1);
                 }
@@ -1044,14 +1056,15 @@ export const OperatorDeck: React.FC = () => {
         }
       }
 
-      // 2. Lyric Following (only when live on a Song)
+      // 2. Lyric Following (only on finalized segments when live on a Song)
       if (
+        seg.isFinal &&
         lyricFollowMode !== "off" &&
         outputMode === "live" &&
         liveSlides[liveSlideIndex]?.kind === "song"
       ) {
         const suggestion = matchSungLyricSlide(seg.text, liveSlides, liveSlideIndex);
-        if (suggestion) {
+        if (suggestion && suggestion.targetSlideIndex < liveSlides.length) {
           if (lyricFollowMode === "auto") {
             const now = Date.now();
             if (now - lastLyricTurnAtRef.current >= 4000) {
@@ -1477,13 +1490,22 @@ export const OperatorDeck: React.FC = () => {
       } else if (matchesShortcut(e, shortcutMap.goLive)) {
         e.preventDefault();
         handleGoLivePreview();
-      } else if (matchesShortcut(e, shortcutMap.blackScreen) || e.key.toLowerCase() === "b") {
+      } else if (
+        matchesShortcut(e, shortcutMap.blackScreen) ||
+        (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "b")
+      ) {
         e.preventDefault();
         setOutputMode((m) => (m === "black" ? "live" : "black"));
-      } else if (matchesShortcut(e, shortcutMap.clearText) || e.key.toLowerCase() === "c") {
+      } else if (
+        matchesShortcut(e, shortcutMap.clearText) ||
+        (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "c")
+      ) {
         e.preventDefault();
         setOutputMode((m) => (m === "clear" ? "live" : "clear"));
-      } else if (matchesShortcut(e, shortcutMap.logoScreen) || e.key.toLowerCase() === "l") {
+      } else if (
+        matchesShortcut(e, shortcutMap.logoScreen) ||
+        (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "l")
+      ) {
         e.preventDefault();
         setOutputMode((m) => (m === "logo" ? "live" : "logo"));
       } else if (matchesShortcut(e, shortcutMap.switchTranslation)) {
@@ -2299,7 +2321,8 @@ export const OperatorDeck: React.FC = () => {
                               media,
                               themes,
                               themeAssignments,
-                              libraryPath
+                              libraryPath,
+                              outputResolution
                             );
                             pushLive(slides, 0, item.title, item.id);
                           }}
@@ -2741,9 +2764,11 @@ export const OperatorDeck: React.FC = () => {
                   }}
                   onAddMedia={(asset) => {
                     const normalized = normalizeMediaAsset(asset, libraryPath);
-                    const next = [normalized, ...media];
-                    setMedia(next);
-                    void saveCollectionItem("media_assets", normalized, next);
+                    setMedia((prev) => {
+                      const next = [normalized, ...prev];
+                      void saveCollectionItem("media_assets", normalized, next);
+                      return next;
+                    });
                   }}
                   onUpdateMediaAsset={(updated) => {
                     const normalized = normalizeMediaAsset(updated, libraryPath);
@@ -2788,7 +2813,10 @@ export const OperatorDeck: React.FC = () => {
                   onSetStageTimer={setStageTimer}
                   activeServiceType={activeSchedule?.serviceType ?? "Sunday 8:30 AM"}
                   lyricFollowMode={lyricFollowMode}
-                  onLyricFollowModeChange={setLyricFollowMode}
+                  onLyricFollowModeChange={(m) => {
+                    setLyricFollowMode(m);
+                    if (m === "off") setLyricSuggestion(null);
+                  }}
                   voiceCommandsEnabled={voiceCommandsEnabled}
                   onVoiceCommandsEnabledChange={setVoiceCommandsEnabled}
                   voiceRequireWake={voiceRequireWake}
@@ -2799,17 +2827,21 @@ export const OperatorDeck: React.FC = () => {
                   sessionDetectedVerses={activeSchedule?.detectedVerses ?? []}
                   sermonArchives={sermonArchives}
                   onSaveArchive={(archive) => {
-                    const exists = sermonArchives.some((a) => a.id === archive.id);
-                    const next = exists
-                      ? sermonArchives.map((a) => (a.id === archive.id ? archive : a))
-                      : [archive, ...sermonArchives];
-                    setSermonArchives(next);
-                    void saveCollectionItem("sermon_archives", archive, next);
+                    setSermonArchives((prev) => {
+                      const exists = prev.some((a) => a.id === archive.id);
+                      const next = exists
+                        ? prev.map((a) => (a.id === archive.id ? archive : a))
+                        : [archive, ...prev];
+                      void saveCollectionItem("sermon_archives", archive, next);
+                      return next;
+                    });
                   }}
                   onDeleteArchive={(id) => {
-                    const next = sermonArchives.filter((a) => a.id !== id);
-                    setSermonArchives(next);
-                    void deleteCollectionItem("sermon_archives", id, next);
+                    setSermonArchives((prev) => {
+                      const next = prev.filter((a) => a.id !== id);
+                      void deleteCollectionItem("sermon_archives", id, next);
+                      return next;
+                    });
                   }}
                   onAddItemsToSchedule={(newItems) => {
                     if (!activeSchedule || newItems.length === 0) return;
@@ -3261,7 +3293,15 @@ export const OperatorDeck: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => {
-                            setLiveSlideIndex(lyricSuggestion.targetSlideIndex);
+                            if (liveSlides.length > 0) {
+                              const safeTarget = Math.max(
+                                0,
+                                Math.min(lyricSuggestion.targetSlideIndex, liveSlides.length - 1)
+                              );
+                              if (liveSlides[safeTarget]?.kind === "song") {
+                                setLiveSlideIndex(safeTarget);
+                              }
+                            }
                             setLyricSuggestion(null);
                           }}
                           className="flex-1 rounded bg-sky-500 py-0.5 text-[10px] font-bold text-slate-950"

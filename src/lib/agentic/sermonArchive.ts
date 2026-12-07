@@ -57,7 +57,9 @@ ${snippet}
   }
 
   const dayBlocks = Array.from({ length: days }, (_, idx) => {
-    const ref = archive.projectedRefs[idx % Math.max(1, archive.projectedRefs.length)] || "Romans 8:28";
+    const ref =
+      archive.projectedRefs[idx % Math.max(1, archive.projectedRefs.length)] ||
+      "(Add anchor scripture)";
     return `## Day ${idx + 1}: Walking in the Word
 - **Anchor Scripture:** ${ref}
 - **Reflection:** Meditate on how "${archive.title}" speaks into your spiritual walk today.
@@ -85,9 +87,11 @@ export async function generateSermonArtifact(
   const isOnline = typeof navigator === "undefined" ? true : navigator.onLine;
 
   if (key && isOnline && archive.transcriptText.trim().length >= 30) {
+    const controller = new AbortController();
+    const timer = globalThis.setTimeout(() => controller.abort(), 25_000);
     try {
       const fetcher = options.fetchImpl ?? fetch;
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`;
 
       const instruction =
         kind === "notes"
@@ -106,14 +110,22 @@ Series: ${archive.series || "Standalone"}
 Projected Scriptures: ${archive.projectedRefs.join(", ") || "None logged"}
 
 Sermon Transcript:
-"""${archive.transcriptText.slice(0, 14000)}"""`;
+"""${archive.transcriptText.slice(0, 24000)}"""`;
 
       const resp = await fetcher(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": key,
+        },
+        signal: controller.signal,
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.4, maxOutputTokens: 2400 },
+          generationConfig: {
+            temperature: 0.4,
+            maxOutputTokens: 4096,
+            thinkingConfig: { thinkingBudget: 0 },
+          },
         }),
       });
 
@@ -128,6 +140,8 @@ Sermon Transcript:
       }
     } catch {
       // Fall back cleanly to offline template
+    } finally {
+      globalThis.clearTimeout(timer);
     }
   }
 

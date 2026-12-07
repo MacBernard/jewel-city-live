@@ -57,9 +57,14 @@ export function parseSermonOutlineOffline(
     const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
     const fullBlock = lines.join(" ");
 
-    // If a line or block is primarily a scripture reference, make it a real Scripture slide!
-    const parsedRef = parseScriptureReference(fullBlock);
-    if (parsedRef && fullBlock.length <= 80) {
+    // Only convert a block into a pure Scripture slide if the matched reference spans
+    // most of the block (prevents sermon points like "This is one truth..." from being wiped).
+    const parsedRef = parseScriptureReference(fullBlock, { mode: "spoken" });
+    const isStandaloneScripture =
+      parsedRef !== null &&
+      fullBlock.length <= 80 &&
+      parsedRef.matchedText.length / Math.max(1, fullBlock.length) >= 0.55;
+    if (parsedRef && isStandaloneScripture) {
       const label = formatReferenceLabel(
         parsedRef.book,
         parsedRef.chapter,
@@ -105,7 +110,7 @@ export function parseSermonOutlineOffline(
     }
 
     // Also pull out any scripture mentioned inside a longer paragraph as a follow-up slide
-    if (parsedRef && fullBlock.length > 80) {
+    if (parsedRef && !isStandaloneScripture) {
       const label = formatReferenceLabel(
         parsedRef.book,
         parsedRef.chapter,
@@ -149,9 +154,11 @@ export async function generateSermonSlides(
   const isOnline = typeof navigator === "undefined" ? true : navigator.onLine;
 
   if (key && isOnline) {
+    const controller = new AbortController();
+    const timer = globalThis.setTimeout(() => controller.abort(), 20_000);
     try {
       const fetcher = options.fetchImpl ?? fetch;
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`;
 
       const prompt = `Convert these church sermon notes for Jewel City Church Gombe into crisp, projection-ready slides (readable from the back of the hall — max 30 words per slide).
 Extract explicit Bible references as "scripture" slides with canonical book, chapter, verseStart, verseEnd.
@@ -165,13 +172,18 @@ Notes:
 
       const resp = await fetcher(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": key,
+        },
+        signal: controller.signal,
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
             temperature: 0.2,
             responseMimeType: "application/json",
-            maxOutputTokens: 1500,
+            maxOutputTokens: 2400,
+            thinkingConfig: { thinkingBudget: 0 },
           },
         }),
       });
@@ -185,16 +197,25 @@ Notes:
           const cleaned = raw.replace(/^```json\s*/i, "").replace(/\s*```$/, "").trim();
           const parsed = JSON.parse(cleaned) as {
             slides?: {
-              kind?: string;
-              heading?: string;
-              body?: string;
-              footer?: string;
-              reference?: string;
+              kind?: unknown;
+              heading?: unknown;
+              body?: unknown;
+              footer?: unknown;
+              reference?: unknown;
             }[];
           };
           if (Array.isArray(parsed.slides) && parsed.slides.length > 0) {
+            const asStr = (val: unknown, fallback = ""): string => {
+              if (typeof val === "string") return val;
+              if (Array.isArray(val)) return val.map((x) => String(x ?? "")).join("\n");
+              return fallback;
+            };
             const out: GeneratedSermonSlide[] = parsed.slides.map((s) => {
-              const maybeRef = parseScriptureReference(s.reference || s.heading || s.body || "");
+              const headingStr = asStr(s.heading);
+              const bodyStr = asStr(s.body);
+              const footerStr = asStr(s.footer) || title || "Jewel City Church Gombe";
+              const refInput = asStr(s.reference) || headingStr || bodyStr;
+              const maybeRef = parseScriptureReference(refInput, { mode: "spoken" });
               if (s.kind === "scripture" && maybeRef) {
                 const refLabel = formatReferenceLabel(
                   maybeRef.book,
@@ -207,7 +228,7 @@ Notes:
                   kind: "scripture",
                   heading: refLabel,
                   body: `${refLabel} (${options.translation})`,
-                  footer: s.footer || title || "Jewel City Church Gombe",
+                  footer: footerStr,
                   scriptureRef: {
                     book: maybeRef.book,
                     chapter: maybeRef.chapter,
@@ -220,9 +241,9 @@ Notes:
               return {
                 id: `sermon-gem-${crypto.randomUUID()}`,
                 kind: "slide",
-                heading: s.heading || "SERMON POINT",
-                body: s.body || "",
-                footer: s.footer || title || "Jewel City Church Gombe",
+                heading: headingStr || "SERMON POINT",
+                body: bodyStr,
+                footer: footerStr,
               };
             });
             return { slides: out, engine: "gemini" };
@@ -231,6 +252,8 @@ Notes:
       }
     } catch {
       // Fall through gracefully to offline parser
+    } finally {
+      globalThis.clearTimeout(timer);
     }
   }
 

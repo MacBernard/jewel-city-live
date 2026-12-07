@@ -71,52 +71,59 @@ export class OfflineWhisperEngine implements TranscriptionEnginePlugin {
     this.active = true;
 
     if (isTauriRuntime()) {
-      this.unlistenStatus = await listen<{
-        message: string;
-        engine: string;
-        ready: boolean;
-      }>("pipeline://status", (ev) => {
-        callbacks.onStatus(ev.payload.message);
-      });
-
-      this.unlistenDiagnostics = await listen<WorkerDiagnostics>(
-        "pipeline://diagnostics",
-        (ev) => {
-          callbacks.onDiagnostics?.(ev.payload);
-        }
-      );
-
-      this.unlistenError = await listen<NativeTranscriptError>(
-        "pipeline://transcript_error",
-        (ev) => {
-          callbacks.onError?.(ev.payload);
-        }
-      );
-
-      this.unlistenTranscript = await listen<{
-        id: string;
-        text: string;
-        is_final: boolean;
-        timestamp_ms: number;
-        engine: string;
-      }>("pipeline://transcript", (ev) => {
-        callbacks.onTranscript({
-          id: ev.payload.id,
-          text: ev.payload.text,
-          isFinal: ev.payload.is_final,
-          timestampMs: ev.payload.timestamp_ms,
-          engine: ev.payload.engine,
+      try {
+        this.unlistenStatus = await listen<{
+          message: string;
+          engine: string;
+          ready: boolean;
+        }>("pipeline://status", (ev) => {
+          callbacks.onStatus(ev.payload.message);
         });
-      });
 
-      const deviceName = await invoke<string>("audio_start_capture", {
-        deviceName: settings.selectedAudioDeviceId || null,
-        gain: settings.inputGain,
-        whisperModel: settings.whisperModel,
-      });
-      // Do NOT overwrite Rust's real worker status if it already emitted a load/model error
-      callbacks.onStatus(`WASAPI capture active on ${deviceName} — initializing whisper.cpp (${settings.whisperModel})...`);
-      return;
+        this.unlistenDiagnostics = await listen<WorkerDiagnostics>(
+          "pipeline://diagnostics",
+          (ev) => {
+            callbacks.onDiagnostics?.(ev.payload);
+          }
+        );
+
+        this.unlistenError = await listen<NativeTranscriptError>(
+          "pipeline://transcript_error",
+          (ev) => {
+            callbacks.onError?.(ev.payload);
+          }
+        );
+
+        this.unlistenTranscript = await listen<{
+          id: string;
+          text: string;
+          is_final: boolean;
+          timestamp_ms: number;
+          engine: string;
+        }>("pipeline://transcript", (ev) => {
+          callbacks.onTranscript({
+            id: ev.payload.id,
+            text: ev.payload.text,
+            isFinal: ev.payload.is_final,
+            timestampMs: ev.payload.timestamp_ms,
+            engine: ev.payload.engine,
+          });
+        });
+
+        const deviceName = await invoke<string>("audio_start_capture", {
+          deviceName: settings.selectedAudioDeviceId || null,
+          gain: settings.inputGain,
+          whisperModel: settings.whisperModel,
+        });
+        callbacks.onStatus(
+          `WASAPI capture active on ${deviceName} — initializing whisper.cpp (${settings.whisperModel})...`
+        );
+        return;
+      } catch (err) {
+        // Clean up any registered Tauri listeners so failed starts never leak duplicates
+        await this.stop().catch(() => {});
+        throw err;
+      }
     }
 
     // Browser dev preview fallback: Web Speech API if supported
@@ -140,6 +147,7 @@ export class OfflineWhisperEngine implements TranscriptionEnginePlugin {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     rec.onresult = (event: any) => {
+      if (!this.active) return;
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const res = event.results[i];
         const text = String(res[0]?.transcript ?? "").trim();
@@ -154,13 +162,27 @@ export class OfflineWhisperEngine implements TranscriptionEnginePlugin {
       }
     };
 
+    let fatalSpeechError = false;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    rec.onerror = (event: any) => {
+      const code = String(event?.error ?? "");
+      if (code === "not-allowed" || code === "service-not-allowed" || code === "audio-capture") {
+        fatalSpeechError = true;
+        this.active = false;
+        callbacks.onStatus(`Browser Speech stopped (${code}).`);
+      }
+    };
+
     rec.onend = () => {
-      if (this.active) {
-        try {
-          rec.start();
-        } catch {
-          // ignore restart race
-        }
+      if (this.active && !fatalSpeechError) {
+        window.setTimeout(() => {
+          if (!this.active || fatalSpeechError) return;
+          try {
+            rec.start();
+          } catch {
+            // ignore restart race
+          }
+        }, 400);
       }
     };
 
@@ -234,17 +256,20 @@ export class DeepgramNova3Engine implements TranscriptionEnginePlugin {
 
     this.connectTimeout = window.setTimeout(() => {
       if (ws.readyState !== WebSocket.OPEN && !this.stopped) {
+        this.stopped = true;
         ws.close();
         callbacks.onFailoverNeeded("Deepgram timed out (>2.5s) — failing over to Offline Whisper.");
       }
     }, 2500);
 
     ws.onopen = () => {
+      if (this.stopped) return;
       if (this.connectTimeout) window.clearTimeout(this.connectTimeout);
       callbacks.onStatus("Deepgram Nova-3 streaming live (16 kHz PCM)");
     };
 
     ws.onmessage = (ev) => {
+      if (this.stopped) return;
       try {
         const msg = JSON.parse(String(ev.data)) as {
           is_final?: boolean;
@@ -266,12 +291,14 @@ export class DeepgramNova3Engine implements TranscriptionEnginePlugin {
 
     ws.onerror = () => {
       if (!this.stopped) {
+        this.stopped = true;
         callbacks.onFailoverNeeded("Deepgram WebSocket error — failing over to Offline Whisper.");
       }
     };
 
     ws.onclose = () => {
       if (!this.stopped) {
+        this.stopped = true;
         callbacks.onFailoverNeeded("Deepgram connection closed — failing over to Offline Whisper.");
       }
     };
@@ -316,9 +343,11 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
   private hadSpeech = false;
   private inFlight = false;
   private stopped = false;
+  private activeAbort: AbortController | null = null;
 
   async start(settings: PipelineSettings, callbacks: SttEngineCallbacks): Promise<void> {
     this.stopped = false;
+    this.inFlight = false;
     this.apiKey = settings.geminiApiKey.trim();
     this.callbacks = callbacks;
     this.pcmBuffer = [];
@@ -326,10 +355,12 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
     this.hadSpeech = false;
 
     if (!this.apiKey) {
+      this.stopped = true;
       callbacks.onFailoverNeeded("Gemini API key not configured — falling back to Offline Whisper.");
       return;
     }
     if (!navigator.onLine) {
+      this.stopped = true;
       callbacks.onFailoverNeeded("Network offline — falling back to Offline Whisper.");
       return;
     }
@@ -341,6 +372,13 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
     if (speechActive) this.hadSpeech = true;
     this.pcmBuffer.push(pcm);
     this.bufferedSamples += pcm.length;
+
+    // Cap rolling buffer to 8 seconds max while an HTTP request is in flight so RAM never grows unboundedly
+    const maxSamples = sampleRate * 8;
+    while (this.bufferedSamples > maxSamples && this.pcmBuffer.length > 1) {
+      const dropped = this.pcmBuffer.shift();
+      if (dropped) this.bufferedSamples -= dropped.length;
+    }
 
     // Flush every ~4 seconds of audio if speech was detected
     const targetSamples = sampleRate * 4;
@@ -364,14 +402,21 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
 
   private async transcribeChunk(pcm: Int16Array, sampleRate: number): Promise<void> {
     this.inFlight = true;
+    const controller = new AbortController();
+    this.activeAbort = controller;
+    const timer = globalThis.setTimeout(() => controller.abort(), 10_000);
     try {
       const wav = encodePcm16ToWav(pcm, sampleRate);
       const b64 = arrayBufferToBase64(wav);
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(this.apiKey)}`;
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`;
 
       const resp = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": this.apiKey,
+        },
+        signal: controller.signal,
         body: JSON.stringify({
           contents: [
             {
@@ -388,7 +433,11 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
               ],
             },
           ],
-          generationConfig: { temperature: 0.0, maxOutputTokens: 256 },
+          generationConfig: {
+            temperature: 0.0,
+            maxOutputTokens: 512,
+            thinkingConfig: { thinkingBudget: 0 },
+          },
         }),
       });
 
@@ -410,15 +459,22 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
       }
     } catch {
       if (!this.stopped) {
-        this.callbacks?.onFailoverNeeded("Gemini Audio request failed — failing over to Offline Whisper.");
+        this.stopped = true;
+        this.callbacks?.onFailoverNeeded(
+          "Gemini Audio request failed — failing over to Offline Whisper."
+        );
       }
     } finally {
+      globalThis.clearTimeout(timer);
+      if (this.activeAbort === controller) this.activeAbort = null;
       this.inFlight = false;
     }
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.activeAbort?.abort();
+    this.activeAbort = null;
     this.pcmBuffer = [];
     this.bufferedSamples = 0;
   }

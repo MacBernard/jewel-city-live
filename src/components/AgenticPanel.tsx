@@ -91,9 +91,13 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
   const [archivePreacher, setArchivePreacher] = useState("");
   const [archiveSeries, setArchiveSeries] = useState("");
   const [devotionalDays, setDevotionalDays] = useState<3 | 5 | 7>(5);
-  const [activeArtifactView, setActiveArtifactView] = useState<SermonArtifactKind>("devotional");
+  const [activeArtifactView, setActiveArtifactView] = useState<
+    "transcript" | SermonArtifactKind
+  >("transcript");
   const [artifactBusy, setArtifactBusy] = useState(false);
   const [artifactStatus, setArtifactStatus] = useState<string | null>(null);
+  const latestArchivesRef = React.useRef(sermonArchives);
+  latestArchivesRef.current = sermonArchives;
 
   const selectedArchive =
     sermonArchives.find((a) => a.id === selectedArchiveId) ?? sermonArchives[0] ?? null;
@@ -145,9 +149,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
       title: archiveTitle.trim() || `${activeServiceType} Message`,
       preacher: archivePreacher.trim() || "Pastor",
       series: archiveSeries.trim() || "Jewel City Word",
-      transcriptText:
-        sessionTranscriptText.trim() ||
-        "Recorded service transcript. Paste or dictate sermon transcript here to generate notes, quizzes, and devotionals.",
+      transcriptText: sessionTranscriptText.trim(),
       projectedRefs: mergedRefs,
       detectedVerses: [...sessionDetectedVerses],
       updatedAt: new Date().toISOString(),
@@ -162,23 +164,28 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
 
   const handleGenerateArtifact = async (kind: SermonArtifactKind) => {
     if (!selectedArchive) return;
+    const targetId = selectedArchive.id;
+    const snapshot = selectedArchive;
     setActiveArtifactView(kind);
     setArtifactBusy(true);
     setArtifactStatus(`Generating ${kind}...`);
     try {
       const res = await generateSermonArtifact({
-        archive: selectedArchive,
+        archive: snapshot,
         kind,
         devotionalDays,
         geminiApiKey,
       });
+      // Prevent stale-closure resurrection if the operator deleted or edited this archive mid-flight
+      const latest = latestArchivesRef.current.find((a) => a.id === targetId);
+      if (!latest) return;
       const updated: SermonArchive = {
-        ...selectedArchive,
-        generatedNotesMd: kind === "notes" ? res.markdown : selectedArchive.generatedNotesMd,
-        generatedQuizMd: kind === "quiz" ? res.markdown : selectedArchive.generatedQuizMd,
+        ...latest,
+        generatedNotesMd: kind === "notes" ? res.markdown : latest.generatedNotesMd,
+        generatedQuizMd: kind === "quiz" ? res.markdown : latest.generatedQuizMd,
         generatedDevotionalMd:
-          kind === "devotional" ? res.markdown : selectedArchive.generatedDevotionalMd,
-        devotionalDays: kind === "devotional" ? devotionalDays : selectedArchive.devotionalDays,
+          kind === "devotional" ? res.markdown : latest.generatedDevotionalMd,
+        devotionalDays: kind === "devotional" ? devotionalDays : latest.devotionalDays,
         updatedAt: new Date().toISOString(),
       };
       onSaveArchive(updated);
@@ -191,7 +198,9 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
   };
 
   const currentMarkdown =
-    activeArtifactView === "notes"
+    activeArtifactView === "transcript"
+      ? undefined
+      : activeArtifactView === "notes"
       ? selectedArchive?.generatedNotesMd
       : activeArtifactView === "quiz"
       ? selectedArchive?.generatedQuizMd
@@ -559,6 +568,17 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
+                      onClick={() => setActiveArtifactView("transcript")}
+                      className={`flex items-center gap-1 rounded px-2 py-1 text-[11px] ${
+                        activeArtifactView === "transcript"
+                          ? "bg-blue-600/30 text-blue-200 border border-blue-500/40"
+                          : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
+                      }`}
+                    >
+                      Transcript
+                    </button>
+                    <button
+                      type="button"
                       disabled={artifactBusy}
                       onClick={() => void handleGenerateArtifact("notes")}
                       className="flex items-center gap-1 rounded bg-neutral-800 px-2 py-1 text-[11px] text-neutral-200 hover:bg-neutral-700"
@@ -612,29 +632,34 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
                   )}
                 </div>
 
-                {artifactStatus && (
-                  <div className="text-[10px] text-blue-300">{artifactStatus}</div>
-                )}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-neutral-400">
+                  <span>
+                    Transcript: {selectedArchive.transcriptText.length.toLocaleString()} chars •
+                    Projected Scriptures: {selectedArchive.projectedRefs.join(", ") || "None"}
+                  </span>
+                  {artifactStatus && <span className="text-blue-300">{artifactStatus}</span>}
+                </div>
 
-                <textarea
-                  value={
-                    currentMarkdown ??
-                    `Transcript (${selectedArchive.transcriptText.length} chars) — click Notes, Quiz, or Devotional above to generate.\n\nProjected Scriptures: ${
-                      selectedArchive.projectedRefs.join(", ") || "None"
-                    }\n\n${selectedArchive.transcriptText}`
-                  }
-                  onChange={(e) => {
-                    if (!currentMarkdown) {
+                {activeArtifactView === "transcript" || !currentMarkdown ? (
+                  <textarea
+                    value={selectedArchive.transcriptText}
+                    placeholder="Paste or record sermon transcript here, then click Notes, Quiz, or Devotional above..."
+                    onChange={(e) => {
                       onSaveArchive({
                         ...selectedArchive,
                         transcriptText: e.target.value,
                         updatedAt: new Date().toISOString(),
                       });
-                    }
-                  }}
-                  readOnly={Boolean(currentMarkdown)}
-                  className="flex-1 rounded border border-neutral-800 bg-neutral-950 p-2 font-mono text-[11px] text-neutral-200 leading-relaxed"
-                />
+                    }}
+                    className="flex-1 rounded border border-neutral-800 bg-neutral-950 p-2 font-mono text-[11px] text-neutral-200 leading-relaxed"
+                  />
+                ) : (
+                  <textarea
+                    value={currentMarkdown}
+                    readOnly
+                    className="flex-1 rounded border border-neutral-800 bg-neutral-950 p-2 font-mono text-[11px] text-neutral-200 leading-relaxed"
+                  />
+                )}
               </>
             ) : (
               <div className="flex h-full items-center justify-center text-xs text-neutral-500">

@@ -300,11 +300,28 @@ export interface ParsedFeedEmbed {
 }
 
 /**
+ * Validates that a user-supplied feed URL uses only `http:` or `https:` schemes,
+ * blocking `javascript:`, `data:`, `file:`, and `vbscript:` injection vectors.
+ */
+export function isSafeHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Parses a live stream URL (YouTube Live, HLS/MP4 stream, IP camera MJPEG, or web embed)
  * into a directly renderable output target for SlideCanvas.
+ * Rejects non-http(s) protocols (`javascript:`, `data:`, `file:`) to prevent iframe XSS.
  */
 export function parseFeedEmbed(rawUrl: string, muted = false): ParsedFeedEmbed {
   const url = rawUrl.trim();
+  if (!isSafeHttpUrl(url)) {
+    return { kind: "iframe", url: "" };
+  }
   const ytMatch = url.match(
     /(?:youtube\.com\/(?:watch\?v=|live\/|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i
   );
