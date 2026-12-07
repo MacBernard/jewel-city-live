@@ -10,11 +10,13 @@ import {
   FolderOpen,
   HardDrive,
   Keyboard,
+  KeyRound,
   Lock,
   Printer,
   RotateCcw,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Upload,
   X,
 } from "lucide-react";
@@ -57,7 +59,11 @@ import {
   tauriLibraryMove,
   tauriLibraryPickFolder,
   tauriLibrarySelectFolder,
+  tauriWhisperDownloadModel,
+  tauriWhisperListModels,
+  WhisperModelStatus,
 } from "../lib/tauriBridge";
+import { PipelineSettings, WhisperModelId } from "../lib/pipeline/pipelineSettings";
 
 interface SettingsAndShipModalProps {
   open: boolean;
@@ -69,6 +75,8 @@ interface SettingsAndShipModalProps {
   auditLog: AuditLogEntry[];
   shortcutMap: ShortcutMap;
   onUpdateShortcutMap: (next: ShortcutMap) => void;
+  pipelineSettings: PipelineSettings;
+  onUpdatePipelineSettings: (next: PipelineSettings) => void;
   onRestoreBackup: (bundle: ChurchBackupBundle) => void;
   onRemotePinChange: (pin: string) => void;
   onOpenEasyWorshipImport: () => void;
@@ -96,12 +104,16 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
   auditLog,
   shortcutMap,
   onUpdateShortcutMap,
+  pipelineSettings,
+  onUpdatePipelineSettings,
   onRestoreBackup,
   onRemotePinChange,
   onOpenEasyWorshipImport,
   onLibraryMoved,
 }) => {
   const [remoteInfo, setRemoteInfo] = useState<RemoteServerInfo | null>(null);
+  const [whisperModels, setWhisperModels] = useState<WhisperModelStatus[]>([]);
+  const [downloadingModelId, setDownloadingModelId] = useState<string | null>(null);
   const [pin, setPin] = useState(() => loadRemotePin());
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [capturingAction, setCapturingAction] = useState<ShortcutActionId | null>(null);
@@ -125,9 +137,14 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
   useEffect(() => {
     if (!open) return;
     void (async () => {
-      const [info, lib] = await Promise.all([tauriGetRemoteInfo(), tauriLibraryGetInfo()]);
+      const [info, lib, models] = await Promise.all([
+        tauriGetRemoteInfo(),
+        tauriLibraryGetInfo(),
+        tauriWhisperListModels(),
+      ]);
       setRemoteInfo(info);
       setLibraryInfo(lib);
+      setWhisperModels(models);
       setTargetLibraryPath(lib.libraryPath);
       setDestDriveCheck(lib.drive);
       setConfirmRemovableMove(false);
@@ -563,6 +580,163 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                 </div>
               </>
             )}
+          </section>
+
+          {/* 1. AI Scripture Pipeline, Gemini API Key & Offline Whisper Models (PRD v1.6) */}
+          <section className="rounded-xl border border-[#D4AF37]/30 bg-neutral-950/75 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-2 font-bold text-[#F0D78C]">
+                <Sparkles className="h-4 w-4 text-[#D4AF37]" />
+                AI Scripture Pipeline, API Keys &amp; Offline Whisper Models
+              </span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                  !pipelineSettings.passBEnabled
+                    ? "bg-neutral-800 text-neutral-400"
+                    : pipelineSettings.geminiApiKey.trim()
+                    ? "bg-emerald-950/80 text-emerald-300 border border-emerald-600/40"
+                    : "bg-amber-950/80 text-amber-300 border border-amber-600/50"
+                }`}
+              >
+                {!pipelineSettings.passBEnabled
+                  ? "Pass B: Off"
+                  : pipelineSettings.geminiApiKey.trim()
+                  ? "Pass B: Armed (18 Translations)"
+                  : "Pass B: Silent until Gemini key entered"}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1">
+                <span className="flex items-center gap-1 font-semibold text-neutral-200">
+                  <KeyRound className="h-3 w-3 text-[#D4AF37]" />
+                  Gemini API Key (from aistudio.google.com)
+                </span>
+                <input
+                  type="password"
+                  value={pipelineSettings.geminiApiKey}
+                  onChange={(e) =>
+                    onUpdatePipelineSettings({ ...pipelineSettings, geminiApiKey: e.target.value })
+                  }
+                  placeholder="AIza..."
+                  className="rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 font-mono text-xs text-white focus:border-[#D4AF37] focus:outline-none"
+                />
+                <span className="text-[10px] text-neutral-500">
+                  Stored locally in app settings (never in code). Powers Pass B uncited scripture matching across all 18 church translations &amp; Gemini Audio.
+                </span>
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="flex items-center gap-1 font-semibold text-neutral-200">
+                  <KeyRound className="h-3 w-3 text-neutral-400" />
+                  Deepgram API Key (Optional Streaming STT)
+                </span>
+                <input
+                  type="password"
+                  value={pipelineSettings.deepgramApiKey}
+                  onChange={(e) =>
+                    onUpdatePipelineSettings({ ...pipelineSettings, deepgramApiKey: e.target.value })
+                  }
+                  placeholder="dg_..."
+                  className="rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 font-mono text-xs text-white focus:border-[#D4AF37] focus:outline-none"
+                />
+                <span className="text-[10px] text-neutral-500">
+                  Optional ultra-low-latency online STT; automatically fails over to Offline Whisper if internet drops.
+                </span>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-2">
+              <label className="flex items-center gap-2 cursor-pointer text-neutral-200 font-medium">
+                <input
+                  type="checkbox"
+                  checked={pipelineSettings.passBEnabled}
+                  onChange={(e) =>
+                    onUpdatePipelineSettings({ ...pipelineSettings, passBEnabled: e.target.checked })
+                  }
+                  className="accent-[#D4AF37]"
+                />
+                Enable Pass B Uncited Scripture Detection (stays silent below{" "}
+                {Math.round(pipelineSettings.passBConfidenceThreshold * 100)}% confidence or without a Gemini key)
+              </label>
+            </div>
+
+            {/* Offline Whisper Models stored in Data Library\models\ */}
+            <div className="space-y-1.5 border-t border-neutral-800/80 pt-2.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-neutral-200">
+                  Offline whisper.cpp Models (saved in Data Library\models\)
+                </span>
+                <span className="text-[10px] text-neutral-400">
+                  Selected: <strong className="text-[#F0D78C]">{pipelineSettings.whisperModel}</strong>
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {whisperModels.map((m) => {
+                  const selected = pipelineSettings.whisperModel === m.id;
+                  const isDownloading = downloadingModelId === m.id;
+                  return (
+                    <div
+                      key={m.id}
+                      className={`rounded-lg border p-2 flex flex-col justify-between gap-1.5 ${
+                        selected
+                          ? "border-[#D4AF37]/70 bg-[#4A0E1E]/40"
+                          : "border-neutral-800 bg-neutral-900/50"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono font-bold text-[#FBF7F0]">{m.id}</span>
+                        <span className="text-[10px] text-neutral-400">{m.sizeMb} MB</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdatePipelineSettings({
+                              ...pipelineSettings,
+                              whisperModel: m.id as WhisperModelId,
+                            })
+                          }
+                          className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
+                            selected
+                              ? "bg-[#D4AF37] text-[#24060F]"
+                              : "bg-neutral-800 text-neutral-300 hover:bg-neutral-700"
+                          }`}
+                        >
+                          {selected ? "Active" : "Select"}
+                        </button>
+                        {m.installed ? (
+                          <span className="text-[10px] font-semibold text-emerald-400">Ready</span>
+                        ) : isTauriRuntime() ? (
+                          <button
+                            type="button"
+                            disabled={downloadingModelId !== null}
+                            onClick={() => {
+                              setDownloadingModelId(m.id);
+                              setStatusMsg(`Downloading ${m.filename} (${m.sizeMb} MB) into Data Library\\models\\...`);
+                              void tauriWhisperDownloadModel(m.id)
+                                .then(async () => {
+                                  setStatusMsg(`Downloaded ${m.filename} — ready for 100% offline transcription.`);
+                                  setWhisperModels(await tauriWhisperListModels());
+                                })
+                                .catch((err) => {
+                                  setStatusMsg(err instanceof Error ? err.message : "Model download failed.");
+                                })
+                                .finally(() => setDownloadingModelId(null));
+                            }}
+                            className="rounded border border-[#D4AF37]/50 bg-neutral-900 px-2 py-0.5 text-[10px] font-semibold text-[#F0D78C] hover:bg-neutral-800 disabled:opacity-50"
+                          >
+                            {isDownloading ? "Downloading..." : "Download"}
+                          </button>
+                        ) : (
+                          <span className="text-[10px] text-neutral-500">.exe only</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </section>
 
           {/* 1. LAN Phone / Tablet Remote */}

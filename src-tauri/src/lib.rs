@@ -28,7 +28,9 @@ use remote_server::{build_remote_info, spawn_mobile_remote_http, RemoteServerInf
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use stt_whisper::{list_whisper_models, spawn_whisper_worker, WhisperModelInfo};
+use stt_whisper::{
+    download_whisper_model, list_whisper_models, spawn_whisper_worker, WhisperModelInfo,
+};
 use tauri::{AppHandle, Manager, State};
 
 pub struct AppState {
@@ -268,6 +270,17 @@ fn whisper_list_models(state: State<'_, AppState>) -> Vec<WhisperModelInfo> {
 }
 
 #[tauri::command]
+async fn whisper_download_model(
+    state: State<'_, AppState>,
+    model_id: String,
+) -> Result<WhisperModelInfo, String> {
+    let models_dir = state.current_library_dir().join("models");
+    tauri::async_runtime::spawn_blocking(move || download_whisper_model(&models_dir, &model_id))
+        .await
+        .map_err(|e| format!("Model download task failed: {}", e))?
+}
+
+#[tauri::command]
 fn audio_start_capture(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -404,6 +417,7 @@ pub fn run() {
             pipeline_set_mode,
             audio_list_devices,
             whisper_list_models,
+            whisper_download_model,
             audio_start_capture,
             audio_stop_capture,
             audio_set_gain,

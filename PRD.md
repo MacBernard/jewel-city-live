@@ -1,10 +1,10 @@
-# Jewel City Live — Product Requirements Document (v1.5 · Next Steps Locked)
+# Jewel City Live — Product Requirements Document (v1.6 · Pipeline Instructions Locked)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe`)
 **App Name:** Jewel City Live
 **Desktop Shell:** Tauri 2 (Rust backend + React/TypeScript frontend)
-**Status:** Architectural decisions, translations, Quick-Find, operator experience, EasyWorship 7.4.0.7 migration, configurable Library Location, and v1.5 next steps locked (Dec 7, 2026)
+**Status:** Architectural decisions, translations, Quick-Find, operator experience, EasyWorship 7.4.0.7 migration, configurable Library Location, and Module 1 live scripture pipeline (with compiled `whisper.cpp` offline engine + Pass B Gemini feature flag) built & verified (Dec 7, 2026)
 
 ---
 
@@ -65,9 +65,9 @@ Permanent specs live in [`specs/`](./specs/):
 
 ---
 
-## 5. Locked Next Steps (v1.5 — Dec 7, 2026)
+## 5. Locked Next Steps (v1.6 — Dec 7, 2026)
 
-1. **Prove the migration on the real library:** Run the EasyWorship 7.4.0.7 importer against `C:\Users\Public\Documents\Softouch\Easyworship\JCC` in dry-run first, spot-check verse/chorus order and media counts, execute the real import, and track EW-internal presentations on the Manual Follow-Up Report.
-2. **Light up the AI pipeline:** Add the church's Gemini API key in settings for Pass B uncited-verse detection and connect the direct mixing-desk feed into the booth PC for WASAPI audio capture.
-3. **Leave dev mode:** Install the GitHub Actions-built Windows `.exe` / `.msi` installer on the booth PC and copy-and-launch the portable `Documents\Jewel City Live` data library folder.
+1. **Prove the migration on the real library:** Close EasyWorship. Run the EasyWorship 7.4.0.7 importer against `C:\Users\Public\Documents\Softouch\Easyworship\JCC` in dry-run first, spot-check verse/chorus order and media counts, execute the real import, and work through EW-internal presentations on the Manual Follow-Up Report.
+2. **Light up the AI pipeline (Module 1 complete):** Native WASAPI selectable input device + live gain/dBFS meter + signal health, compiled `whisper.cpp` (`whisper-rs`) offline streaming engine with in-app model downloader (`tiny.en` / `base.en` / `small.en` / `medium.en`), Pass A offline spoken/written reference matcher, Pass B Gemini translation-aware detector (all 18 translations, silent until Gemini API key is pasted in Booth Settings), confirm-to-project (`Y`/`N` + per-service auto-project), and SQLite/CSV audit log. **Prerequisites:** paste Gemini API key from `aistudio.google.com` in Booth Settings; use laptop mic for testing today and direct mixer line-in on Sunday.
+3. **Leave dev mode:** Download and install the GitHub Actions-built Windows `.exe` / `.msi` installer (now compiled with `--features local-whisper`) on the booth PC and copy-and-launch the portable `Documents\Jewel City Live` data library folder.
 4. **The live rehearsal:** Run a full service on dual displays (`Extend` mode) at Wednesday Revelation Hour as the dress rehearsal, then Sunday 8:30 AM.

@@ -14,7 +14,7 @@ on:
       local_whisper:
         description: "Compile with native whisper-rs (whisper.cpp) bindings"
         required: false
-        default: false
+        default: true
         type: boolean
 
 permissions:
@@ -52,13 +52,22 @@ jobs:
       - name: Typecheck & build frontend (Vite)
         run: npm run build
 
+      - name: Setup LLVM/Clang & CMake for whisper.cpp (Windows)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\Program Files\LLVM\bin\libclang.dll")) {
+            choco install llvm -y --no-progress
+          }
+          echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+          echo "CMAKE_GENERATOR=Visual Studio 17 2022" >> $env:GITHUB_ENV
+
       - name: Build Tauri 2 Windows Installer (.exe & .msi)
         shell: pwsh
         run: |
-          if ("${{ inputs.local_whisper }}" -eq "true") {
-            npx tauri build --features local-whisper
-          } else {
+          if ("${{ inputs.local_whisper }}" -eq "false") {
             npx tauri build
+          } else {
+            npx tauri build --features local-whisper
           }
 
       - name: Upload Windows Installer Artifacts

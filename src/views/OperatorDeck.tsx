@@ -685,7 +685,15 @@ export const OperatorDeck: React.FC = () => {
     const runner = new PipelineRunner(pipelineSettings, {
       onTelemetry: (t) => setTelemetry(t),
       onTranscript: (seg) => {
-        setTranscripts((prev) => [seg, ...prev].slice(0, 40));
+        setTranscripts((prev) => {
+          const existingIdx = prev.findIndex((p) => p.id === seg.id);
+          if (existingIdx >= 0) {
+            const copy = [...prev];
+            copy[existingIdx] = seg;
+            return copy;
+          }
+          return [seg, ...prev].slice(0, 40);
+        });
         module3TranscriptRef.current(seg);
       },
       onDetection: ({ detection, latencyMs }) => {
@@ -2230,6 +2238,8 @@ export const OperatorDeck: React.FC = () => {
           setShortcutMap(next);
           saveShortcutMap(next);
         }}
+        pipelineSettings={pipelineSettings}
+        onUpdatePipelineSettings={handleUpdatePipelineSettings}
         onRemotePinChange={setRemotePin}
         onOpenEasyWorshipImport={() => setEwImportOpen(true)}
         onLibraryMoved={() => {

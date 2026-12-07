@@ -1,7 +1,7 @@
 import { VerseDetectionEvent } from "../../types/domain";
 import { detectScripturePassA } from "../bibleParser";
 import { JEWEL_CITY_TRANSLATION_CATALOG } from "../bibleCatalog";
-import { isTauriRuntime } from "../tauriBridge";
+import { isTauriRuntime, tauriAudioSetGain } from "../tauriBridge";
 import { AudioSignalTelemetry, IDLE_TELEMETRY, MixerAudioCapture } from "./audioCapture";
 import { detectScripturePassBGemini, PassBOptions } from "./passBGemini";
 import { PipelineSettings } from "./pipelineSettings";
@@ -65,6 +65,9 @@ export class PipelineRunner {
   updateSettings(next: PipelineSettings): void {
     this.settings = next;
     this.capture.setGain(next.inputGain);
+    if (isTauriRuntime()) {
+      void tauriAudioSetGain(next.inputGain);
+    }
   }
 
   isRunning(): boolean {

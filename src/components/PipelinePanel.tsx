@@ -17,6 +17,13 @@ import {
   listBrowserAudioInputs,
 } from "../lib/pipeline/audioCapture";
 import {
+  isTauriRuntime,
+  tauriListAudioDevices,
+  tauriWhisperDownloadModel,
+  tauriWhisperListModels,
+  WhisperModelStatus,
+} from "../lib/tauriBridge";
+import {
   ConfirmMode,
   PipelineSettings,
   SttEngineId,
@@ -50,19 +57,56 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
   onSimulateTranscript,
 }) => {
   const [devices, setDevices] = useState<AudioInputDeviceOption[]>([]);
+  const [whisperModels, setWhisperModels] = useState<WhisperModelStatus[]>([]);
+  const [downloadingModel, setDownloadingModel] = useState<string | null>(null);
+  const [modelNotice, setModelNotice] = useState<string | null>(null);
   const [showKeys, setShowKeys] = useState(false);
   const [simInput, setSimInput] = useState(
     "Open your Bibles with me to Romans chapter eight verse twenty eight"
   );
 
   const refreshDevices = async () => {
+    if (isTauriRuntime()) {
+      const nativeDevs = await tauriListAudioDevices();
+      if (nativeDevs.length > 0) {
+        setDevices(
+          nativeDevs.map((d) => ({
+            id: d.name,
+            label: `${d.name}${d.is_default ? " (Default)" : ""} • ${(d.sample_rate / 1000).toFixed(1)}kHz`,
+          }))
+        );
+        return;
+      }
+    }
     const found = await listBrowserAudioInputs();
     setDevices(found);
   };
 
+  const refreshWhisperModels = async () => {
+    const list = await tauriWhisperListModels();
+    setWhisperModels(list);
+  };
+
   useEffect(() => {
     void refreshDevices();
+    void refreshWhisperModels();
   }, []);
+
+  const selectedModelInfo = whisperModels.find((m) => m.id === settings.whisperModel);
+
+  const handleDownloadWhisperModel = async () => {
+    setDownloadingModel(settings.whisperModel);
+    setModelNotice(`Downloading ggml-${settings.whisperModel}.bin into Data Library\\models\\...`);
+    try {
+      const installed = await tauriWhisperDownloadModel(settings.whisperModel);
+      setModelNotice(`Installed ${installed.filename} — offline whisper.cpp is ready!`);
+      await refreshWhisperModels();
+    } catch (err) {
+      setModelNotice(err instanceof Error ? err.message : "Failed to download Whisper model.");
+    } finally {
+      setDownloadingModel(null);
+    }
+  };
 
   // Convert -60..0 dBFS into 0..100% meter width
   const meterPercent = Math.max(0, Math.min(100, Math.round(((telemetry.rmsDb + 60) / 60) * 100)));
@@ -217,19 +261,43 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
           </label>
 
           <label className="flex flex-col gap-0.5">
-            <span className="text-[10px] text-neutral-400">Whisper Model</span>
-            <select
-              value={settings.whisperModel}
-              onChange={(e) =>
-                onUpdateSettings({ ...settings, whisperModel: e.target.value as WhisperModelId })
-              }
-              className="rounded border border-neutral-800 bg-neutral-950 px-1.5 py-1 text-[11px] text-neutral-200"
-            >
-              <option value="tiny.en">tiny.en (CPU Fast)</option>
-              <option value="base.en">base.en (Balanced)</option>
-              <option value="small.en">small.en (GPU Best)</option>
-              <option value="medium.en">medium.en (High Acc)</option>
-            </select>
+            <span className="flex items-center justify-between text-[10px] text-neutral-400">
+              <span>Whisper Model</span>
+              {selectedModelInfo && (
+                <span
+                  className={
+                    selectedModelInfo.installed ? "text-emerald-400 font-semibold" : "text-amber-300"
+                  }
+                >
+                  {selectedModelInfo.installed ? "Installed" : `${selectedModelInfo.sizeMb} MB`}
+                </span>
+              )}
+            </span>
+            <div className="flex items-center gap-1">
+              <select
+                value={settings.whisperModel}
+                onChange={(e) =>
+                  onUpdateSettings({ ...settings, whisperModel: e.target.value as WhisperModelId })
+                }
+                className="min-w-0 flex-1 rounded border border-neutral-800 bg-neutral-950 px-1.5 py-1 text-[11px] text-neutral-200"
+              >
+                <option value="tiny.en">tiny.en (CPU Fast)</option>
+                <option value="base.en">base.en (Balanced)</option>
+                <option value="small.en">small.en (GPU Best)</option>
+                <option value="medium.en">medium.en (High Acc)</option>
+              </select>
+              {isTauriRuntime() && selectedModelInfo && !selectedModelInfo.installed && (
+                <button
+                  type="button"
+                  disabled={downloadingModel !== null}
+                  onClick={() => void handleDownloadWhisperModel()}
+                  title={`Download ggml-${settings.whisperModel}.bin (${selectedModelInfo.sizeMb} MB) into Data Library\\models\\`}
+                  className="shrink-0 rounded bg-[#D4AF37] px-1.5 py-1 text-[10px] font-bold text-[#24060F] hover:bg-[#e5c351] disabled:opacity-50"
+                >
+                  {downloadingModel ? "..." : "Get"}
+                </button>
+              )}
+            </div>
           </label>
 
           <label className="flex flex-col gap-0.5">
@@ -247,6 +315,12 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
           </label>
         </div>
 
+        {modelNotice && (
+          <div className="rounded border border-[#D4AF37]/40 bg-[#4A0E1E]/40 px-2 py-1 text-[10px] text-[#FBF7F0]">
+            {modelNotice}
+          </div>
+        )}
+
         {/* Pass B Translation-Aware Uncited Controls + API Keys toggle */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-800 bg-neutral-950/60 px-2.5 py-1.5 text-[11px]">
           <label className="flex items-center gap-1.5 text-neutral-200 cursor-pointer">
@@ -257,7 +331,22 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
               className="accent-[#D4AF37]"
             />
             <Sparkles className="h-3 w-3 text-[#D4AF37]" />
-            <span>Pass B Uncited (Gemini)</span>
+            <span>Pass B Uncited</span>
+            <span
+              className={`rounded px-1.5 py-0.2 text-[9px] font-semibold ${
+                !settings.passBEnabled
+                  ? "bg-neutral-800 text-neutral-400"
+                  : settings.geminiApiKey.trim()
+                  ? "bg-emerald-950 text-emerald-300 border border-emerald-700/50"
+                  : "bg-amber-950 text-amber-300 border border-amber-700/50"
+              }`}
+            >
+              {!settings.passBEnabled
+                ? "OFF"
+                : settings.geminiApiKey.trim()
+                ? "ARMED (18 trans)"
+                : "SILENT (no key)"}
+            </span>
           </label>
 
           <label className="flex items-center gap-1 text-[10px] text-neutral-400">

@@ -55,6 +55,7 @@ export class OfflineWhisperEngine implements TranscriptionEnginePlugin {
   readonly isOffline = true;
 
   private unlistenTranscript: UnlistenFn | null = null;
+  private unlistenStatus: UnlistenFn | null = null;
   private speechRec: { stop: () => void } | null = null;
   private active = false;
 
@@ -62,6 +63,14 @@ export class OfflineWhisperEngine implements TranscriptionEnginePlugin {
     this.active = true;
 
     if (isTauriRuntime()) {
+      this.unlistenStatus = await listen<{
+        message: string;
+        engine: string;
+        ready: boolean;
+      }>("pipeline://status", (ev) => {
+        callbacks.onStatus(ev.payload.message);
+      });
+
       this.unlistenTranscript = await listen<{
         id: string;
         text: string;
@@ -83,7 +92,7 @@ export class OfflineWhisperEngine implements TranscriptionEnginePlugin {
         gain: settings.inputGain,
         whisperModel: settings.whisperModel,
       });
-      callbacks.onStatus(`Native WASAPI + Whisper (${settings.whisperModel}) active on ${deviceName}`);
+      callbacks.onStatus(`Native WASAPI + whisper.cpp (${settings.whisperModel}) active on ${deviceName}`);
       return;
     }
 
@@ -139,6 +148,10 @@ export class OfflineWhisperEngine implements TranscriptionEnginePlugin {
 
   async stop(): Promise<void> {
     this.active = false;
+    if (this.unlistenStatus) {
+      this.unlistenStatus();
+      this.unlistenStatus = null;
+    }
     if (this.unlistenTranscript) {
       this.unlistenTranscript();
       this.unlistenTranscript = null;

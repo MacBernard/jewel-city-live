@@ -267,3 +267,57 @@ export function toAssetUrl(localPath: string): string {
   if (!isTauriRuntime()) return localPath;
   return convertFileSrc(localPath);
 }
+
+export interface NativeAudioInputDevice {
+  id: string;
+  name: string;
+  is_default: boolean;
+  sample_rate: number;
+  channels: number;
+}
+
+export interface WhisperModelStatus {
+  id: string;
+  filename: string;
+  sizeMb: number;
+  installed: boolean;
+  path: string;
+  compiled: boolean;
+}
+
+export async function tauriListAudioDevices(): Promise<NativeAudioInputDevice[]> {
+  if (!isTauriRuntime()) return [];
+  try {
+    return await invoke<NativeAudioInputDevice[]>("audio_list_devices");
+  } catch {
+    return [];
+  }
+}
+
+export async function tauriAudioSetGain(gain: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("audio_set_gain", { gain }).catch(() => {});
+}
+
+export async function tauriWhisperListModels(): Promise<WhisperModelStatus[]> {
+  if (!isTauriRuntime()) {
+    return [
+      { id: "tiny.en", filename: "ggml-tiny.en.bin", sizeMb: 75, installed: false, path: "", compiled: false },
+      { id: "base.en", filename: "ggml-base.en.bin", sizeMb: 142, installed: false, path: "", compiled: false },
+      { id: "small.en", filename: "ggml-small.en.bin", sizeMb: 466, installed: false, path: "", compiled: false },
+      { id: "medium.en", filename: "ggml-medium.en.bin", sizeMb: 1500, installed: false, path: "", compiled: false },
+    ];
+  }
+  try {
+    return await invoke<WhisperModelStatus[]>("whisper_list_models");
+  } catch {
+    return [];
+  }
+}
+
+export async function tauriWhisperDownloadModel(modelId: string): Promise<WhisperModelStatus> {
+  if (!isTauriRuntime()) {
+    throw new Error("Whisper model downloads run inside the installed Windows .exe.");
+  }
+  return invoke<WhisperModelStatus>("whisper_download_model", { modelId });
+}
