@@ -1,0 +1,278 @@
+export type SlideKind = "song" | "scripture" | "slide" | "announcement" | "media";
+
+export type OutputMode = "live" | "black" | "clear" | "logo";
+
+export interface SongSection {
+  id: string;
+  label: string; // e.g., "Verse 1", "Chorus", "Bridge"
+  lines: string;
+}
+
+export interface Song {
+  id: string;
+  title: string;
+  author: string;
+  copyright: string;
+  ccliNumber?: string;
+  tags: string[];
+  themeId?: string;
+  sections: SongSection[];
+  updatedAt: string;
+}
+
+export interface MediaAsset {
+  id: string;
+  name: string;
+  folder: string;
+  kind: "image" | "video";
+  src: string; // data URL, asset URL, or local path
+  createdAt: string;
+}
+
+export interface ThemeStyleRule {
+  fontFamily: string;
+  fontSizePx: number;
+  fontWeight: number;
+  textColor: string;
+  accentColor: string;
+  align: "left" | "center" | "right";
+  verticalAlign: "top" | "center" | "bottom";
+  textShadow: boolean;
+  uppercaseTitle?: boolean;
+}
+
+export interface ThemeBackground {
+  kind: "gradient" | "solid" | "image" | "video";
+  colorStart: string;
+  colorEnd?: string;
+  angleDeg?: number;
+  mediaSrc?: string;
+  scrimOpacity: number; // 0 to 0.85
+}
+
+export interface ThemeConfig {
+  id: string;
+  name: string;
+  isDefault?: boolean;
+  background: ThemeBackground;
+  song: ThemeStyleRule;
+  scripture: ThemeStyleRule;
+  slide: ThemeStyleRule;
+  announcement: ThemeStyleRule;
+  updatedAt: string;
+}
+
+export interface ScriptureRef {
+  book: string;
+  chapter: number;
+  verseStart: number;
+  verseEnd: number;
+  translation: string;
+}
+
+export interface ScheduleItem {
+  id: string;
+  kind: SlideKind;
+  title: string;
+  subtitle?: string;
+  songId?: string;
+  scriptureRef?: ScriptureRef;
+  customSlides?: { id: string; heading?: string; body: string; footer?: string }[];
+  mediaId?: string;
+  themeId?: string;
+  autoLoopSeconds?: number;
+}
+
+export type ServiceType =
+  | "Sunday 8:30 AM"
+  | "Monday School of the Spirit"
+  | "Wednesday Revelation Hour"
+  | "Friday Prayer Meeting"
+  | "Special Service";
+
+export interface Schedule {
+  id: string;
+  name: string;
+  serviceType: ServiceType;
+  isTemplate: boolean;
+  items: ScheduleItem[];
+  activeItemIndex: number;
+  activeSlideIndex: number;
+  updatedAt: string;
+}
+
+export interface RenderedSlide {
+  id: string;
+  kind: SlideKind;
+  label: string; // e.g., "Chorus" or "John 3:16 (KJV)"
+  heading?: string;
+  body: string;
+  footer?: string;
+  mediaSrc?: string;
+  mediaKind?: "image" | "video";
+  theme: ThemeConfig;
+  scriptureRef?: ScriptureRef;
+}
+
+export interface AlertBanner {
+  id: string;
+  message: string;
+  severity: "info" | "urgent";
+  createdAt: string;
+  expiresAt?: string;
+}
+
+export interface StageNote {
+  id: string;
+  message: string;
+  createdAt: string;
+}
+
+export interface StageTimer {
+  label: string;
+  targetEpochMs: number;
+  running: boolean;
+}
+
+export interface VerseDetectionEvent {
+  id: string;
+  book: string;
+  chapter: number;
+  verseStart: number;
+  verseEnd: number;
+  referenceLabel: string;
+  pass: "pass_a_offline" | "pass_b_gemini";
+  confidence: number;
+  transcriptSnippet: string;
+  detectedAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  transcriptSnippet: string;
+  reference: string;
+  pass: string;
+  confidence: number;
+  action: "accepted" | "dismissed" | "auto_projected" | "overridden";
+  latencyMs: number;
+}
+
+export interface LivePresentationState {
+  outputMode: OutputMode;
+  liveItemTitle: string;
+  liveSlide: RenderedSlide | null;
+  nextSlide: RenderedSlide | null;
+  slideIndex: number;
+  totalSlides: number;
+  congregationAlert: AlertBanner | null;
+  stageNote: StageNote | null;
+  timer: StageTimer | null;
+  updatedAt: string;
+}
+
+export type RemoteCommandKind =
+  | "next"
+  | "prev"
+  | "black"
+  | "clear"
+  | "logo"
+  | "live"
+  | "cycle_translation"
+  | "jump_scripture";
+
+export interface RemoteCommandPayload {
+  command: RemoteCommandKind;
+  pin?: string;
+  scriptureQuery?: string;
+}
+
+export interface RemoteServerInfo {
+  lan_ip: string;
+  http_port: number;
+  ws_port: number;
+  remote_url: string;
+  stage_url: string;
+  obs_url: string;
+}
+
+export type BusEvent =
+  | { type: "STATE_SYNC"; payload: LivePresentationState }
+  | { type: "REQUEST_SYNC" }
+  | { type: "REMOTE_COMMAND"; payload: RemoteCommandPayload };
+
+export type TranslationGroup = "confirmed_english" | "confirmed_nigerian" | "recommended";
+
+export type TranslationSource = "bundled_offline" | "licensed_api" | "local_pack";
+
+export interface BibleTranslationMeta {
+  code: string;
+  name: string;
+  language: string;
+  languageLabel: string;
+  group: TranslationGroup;
+  source: TranslationSource;
+  copyright: string;
+  rightsNote: string;
+  bundlePath?: string;
+  bundled: boolean;
+  installed: boolean;
+}
+
+export interface RawBibleBook {
+  abbrev: string;
+  name: string;
+  chapters: string[][];
+}
+
+export interface BibleSearchHit {
+  book: string;
+  chapter: number;
+  verse: number;
+  text: string;
+  translation: string;
+}
+
+export interface DisplayInfo {
+  index: number;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scale_factor: number;
+  is_primary: boolean;
+}
+
+export interface LyricFollowSuggestion {
+  targetSlideIndex: number;
+  targetSlideLabel: string;
+  confidence: number;
+  matchedSnippet: string;
+  detectedAt: string;
+}
+
+export type VoiceCommandAction =
+  | { type: "next" }
+  | { type: "prev" }
+  | { type: "clear" }
+  | { type: "black" }
+  | { type: "logo" }
+  | { type: "live" }
+  | { type: "switch_translation"; code?: string };
+
+export interface SermonArchive {
+  id: string;
+  serviceDate: string;
+  serviceType: ServiceType;
+  title: string;
+  preacher: string;
+  series: string;
+  transcriptText: string;
+  projectedRefs: string[];
+  generatedNotesMd?: string;
+  generatedQuizMd?: string;
+  generatedDevotionalMd?: string;
+  devotionalDays?: 3 | 5 | 7;
+  updatedAt: string;
+}

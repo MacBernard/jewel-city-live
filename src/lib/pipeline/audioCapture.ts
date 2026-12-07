@@ -1,0 +1,215 @@
+export type SignalHealthStatus = "idle" | "good" | "low" | "clipping" | "disconnected";
+
+export interface AudioSignalTelemetry {
+  deviceName: string;
+  rmsDb: number;
+  peakDb: number;
+  status: SignalHealthStatus;
+  speechActive: boolean;
+}
+
+export interface AudioInputDeviceOption {
+  id: string;
+  label: string;
+}
+
+export const IDLE_TELEMETRY: AudioSignalTelemetry = {
+  deviceName: "No audio input active",
+  rmsDb: -60,
+  peakDb: -60,
+  status: "idle",
+  speechActive: false,
+};
+
+export function downsampleFloat32ToInt16(
+  input: Float32Array,
+  srcSampleRate: number,
+  targetSampleRate = 16000,
+  gain = 1.0
+): Int16Array {
+  if (input.length === 0 || srcSampleRate <= 0) return new Int16Array(0);
+  const ratio = srcSampleRate / targetSampleRate;
+  const outLength = Math.max(1, Math.floor(input.length / ratio));
+  const out = new Int16Array(outLength);
+
+  for (let i = 0; i < outLength; i++) {
+    const srcPos = i * ratio;
+    const idx = Math.floor(srcPos);
+    const frac = srcPos - idx;
+    const s0 = input[idx] ?? 0;
+    const s1 = input[idx + 1] ?? s0;
+    const sample = Math.max(-1, Math.min(1, (s0 + (s1 - s0) * frac) * gain));
+    out[i] = sample < 0 ? Math.round(sample * 0x8000) : Math.round(sample * 0x7fff);
+  }
+  return out;
+}
+
+export function analyzeAudioFrame(samples: Float32Array, gain = 1.0): Omit<AudioSignalTelemetry, "deviceName"> {
+  if (samples.length === 0) {
+    return { rmsDb: -60, peakDb: -60, status: "idle", speechActive: false };
+  }
+  let sumSq = 0;
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i] * gain));
+    const abs = Math.abs(s);
+    if (abs > peak) peak = abs;
+    sumSq += s * s;
+  }
+  const rms = Math.sqrt(sumSq / samples.length);
+  const rmsDb = rms > 1e-6 ? Math.max(-60, Math.min(0, 20 * Math.log10(rms))) : -60;
+  const peakDb = peak > 1e-6 ? Math.max(-60, Math.min(0, 20 * Math.log10(peak))) : -60;
+
+  let status: SignalHealthStatus = "good";
+  if (peakDb >= -1.0) status = "clipping";
+  else if (rmsDb < -42) status = "low";
+
+  return {
+    rmsDb,
+    peakDb,
+    status,
+    speechActive: rmsDb > -36,
+  };
+}
+
+/**
+ * Encodes 16 kHz mono Int16 PCM into a standard RIFF/WAV ArrayBuffer (for Gemini Audio API).
+ */
+export function encodePcm16ToWav(pcm: Int16Array, sampleRate = 16000): ArrayBuffer {
+  const byteLength = pcm.length * 2;
+  const buffer = new ArrayBuffer(44 + byteLength);
+  const view = new DataView(buffer);
+
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + byteLength, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true); // byte rate
+  view.setUint16(32, 2, true); // block align
+  view.setUint16(34, 16, true); // bits per sample
+  writeStr(36, "data");
+  view.setUint32(40, byteLength, true);
+
+  let offset = 44;
+  for (let i = 0; i < pcm.length; i++) {
+    view.setInt16(offset, pcm[i], true);
+    offset += 2;
+  }
+  return buffer;
+}
+
+export async function listBrowserAudioInputs(): Promise<AudioInputDeviceOption[]> {
+  if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) {
+    return [];
+  }
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    return devices
+      .filter((d) => d.kind === "audioinput")
+      .map((d, idx) => ({
+        id: d.deviceId,
+        label: d.label || `Audio Input ${idx + 1}`,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export class MixerAudioCapture {
+  private stream: MediaStream | null = null;
+  private ctx: AudioContext | null = null;
+  private source: MediaStreamAudioSourceNode | null = null;
+  private processor: ScriptProcessorNode | null = null;
+  private gain = 1.0;
+
+  setGain(gain: number): void {
+    this.gain = Math.max(0.1, Math.min(4.0, gain));
+  }
+
+  async start(options: {
+    deviceId?: string;
+    gain?: number;
+    onTelemetry: (t: AudioSignalTelemetry) => void;
+    onPcm16Chunk: (pcm: Int16Array, sampleRate: number, speechActive: boolean) => void;
+  }): Promise<string> {
+    await this.stop();
+    if (options.gain !== undefined) this.setGain(options.gain);
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error("Microphone / mixer audio capture is unavailable in this environment.");
+    }
+
+    // Disable browser echoCancellation / AGC / noiseSuppression so direct mixer feeds stay clean!
+    const constraints: MediaStreamConstraints = {
+      audio: {
+        deviceId: options.deviceId ? { exact: options.deviceId } : undefined,
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: 1,
+      },
+      video: false,
+    };
+
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    this.stream = stream;
+
+    const track = stream.getAudioTracks()[0];
+    const deviceName = track?.label || "Hall Mixer / Audio Input";
+
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new AudioCtx();
+    this.ctx = ctx;
+
+    const source = ctx.createMediaStreamSource(stream);
+    this.source = source;
+
+    const processor = ctx.createScriptProcessor(4096, 1, 1);
+    this.processor = processor;
+
+    processor.onaudioprocess = (ev) => {
+      const input = ev.inputBuffer.getChannelData(0);
+      const metrics = analyzeAudioFrame(input, this.gain);
+      options.onTelemetry({
+        deviceName,
+        ...metrics,
+      });
+      const pcm16 = downsampleFloat32ToInt16(input, ctx.sampleRate, 16000, this.gain);
+      options.onPcm16Chunk(pcm16, 16000, metrics.speechActive);
+    };
+
+    source.connect(processor);
+    processor.connect(ctx.destination);
+    return deviceName;
+  }
+
+  async stop(): Promise<void> {
+    if (this.processor) {
+      this.processor.disconnect();
+      this.processor.onaudioprocess = null;
+      this.processor = null;
+    }
+    if (this.source) {
+      this.source.disconnect();
+      this.source = null;
+    }
+    if (this.ctx) {
+      await this.ctx.close().catch(() => {});
+      this.ctx = null;
+    }
+    if (this.stream) {
+      this.stream.getTracks().forEach((t) => t.stop());
+      this.stream = null;
+    }
+  }
+}

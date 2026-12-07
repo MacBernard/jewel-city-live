@@ -1,0 +1,392 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { isTauriRuntime } from "../tauriBridge";
+import { encodePcm16ToWav } from "./audioCapture";
+import { PipelineSettings, SttEngineId } from "./pipelineSettings";
+
+export interface TranscriptSegment {
+  id: string;
+  text: string;
+  isFinal: boolean;
+  timestampMs: number;
+  engine: string;
+}
+
+export interface SttEngineCallbacks {
+  onTranscript: (segment: TranscriptSegment) => void;
+  onStatus: (message: string) => void;
+  onFailoverNeeded: (reason: string) => void;
+}
+
+/**
+ * Module 1 Boundary Rule:
+ * Every transcription backend implements this identical interface so Deepgram,
+ * Gemini Audio, and Local Whisper (and future Hausa/Yoruba/Igbo/Pidgin models)
+ * swap cleanly with zero UI coupling.
+ */
+export interface TranscriptionEnginePlugin {
+  readonly id: SttEngineId;
+  readonly label: string;
+  readonly isOffline: boolean;
+  start(settings: PipelineSettings, callbacks: SttEngineCallbacks): Promise<void>;
+  stop(): Promise<void>;
+  pushAudioPcm16?(pcm: Int16Array, sampleRate: number, speechActive: boolean): void;
+}
+
+function arrayBufferToBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Engine 1: Offline-first local Whisper engine.
+ * - Inside Tauri 2: invokes Rust `audio_start_capture` + `whisper-rs` worker.
+ * - In browser preview: gracefully falls back to Web Speech API (if available) so
+ *   operators can test live speech-to-scripture immediately.
+ */
+export class OfflineWhisperEngine implements TranscriptionEnginePlugin {
+  readonly id: SttEngineId = "offline_whisper";
+  readonly label = "Offline Whisper (Windows)";
+  readonly isOffline = true;
+
+  private unlistenTranscript: UnlistenFn | null = null;
+  private speechRec: { stop: () => void } | null = null;
+  private active = false;
+
+  async start(settings: PipelineSettings, callbacks: SttEngineCallbacks): Promise<void> {
+    this.active = true;
+
+    if (isTauriRuntime()) {
+      this.unlistenTranscript = await listen<{
+        id: string;
+        text: string;
+        is_final: boolean;
+        timestamp_ms: number;
+        engine: string;
+      }>("pipeline://transcript", (ev) => {
+        callbacks.onTranscript({
+          id: ev.payload.id,
+          text: ev.payload.text,
+          isFinal: ev.payload.is_final,
+          timestampMs: ev.payload.timestamp_ms,
+          engine: ev.payload.engine,
+        });
+      });
+
+      const deviceName = await invoke<string>("audio_start_capture", {
+        deviceName: settings.selectedAudioDeviceId || null,
+        gain: settings.inputGain,
+        whisperModel: settings.whisperModel,
+      });
+      callbacks.onStatus(`Native WASAPI + Whisper (${settings.whisperModel}) active on ${deviceName}`);
+      return;
+    }
+
+    // Browser dev preview fallback: Web Speech API if supported
+    const SpeechRecognitionCtor =
+      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
+
+    if (!SpeechRecognitionCtor) {
+      callbacks.onStatus(
+        `Offline Whisper (${settings.whisperModel}) ready in Tauri .exe; browser preview uses mixer level meter + simulator.`
+      );
+      return;
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const rec = new SpeechRecognitionCtor() as any;
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = "en-US";
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    rec.onresult = (event: any) => {
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const res = event.results[i];
+        const text = String(res[0]?.transcript ?? "").trim();
+        if (!text) continue;
+        callbacks.onTranscript({
+          id: crypto.randomUUID(),
+          text,
+          isFinal: Boolean(res.isFinal),
+          timestampMs: Date.now(),
+          engine: "Browser Speech Preview",
+        });
+      }
+    };
+
+    rec.onend = () => {
+      if (this.active) {
+        try {
+          rec.start();
+        } catch {
+          // ignore restart race
+        }
+      }
+    };
+
+    rec.start();
+    this.speechRec = rec;
+    callbacks.onStatus("Live mic listening (Browser Speech Preview; native whisper-rs activates in Tauri .exe)");
+  }
+
+  async stop(): Promise<void> {
+    this.active = false;
+    if (this.unlistenTranscript) {
+      this.unlistenTranscript();
+      this.unlistenTranscript = null;
+    }
+    if (isTauriRuntime()) {
+      await invoke("audio_stop_capture").catch(() => {});
+    }
+    if (this.speechRec) {
+      try {
+        this.speechRec.stop();
+      } catch {
+        // ignore
+      }
+      this.speechRec = null;
+    }
+  }
+}
+
+/**
+ * Engine 2: Online Deepgram Nova-3 real-time WebSocket streaming (<300ms latency).
+ * Automatically signals failover if offline or connection drops (>2.5s timeout).
+ */
+export class DeepgramNova3Engine implements TranscriptionEnginePlugin {
+  readonly id: SttEngineId = "online_deepgram";
+  readonly label = "Deepgram Nova-3 (Online)";
+  readonly isOffline = false;
+
+  private ws: WebSocket | null = null;
+  private connectTimeout: number | null = null;
+  private stopped = false;
+
+  async start(settings: PipelineSettings, callbacks: SttEngineCallbacks): Promise<void> {
+    this.stopped = false;
+    const apiKey = settings.deepgramApiKey.trim();
+    if (!apiKey) {
+      callbacks.onFailoverNeeded("Deepgram API key not configured — falling back to Offline Whisper.");
+      return;
+    }
+    if (!navigator.onLine) {
+      callbacks.onFailoverNeeded("Network offline — falling back to Offline Whisper.");
+      return;
+    }
+
+    const url =
+      "wss://api.deepgram.com/v1/listen?model=nova-3&language=en&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&smart_format=true&endpointing=300";
+
+    const ws = new WebSocket(url, ["token", apiKey]);
+    this.ws = ws;
+
+    this.connectTimeout = window.setTimeout(() => {
+      if (ws.readyState !== WebSocket.OPEN && !this.stopped) {
+        ws.close();
+        callbacks.onFailoverNeeded("Deepgram timed out (>2.5s) — failing over to Offline Whisper.");
+      }
+    }, 2500);
+
+    ws.onopen = () => {
+      if (this.connectTimeout) window.clearTimeout(this.connectTimeout);
+      callbacks.onStatus("Deepgram Nova-3 streaming live (16 kHz PCM)");
+    };
+
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(String(ev.data)) as {
+          is_final?: boolean;
+          channel?: { alternatives?: { transcript?: string }[] };
+        };
+        const text = msg.channel?.alternatives?.[0]?.transcript?.trim() ?? "";
+        if (!text) return;
+        callbacks.onTranscript({
+          id: crypto.randomUUID(),
+          text,
+          isFinal: Boolean(msg.is_final),
+          timestampMs: Date.now(),
+          engine: "Deepgram Nova-3",
+        });
+      } catch {
+        // ignore non-transcript frames
+      }
+    };
+
+    ws.onerror = () => {
+      if (!this.stopped) {
+        callbacks.onFailoverNeeded("Deepgram WebSocket error — failing over to Offline Whisper.");
+      }
+    };
+
+    ws.onclose = () => {
+      if (!this.stopped) {
+        callbacks.onFailoverNeeded("Deepgram connection closed — failing over to Offline Whisper.");
+      }
+    };
+  }
+
+  pushAudioPcm16(pcm: Int16Array): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN && pcm.length > 0) {
+      this.ws.send(pcm.buffer);
+    }
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    if (this.connectTimeout) {
+      window.clearTimeout(this.connectTimeout);
+      this.connectTimeout = null;
+    }
+    if (this.ws) {
+      try {
+        this.ws.close();
+      } catch {
+        // ignore
+      }
+      this.ws = null;
+    }
+  }
+}
+
+/**
+ * Engine 3: Online Gemini Audio API (VAD-gated 4-second WAV chunks via gemini-2.5-flash).
+ * Single Gemini API key covers both audio transcription and Pass B uncited scripture detection.
+ */
+export class GeminiAudioEngine implements TranscriptionEnginePlugin {
+  readonly id: SttEngineId = "online_gemini";
+  readonly label = "Gemini Audio (Online)";
+  readonly isOffline = false;
+
+  private apiKey = "";
+  private callbacks: SttEngineCallbacks | null = null;
+  private pcmBuffer: Int16Array[] = [];
+  private bufferedSamples = 0;
+  private hadSpeech = false;
+  private inFlight = false;
+  private stopped = false;
+
+  async start(settings: PipelineSettings, callbacks: SttEngineCallbacks): Promise<void> {
+    this.stopped = false;
+    this.apiKey = settings.geminiApiKey.trim();
+    this.callbacks = callbacks;
+    this.pcmBuffer = [];
+    this.bufferedSamples = 0;
+    this.hadSpeech = false;
+
+    if (!this.apiKey) {
+      callbacks.onFailoverNeeded("Gemini API key not configured — falling back to Offline Whisper.");
+      return;
+    }
+    if (!navigator.onLine) {
+      callbacks.onFailoverNeeded("Network offline — falling back to Offline Whisper.");
+      return;
+    }
+    callbacks.onStatus("Gemini Audio STT active (VAD-gated 4s chunks)");
+  }
+
+  pushAudioPcm16(pcm: Int16Array, sampleRate: number, speechActive: boolean): void {
+    if (this.stopped || !this.apiKey) return;
+    if (speechActive) this.hadSpeech = true;
+    this.pcmBuffer.push(pcm);
+    this.bufferedSamples += pcm.length;
+
+    // Flush every ~4 seconds of audio if speech was detected
+    const targetSamples = sampleRate * 4;
+    if (this.bufferedSamples >= targetSamples && !this.inFlight) {
+      const merged = new Int16Array(this.bufferedSamples);
+      let offset = 0;
+      for (const chunk of this.pcmBuffer) {
+        merged.set(chunk, offset);
+        offset += chunk.length;
+      }
+      const shouldSend = this.hadSpeech;
+      this.pcmBuffer = [];
+      this.bufferedSamples = 0;
+      this.hadSpeech = false;
+
+      if (shouldSend) {
+        void this.transcribeChunk(merged, sampleRate);
+      }
+    }
+  }
+
+  private async transcribeChunk(pcm: Int16Array, sampleRate: number): Promise<void> {
+    this.inFlight = true;
+    try {
+      const wav = encodePcm16ToWav(pcm, sampleRate);
+      const b64 = arrayBufferToBase64(wav);
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(this.apiKey)}`;
+
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  text: "Transcribe this church sermon audio verbatim in plain text. Preserve Bible book names, chapters, and verse numbers clearly. Return ONLY the transcript text, or an empty string if silent.",
+                },
+                {
+                  inlineData: {
+                    mimeType: "audio/wav",
+                    data: b64,
+                  },
+                },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0.0, maxOutputTokens: 256 },
+        }),
+      });
+
+      if (!resp.ok) {
+        throw new Error(`Gemini Audio HTTP ${resp.status}`);
+      }
+      const data = (await resp.json()) as {
+        candidates?: { content?: { parts?: { text?: string }[] } }[];
+      };
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
+      if (text && !this.stopped) {
+        this.callbacks?.onTranscript({
+          id: crypto.randomUUID(),
+          text,
+          isFinal: true,
+          timestampMs: Date.now(),
+          engine: "Gemini Audio",
+        });
+      }
+    } catch {
+      if (!this.stopped) {
+        this.callbacks?.onFailoverNeeded("Gemini Audio request failed — failing over to Offline Whisper.");
+      }
+    } finally {
+      this.inFlight = false;
+    }
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    this.pcmBuffer = [];
+    this.bufferedSamples = 0;
+  }
+}
+
+export function createSttEngine(id: SttEngineId): TranscriptionEnginePlugin {
+  switch (id) {
+    case "online_deepgram":
+      return new DeepgramNova3Engine();
+    case "online_gemini":
+      return new GeminiAudioEngine();
+    default:
+      return new OfflineWhisperEngine();
+  }
+}

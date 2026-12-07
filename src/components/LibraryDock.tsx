@@ -1,0 +1,1383 @@
+import React, { useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  BookOpen,
+  Globe,
+  Image as ImageIcon,
+  KeyRound,
+  Mic,
+  Music,
+  Palette,
+  Plus,
+  Search,
+  Send,
+  Sparkles,
+  Timer,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import {
+  AlertBanner,
+  AuditLogEntry,
+  MediaAsset,
+  RawBibleBook,
+  ScheduleItem,
+  ScriptureRef,
+  SermonArchive,
+  ServiceType,
+  Song,
+  StageNote,
+  StageTimer,
+  ThemeConfig,
+} from "../types/domain";
+import { bibleStore } from "../lib/bibleStore";
+import { listAvailableApiBibles, loadApiBibleKey, saveApiBibleKey } from "../lib/apiBibleClient";
+import { CANONICAL_BOOKS, formatReferenceLabel, parseScriptureReference } from "../lib/bibleParser";
+import { AudioSignalTelemetry } from "../lib/pipeline/audioCapture";
+import { PipelineSettings } from "../lib/pipeline/pipelineSettings";
+import { TranscriptSegment } from "../lib/pipeline/transcriptionEngines";
+import { PipelinePanel } from "./PipelinePanel";
+import { AgenticPanel, LyricFollowMode } from "./AgenticPanel";
+import {
+  autocompleteBibleBook,
+  INITIAL_QUICK_FIND_STATE,
+  QuickFindState,
+} from "../lib/quickFind";
+import { QuickFindBar } from "./QuickFindBar";
+
+export type DockTab = "scripture" | "songs" | "media" | "themes" | "alerts" | "pipeline" | "agentic";
+
+interface LibraryDockProps {
+  activeTab: DockTab;
+  onTabChange: (tab: DockTab) => void;
+  kjvReady: boolean;
+  translation: string;
+  onTranslationChange: (code: string) => void;
+  songs: Song[];
+  media: MediaAsset[];
+  themes: ThemeConfig[];
+  activeThemeId: string;
+  congregationAlert: AlertBanner | null;
+  stageNote: StageNote | null;
+  stageTimer: StageTimer | null;
+  auditLog: AuditLogEntry[];
+  pipelineSettings: PipelineSettings;
+  onUpdatePipelineSettings: (next: PipelineSettings) => void;
+  isListening: boolean;
+  pipelineStatusMsg: string;
+  activeEngineLabel: string;
+  telemetry: AudioSignalTelemetry;
+  transcripts: TranscriptSegment[];
+  onToggleListening: () => void;
+  onSimulateTranscript: (text: string) => void;
+  onGoLiveScripture: (ref: ScriptureRef) => void;
+  onAddScriptureToSchedule: (ref: ScriptureRef) => void;
+  onGoLiveSong: (song: Song) => void;
+  onAddSongToSchedule: (song: Song) => void;
+  onSaveSong: (song: Song) => void;
+  onDeleteSong: (id: string) => void;
+  onAddMedia: (asset: MediaAsset) => void;
+  onDeleteMedia: (id: string) => void;
+  onGoLiveMedia: (asset: MediaAsset) => void;
+  onAddMediaToSchedule: (asset: MediaAsset) => void;
+  onSelectDefaultTheme: (id: string) => void;
+  onUpdateTheme: (theme: ThemeConfig) => void;
+  onSetCongregationAlert: (alert: AlertBanner | null) => void;
+  onSetStageNote: (note: StageNote | null) => void;
+  onSetStageTimer: (timer: StageTimer | null) => void;
+  // Phase 3 Agentic Studio props
+  activeServiceType: ServiceType;
+  lyricFollowMode: LyricFollowMode;
+  onLyricFollowModeChange: (m: LyricFollowMode) => void;
+  voiceCommandsEnabled: boolean;
+  onVoiceCommandsEnabledChange: (v: boolean) => void;
+  voiceRequireWake: boolean;
+  onVoiceRequireWakeChange: (v: boolean) => void;
+  voiceCommandLog: { id: string; time: string; label: string; phrase: string }[];
+  sessionTranscriptText: string;
+  sessionProjectedRefs: string[];
+  sermonArchives: SermonArchive[];
+  onSaveArchive: (archive: SermonArchive) => void;
+  onDeleteArchive: (id: string) => void;
+  onAddItemsToSchedule: (items: ScheduleItem[]) => void;
+}
+
+export const LibraryDock: React.FC<LibraryDockProps> = ({
+  activeTab,
+  onTabChange,
+  kjvReady,
+  translation,
+  onTranslationChange,
+  songs,
+  media,
+  themes,
+  activeThemeId,
+  congregationAlert,
+  stageNote,
+  stageTimer,
+  auditLog,
+  pipelineSettings,
+  onUpdatePipelineSettings,
+  isListening,
+  pipelineStatusMsg,
+  activeEngineLabel,
+  telemetry,
+  transcripts,
+  onToggleListening,
+  onSimulateTranscript,
+  onGoLiveScripture,
+  onAddScriptureToSchedule,
+  onGoLiveSong,
+  onAddSongToSchedule,
+  onSaveSong,
+  onDeleteSong,
+  onAddMedia,
+  onDeleteMedia,
+  onGoLiveMedia,
+  onAddMediaToSchedule,
+  onSelectDefaultTheme,
+  onUpdateTheme,
+  onSetCongregationAlert,
+  onSetStageNote,
+  onSetStageTimer,
+  activeServiceType,
+  lyricFollowMode,
+  onLyricFollowModeChange,
+  voiceCommandsEnabled,
+  onVoiceCommandsEnabledChange,
+  voiceRequireWake,
+  onVoiceRequireWakeChange,
+  voiceCommandLog,
+  sessionTranscriptText,
+  sessionProjectedRefs,
+  sermonArchives,
+  onSaveArchive,
+  onDeleteArchive,
+  onAddItemsToSchedule,
+}) => {
+  // Scripture browser state (Mouse picker + EasyWorship Quick-Find synced to one engine)
+  const [selectedBook, setSelectedBook] = useState("John");
+  const [selectedChapter, setSelectedChapter] = useState(3);
+  const [verseStart, setVerseStart] = useState(16);
+  const [verseEnd, setVerseEnd] = useState(16);
+  const [quickFind, setQuickFind] = useState<QuickFindState>({ ...INITIAL_QUICK_FIND_STATE });
+  const [searchAllTranslations, setSearchAllTranslations] = useState(false);
+  const [showTranslationManager, setShowTranslationManager] = useState(false);
+  const [apiBibleKey, setApiBibleKey] = useState(() => loadApiBibleKey());
+  const [apiStatusMsg, setApiStatusMsg] = useState<string | null>(null);
+  const [translationMsg, setTranslationMsg] = useState<string | null>(null);
+  const [catalogVersion, setCatalogVersion] = useState(0);
+
+  // Song library state
+  const [songQuery, setSongQuery] = useState("");
+  const [editingSong, setEditingSong] = useState<{
+    id?: string;
+    title: string;
+    author: string;
+    copyright: string;
+    lyricsText: string;
+  } | null>(null);
+
+  // Alerts & stage state
+  const [alertInput, setAlertInput] = useState("");
+  const [alertSeverity, setAlertSeverity] = useState<"urgent" | "info">("urgent");
+  const [stageNoteInput, setStageNoteInput] = useState("");
+  const [timerMinutes, setTimerMinutes] = useState(35);
+  const [timerLabel, setTimerLabel] = useState("Sermon Time");
+
+  const translations = useMemo(() => {
+    void kjvReady;
+    void catalogVersion;
+    return bibleStore.listTranslations();
+  }, [kjvReady, catalogVersion]);
+
+  const fullCatalog = useMemo(() => {
+    void kjvReady;
+    void catalogVersion;
+    return bibleStore.listCatalog();
+  }, [kjvReady, catalogVersion]);
+
+  const chapterCount = kjvReady ? bibleStore.getChapterCount(selectedBook, translation) : 1;
+  const chapterVerses = useMemo(
+    () => (kjvReady ? bibleStore.getChapterVerses(selectedBook, selectedChapter, translation) : []),
+    [kjvReady, selectedBook, selectedChapter, translation]
+  );
+
+  const rawQuickFindQuery = quickFind.stage === "book" ? quickFind.bookInput.trim() : "";
+
+  const parsedQuickScripture = useMemo(
+    () => (rawQuickFindQuery ? parseScriptureReference(rawQuickFindQuery) : null),
+    [rawQuickFindQuery]
+  );
+
+  const scriptureSearchHits = useMemo(() => {
+    if (!kjvReady || quickFind.stage !== "book" || rawQuickFindQuery.length < 2) return [];
+    if (parsedQuickScripture || autocompleteBibleBook(rawQuickFindQuery)) return [];
+    return bibleStore.searchKeyword(
+      rawQuickFindQuery,
+      searchAllTranslations ? "ALL" : translation,
+      30
+    );
+  }, [kjvReady, quickFind.stage, rawQuickFindQuery, parsedQuickScripture, translation, searchAllTranslations]);
+
+  const filteredSongs = useMemo(() => {
+    const q = songQuery.trim().toLowerCase();
+    if (!q) return songs;
+    return songs.filter(
+      (s) =>
+        s.title.toLowerCase().includes(q) ||
+        s.author.toLowerCase().includes(q) ||
+        s.tags.some((t) => t.toLowerCase().includes(q)) ||
+        s.sections.some((sec) => sec.lines.toLowerCase().includes(q))
+    );
+  }, [songs, songQuery]);
+
+  const activeTheme = themes.find((t) => t.id === activeThemeId) ?? themes[0];
+
+  const handleImportTranslationPack = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    targetCode?: string
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as RawBibleBook[];
+      if (!Array.isArray(parsed) || !parsed[0]?.chapters) {
+        setTranslationMsg("Invalid JSON format. Expected array of books with chapters[][].");
+        return;
+      }
+      const code = (targetCode ?? file.name.replace(/\.json$/i, "")).toUpperCase().slice(0, 8);
+      const existing = fullCatalog.find((c) => c.code === code);
+      bibleStore.registerTranslation(
+        existing
+          ? { ...existing, source: "local_pack", installed: true }
+          : {
+              code,
+              name: `${code} (Imported Local Pack)`,
+              language: "en",
+              languageLabel: "Custom",
+              group: "recommended",
+              source: "local_pack",
+              copyright: "Church-provided local pack",
+              rightsNote: "Loaded locally from church JSON pack.",
+              bundled: false,
+              installed: true,
+            },
+        parsed
+      );
+      setCatalogVersion((v) => v + 1);
+      onTranslationChange(code);
+      setTranslationMsg(`Loaded ${code} (${parsed.length} books) offline.`);
+    } catch {
+      setTranslationMsg("Could not parse Bible JSON file.");
+    }
+    e.target.value = "";
+  };
+
+  const handleTestApiBible = async () => {
+    saveApiBibleKey(apiBibleKey);
+    if (!apiBibleKey.trim()) {
+      setApiStatusMsg("API.Bible key cleared.");
+      return;
+    }
+    setApiStatusMsg("Connecting to API.Bible...");
+    try {
+      const bibles = await listAvailableApiBibles(apiBibleKey);
+      setApiStatusMsg(`Connected! ${bibles.length} licensed Bibles available on your key.`);
+    } catch (err) {
+      setApiStatusMsg(err instanceof Error ? err.message : "Connection failed.");
+    }
+  };
+
+  const handleSaveSongForm = () => {
+    if (!editingSong || !editingSong.title.trim()) return;
+    const rawBlocks = editingSong.lyricsText
+      .split(/\n\s*\n/)
+      .map((b) => b.trim())
+      .filter(Boolean);
+
+    const sections =
+      rawBlocks.length > 0
+        ? rawBlocks.map((block, idx) => {
+            const lines = block.split("\n");
+            const firstLine = lines[0].trim();
+            if (/^\[.+\]$/.test(firstLine) && lines.length > 1) {
+              return {
+                id: `sec-${idx}-${Date.now()}`,
+                label: firstLine.slice(1, -1),
+                lines: lines.slice(1).join("\n"),
+              };
+            }
+            return {
+              id: `sec-${idx}-${Date.now()}`,
+              label: `Slide ${idx + 1}`,
+              lines: block,
+            };
+          })
+        : [{ id: `sec-0-${Date.now()}`, label: "Verse 1", lines: "" }];
+
+    onSaveSong({
+      id: editingSong.id ?? `song-${crypto.randomUUID()}`,
+      title: editingSong.title.trim(),
+      author: editingSong.author.trim() || "Unknown",
+      copyright: editingSong.copyright.trim() || "Jewel City Church Library",
+      tags: ["worship"],
+      sections,
+      updatedAt: new Date().toISOString(),
+    });
+    setEditingSong(null);
+  };
+
+  const handleMediaFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files) return;
+    Array.from(files).forEach((file) => {
+      const isVideo = file.type.startsWith("video/");
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") {
+          onAddMedia({
+            id: `media-${crypto.randomUUID()}`,
+            name: file.name,
+            folder: isVideo ? "Motion Loops" : "Images & Graphics",
+            kind: isVideo ? "video" : "image",
+            src: reader.result,
+            createdAt: new Date().toISOString(),
+          });
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+    e.target.value = "";
+  };
+
+  const tabs: { id: DockTab; label: string; icon: React.ReactNode }[] = [
+    { id: "scripture", label: "Scripture", icon: <BookOpen className="h-3.5 w-3.5" /> },
+    { id: "songs", label: `Songs (${songs.length})`, icon: <Music className="h-3.5 w-3.5" /> },
+    { id: "media", label: `Media (${media.length})`, icon: <ImageIcon className="h-3.5 w-3.5" /> },
+    { id: "themes", label: "Themes", icon: <Palette className="h-3.5 w-3.5" /> },
+    { id: "alerts", label: "Alerts & Stage", icon: <AlertTriangle className="h-3.5 w-3.5" /> },
+    { id: "pipeline", label: "AI Pipeline", icon: <Mic className="h-3.5 w-3.5" /> },
+    { id: "agentic", label: "Agentic Studio", icon: <Sparkles className="h-3.5 w-3.5" /> },
+  ];
+
+  return (
+    <div className="flex h-full flex-col bg-neutral-950 border-t border-neutral-800 overflow-hidden">
+      {/* Tab Header */}
+      <div className="flex items-center justify-between border-b border-neutral-800 bg-neutral-900/70 px-2">
+        <div className="flex items-center gap-0.5 overflow-x-auto">
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => onTabChange(tab.id)}
+              className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition whitespace-nowrap ${
+                activeTab === tab.id
+                  ? "border-[#D4AF37] text-[#F0D78C] bg-neutral-950/60"
+                  : "border-transparent text-neutral-400 hover:text-neutral-200"
+              }`}
+            >
+              {tab.icon}
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <div className="hidden sm:flex items-center gap-2 pr-2 text-[11px] text-neutral-500">
+          {activeTab === "scripture" && (
+            <span>{kjvReady ? `${translation} Offline Ready` : "Loading KJV..."}</span>
+          )}
+        </div>
+      </div>
+
+      {/* Tab Content */}
+      <div className="flex-1 overflow-hidden p-2.5">
+        {/* === SCRIPTURE TAB === */}
+        {activeTab === "scripture" && (
+          <div className="flex h-full flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex-1 min-w-[260px]">
+                <QuickFindBar
+                  state={quickFind}
+                  onStateChange={setQuickFind}
+                  translation={translation}
+                  kjvReady={kjvReady}
+                  compact
+                  placeholder='Quick-Find: "gen" ␣ "1" ␣ "26" ↵  •  or keyword search'
+                  onSelectionSync={(ref) => {
+                    setSelectedBook(ref.book);
+                    setSelectedChapter(ref.chapter);
+                    setVerseStart(ref.verseStart);
+                    setVerseEnd(ref.verseEnd);
+                  }}
+                  onGoLive={(ref) => {
+                    setSelectedBook(ref.book);
+                    setSelectedChapter(ref.chapter);
+                    setVerseStart(ref.verseStart);
+                    setVerseEnd(ref.verseEnd);
+                    onGoLiveScripture({ ...ref, translation });
+                  }}
+                  onFreeTextEnter={(txt) => {
+                    const parsed = parseScriptureReference(txt);
+                    if (parsed) {
+                      onGoLiveScripture({ ...parsed, translation });
+                    }
+                  }}
+                />
+              </div>
+
+              <select
+                value={translation}
+                onChange={(e) => onTranslationChange(e.target.value)}
+                title="Switch active Bible translation (Shortcut: T)"
+                className="rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1.5 text-xs text-[#F0D78C] focus:border-[#D4AF37]/60 focus:outline-none"
+              >
+                {translations.map((t) => (
+                  <option key={t.code} value={t.code}>
+                    {t.code} — {t.name}
+                  </option>
+                ))}
+              </select>
+
+              <label className="flex items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-900 px-2 py-1.5 text-[11px] text-neutral-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={searchAllTranslations}
+                  onChange={(e) => setSearchAllTranslations(e.target.checked)}
+                  className="accent-[#D4AF37]"
+                />
+                <span>All ({translations.length})</span>
+              </label>
+
+              <button
+                type="button"
+                onClick={() => setShowTranslationManager((v) => !v)}
+                className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs transition ${
+                  showTranslationManager
+                    ? "border-[#D4AF37] bg-[#4A0E1E]/60 text-[#F0D78C]"
+                    : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-[#D4AF37]/50 hover:text-white"
+                }`}
+              >
+                <Globe className="h-3.5 w-3.5" />
+                <span>Translations ({translations.length}/{fullCatalog.length})</span>
+              </button>
+            </div>
+
+            {translationMsg && (
+              <div className="text-[11px] text-[#F0D78C]">{translationMsg}</div>
+            )}
+
+            {/* === 18-TRANSLATION JEWEL CITY MANAGER (English + Hausa/Yoruba/Igbo/Pidgin + Recommended) === */}
+            {showTranslationManager ? (
+              <div className="flex flex-1 flex-col gap-2.5 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/50 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 pb-2.5">
+                  <div>
+                    <div className="text-xs font-semibold text-[#F0D78C]">
+                      Jewel City Church Translation Set (PRD v1.1 Locked)
+                    </div>
+                    <div className="text-[11px] text-neutral-400">
+                      Press <kbd className="rounded bg-neutral-800 px-1 text-neutral-200">T</kbd> anytime to switch live scripture across installed versions.
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <KeyRound className="h-3.5 w-3.5 text-[#D4AF37]" />
+                    <input
+                      type="password"
+                      value={apiBibleKey}
+                      onChange={(e) => setApiBibleKey(e.target.value)}
+                      placeholder="API.Bible key (local settings only)"
+                      className="w-48 rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-[11px] text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleTestApiBible()}
+                      className="rounded bg-[#D4AF37] px-2.5 py-1 text-[11px] font-bold text-[#24060F]"
+                    >
+                      Save &amp; Test
+                    </button>
+                  </div>
+                </div>
+                {apiStatusMsg && <div className="text-[11px] text-[#F0D78C]">{apiStatusMsg}</div>}
+
+                {(
+                  [
+                    { id: "confirmed_nigerian", label: "Nigerian Languages (Hausa, Yoruba, Igbo, Pidgin)" },
+                    { id: "confirmed_english", label: "Confirmed English Translations (Church Set)" },
+                    { id: "recommended", label: "Recommended Additions" },
+                  ] as const
+                ).map((grp) => (
+                  <div key={grp.id} className="space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                      {grp.label}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
+                      {fullCatalog
+                        .filter((c) => c.group === grp.id)
+                        .map((item) => (
+                          <div
+                            key={item.code}
+                            className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs ${
+                              item.installed
+                                ? "border-emerald-700/50 bg-emerald-950/20"
+                                : "border-neutral-800 bg-neutral-950/70"
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-bold text-[#FBF7F0]">{item.code}</span>
+                                <span className="rounded bg-neutral-800 px-1 py-0.2 text-[9px] text-neutral-300">
+                                  {item.languageLabel}
+                                </span>
+                                {item.installed ? (
+                                  <span className="rounded bg-emerald-900/70 px-1 py-0.2 text-[9px] font-semibold text-emerald-300">
+                                    OFFLINE READY
+                                  </span>
+                                ) : (
+                                  <span className="rounded bg-amber-950/80 px-1 py-0.2 text-[9px] text-amber-300">
+                                    {item.source === "licensed_api" ? "API / PACK" : "PACK"}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="truncate text-[11px] text-neutral-300">{item.name}</div>
+                              <div className="truncate text-[10px] text-neutral-500">
+                                {item.copyright}
+                              </div>
+                            </div>
+                            <div className="shrink-0">
+                              {item.installed ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onTranslationChange(item.code);
+                                    setShowTranslationManager(false);
+                                  }}
+                                  className={`rounded px-2 py-1 text-[10px] font-bold ${
+                                    translation === item.code
+                                      ? "bg-[#D4AF37] text-[#24060F]"
+                                      : "bg-neutral-800 text-neutral-200 hover:bg-neutral-700"
+                                  }`}
+                                >
+                                  {translation === item.code ? "Active" : "Use"}
+                                </button>
+                              ) : (
+                                <label className="flex cursor-pointer items-center gap-1 rounded bg-neutral-800 px-2 py-1 text-[10px] text-neutral-200 hover:bg-neutral-700">
+                                  <Upload className="h-3 w-3" />
+                                  <span>JSON</span>
+                                  <input
+                                    type="file"
+                                    accept=".json"
+                                    onChange={(e) => void handleImportTranslationPack(e, item.code)}
+                                    className="hidden"
+                                  />
+                                </label>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <>
+
+            {/* Quick parsed reference banner */}
+            {parsedQuickScripture && (
+              <div className="flex items-center justify-between rounded-lg border border-[#D4AF37]/40 bg-[#4A0E1E]/40 px-3 py-1.5 text-xs">
+                <span className="font-medium text-[#FBF7F0]">
+                  Quick Match:{" "}
+                  <strong className="text-[#D4AF37]">
+                    {formatReferenceLabel(
+                      parsedQuickScripture.book,
+                      parsedQuickScripture.chapter,
+                      parsedQuickScripture.verseStart,
+                      parsedQuickScripture.verseEnd
+                    )}{" "}
+                    ({translation})
+                  </strong>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onAddScriptureToSchedule({
+                        book: parsedQuickScripture.book,
+                        chapter: parsedQuickScripture.chapter,
+                        verseStart: parsedQuickScripture.verseStart,
+                        verseEnd: parsedQuickScripture.verseEnd,
+                        translation,
+                      })
+                    }
+                    className="rounded bg-neutral-800 px-2 py-1 text-[11px] text-neutral-200 hover:bg-neutral-700"
+                  >
+                    + Schedule
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onGoLiveScripture({
+                        book: parsedQuickScripture.book,
+                        chapter: parsedQuickScripture.chapter,
+                        verseStart: parsedQuickScripture.verseStart,
+                        verseEnd: parsedQuickScripture.verseEnd,
+                        translation,
+                      })
+                    }
+                    className="rounded bg-[#D4AF37] px-2.5 py-1 text-[11px] font-bold text-[#24060F] hover:bg-[#e5c14d]"
+                  >
+                    Go Live
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Keyword search results OR 3-column Book / Chapter / Verse browser */}
+            {scriptureSearchHits.length > 0 ? (
+              <div className="flex-1 overflow-y-auto space-y-1 pr-1">
+                {scriptureSearchHits.map((hit) => (
+                  <div
+                    key={`${hit.book}-${hit.chapter}-${hit.verse}`}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-neutral-800/80 bg-neutral-900/60 px-3 py-2 hover:border-[#D4AF37]/40"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[#F0D78C]">
+                        {hit.book} {hit.chapter}:{hit.verse} ({hit.translation})
+                      </div>
+                      <div className="truncate text-xs text-neutral-300">{hit.text}</div>
+                    </div>
+                    <div className="flex shrink-0 gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onAddScriptureToSchedule({
+                            book: hit.book,
+                            chapter: hit.chapter,
+                            verseStart: hit.verse,
+                            verseEnd: hit.verse,
+                            translation: hit.translation,
+                          })
+                        }
+                        className="rounded bg-neutral-800 px-2 py-1 text-[11px] text-neutral-200 hover:bg-neutral-700"
+                      >
+                        + Sched
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onGoLiveScripture({
+                            book: hit.book,
+                            chapter: hit.chapter,
+                            verseStart: hit.verse,
+                            verseEnd: hit.verse,
+                            translation: hit.translation,
+                          })
+                        }
+                        className="rounded bg-[#D4AF37] px-2 py-1 text-[11px] font-bold text-[#24060F]"
+                      >
+                        Live
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="grid flex-1 grid-cols-12 gap-2 overflow-hidden">
+                {/* Books */}
+                <div className="col-span-3 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/50 p-1">
+                  {CANONICAL_BOOKS.map((b) => (
+                    <button
+                      key={b.canonical}
+                      type="button"
+                      onClick={() => {
+                        setSelectedBook(b.canonical);
+                        setSelectedChapter(1);
+                        setVerseStart(1);
+                        setVerseEnd(1);
+                      }}
+                      className={`block w-full rounded px-2 py-1 text-left text-xs transition ${
+                        selectedBook === b.canonical
+                          ? "bg-[#4A0E1E] font-semibold text-[#F0D78C]"
+                          : "text-neutral-300 hover:bg-neutral-800"
+                      }`}
+                    >
+                      {b.canonical}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Chapters */}
+                <div className="col-span-2 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/50 p-1.5">
+                  <div className="mb-1 text-[10px] font-semibold uppercase text-neutral-500">
+                    Ch ({chapterCount})
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {Array.from({ length: chapterCount }, (_, idx) => idx + 1).map((ch) => (
+                      <button
+                        key={ch}
+                        type="button"
+                        onClick={() => {
+                          setSelectedChapter(ch);
+                          setVerseStart(1);
+                          setVerseEnd(1);
+                        }}
+                        className={`rounded py-1 text-center text-xs ${
+                          selectedChapter === ch
+                            ? "bg-[#D4AF37] font-bold text-[#24060F]"
+                            : "bg-neutral-800/80 text-neutral-300 hover:bg-neutral-700"
+                        }`}
+                      >
+                        {ch}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Verses */}
+                <div className="col-span-7 flex flex-col overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/50">
+                  <div className="flex items-center justify-between border-b border-neutral-800 px-2.5 py-1.5 text-xs">
+                    <span className="font-semibold text-[#F0D78C]">
+                      {formatReferenceLabel(selectedBook, selectedChapter, verseStart, verseEnd)} (
+                      {translation})
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] text-neutral-400">
+                        Click verse (Shift+Click for range)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onAddScriptureToSchedule({
+                            book: selectedBook,
+                            chapter: selectedChapter,
+                            verseStart,
+                            verseEnd,
+                            translation,
+                          })
+                        }
+                        className="rounded bg-neutral-800 px-2 py-0.5 text-[11px] text-neutral-200 hover:bg-neutral-700"
+                      >
+                        + Schedule
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onGoLiveScripture({
+                            book: selectedBook,
+                            chapter: selectedChapter,
+                            verseStart,
+                            verseEnd,
+                            translation,
+                          })
+                        }
+                        className="rounded bg-[#D4AF37] px-2.5 py-0.5 text-[11px] font-bold text-[#24060F] hover:bg-[#e5c14d]"
+                      >
+                        Go Live
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
+                    {chapterVerses.map((v) => {
+                      const inRange = v.verse >= verseStart && v.verse <= verseEnd;
+                      return (
+                        <button
+                          key={v.verse}
+                          type="button"
+                          onClick={(e) => {
+                            if (e.shiftKey) {
+                              const lo = Math.min(verseStart, v.verse);
+                              const hi = Math.max(verseStart, v.verse);
+                              setVerseStart(lo);
+                              setVerseEnd(hi);
+                            } else {
+                              setVerseStart(v.verse);
+                              setVerseEnd(v.verse);
+                            }
+                          }}
+                          onDoubleClick={() =>
+                            onGoLiveScripture({
+                              book: selectedBook,
+                              chapter: selectedChapter,
+                              verseStart: v.verse,
+                              verseEnd: v.verse,
+                              translation,
+                            })
+                          }
+                          className={`flex w-full items-start gap-2 rounded px-2 py-1.5 text-left text-xs transition ${
+                            inRange
+                              ? "bg-[#4A0E1E]/80 text-[#FBF7F0] border border-[#D4AF37]/40"
+                              : "text-neutral-300 hover:bg-neutral-800/80"
+                          }`}
+                        >
+                          <span className="w-5 shrink-0 font-mono text-[11px] font-bold text-[#D4AF37]">
+                            {v.verse}
+                          </span>
+                          <span className="leading-relaxed">{v.text}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* === SONGS TAB === */}
+        {activeTab === "songs" && (
+          <div className="flex h-full flex-col gap-2 overflow-hidden">
+            {editingSong ? (
+              <div className="flex flex-1 flex-col gap-2 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/70 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[#F0D78C]">
+                    {editingSong.id ? "Edit Song" : "New Song / Import Lyrics"}
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingSong(null)}
+                      className="rounded bg-neutral-800 px-2.5 py-1 text-xs text-neutral-300"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveSongForm}
+                      className="rounded bg-[#D4AF37] px-3 py-1 text-xs font-bold text-[#24060F]"
+                    >
+                      Save Song
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    value={editingSong.title}
+                    onChange={(e) => setEditingSong({ ...editingSong, title: e.target.value })}
+                    placeholder="Song Title"
+                    className="rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
+                  />
+                  <input
+                    value={editingSong.author}
+                    onChange={(e) => setEditingSong({ ...editingSong, author: e.target.value })}
+                    placeholder="Author / Artist"
+                    className="rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
+                  />
+                  <input
+                    value={editingSong.copyright}
+                    onChange={(e) => setEditingSong({ ...editingSong, copyright: e.target.value })}
+                    placeholder="Copyright / CCLI #"
+                    className="rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
+                  />
+                </div>
+                <textarea
+                  value={editingSong.lyricsText}
+                  onChange={(e) => setEditingSong({ ...editingSong, lyricsText: e.target.value })}
+                  placeholder={"[Verse 1]\nLine one...\nLine two...\n\n[Chorus]\nChorus lines separated by blank lines become separate slides..."}
+                  className="flex-1 min-h-[100px] rounded border border-neutral-700 bg-neutral-950 p-2.5 font-mono text-xs text-neutral-200 focus:border-[#D4AF37]/60 focus:outline-none"
+                />
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-neutral-500" />
+                    <input
+                      value={songQuery}
+                      onChange={(e) => setSongQuery(e.target.value)}
+                      placeholder="Search songs by title, lyrics, author, or tag..."
+                      className="w-full rounded-lg border border-neutral-800 bg-neutral-900 py-1.5 pl-8 pr-3 text-xs text-white placeholder-neutral-500 focus:border-[#D4AF37]/60 focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingSong({
+                        title: "",
+                        author: "",
+                        copyright: "Jewel City Church Library",
+                        lyricsText: "",
+                      })
+                    }
+                    className="flex items-center gap-1 rounded-lg bg-[#D4AF37] px-3 py-1.5 text-xs font-bold text-[#24060F] hover:bg-[#e5c14d]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    New Song
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto space-y-1 pr-1">
+                  {filteredSongs.map((song) => (
+                    <div
+                      key={song.id}
+                      className="flex items-center justify-between rounded-lg border border-neutral-800/80 bg-neutral-900/60 px-3 py-2 hover:border-[#D4AF37]/40"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold text-neutral-100">
+                          {song.title}
+                        </div>
+                        <div className="truncate text-[11px] text-neutral-400">
+                          {song.author} • {song.sections.length} slides • {song.copyright}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingSong({
+                              id: song.id,
+                              title: song.title,
+                              author: song.author,
+                              copyright: song.copyright,
+                              lyricsText: song.sections
+                                .map((s) => `[${s.label}]\n${s.lines}`)
+                                .join("\n\n"),
+                            })
+                          }
+                          className="rounded bg-neutral-800 px-2 py-1 text-[11px] text-neutral-300 hover:bg-neutral-700"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onAddSongToSchedule(song)}
+                          className="rounded bg-neutral-800 px-2 py-1 text-[11px] text-neutral-200 hover:bg-neutral-700"
+                        >
+                          + Sched
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onGoLiveSong(song)}
+                          className="rounded bg-[#D4AF37] px-2.5 py-1 text-[11px] font-bold text-[#24060F]"
+                        >
+                          Live
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteSong(song.id)}
+                          title="Delete song"
+                          className="rounded p-1 text-neutral-500 hover:bg-red-950/60 hover:text-red-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* === MEDIA TAB === */}
+        {activeTab === "media" && (
+          <div className="flex h-full flex-col gap-2 overflow-hidden">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-neutral-400">
+                Local images &amp; motion video backgrounds (100% offline).
+              </span>
+              <label className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#D4AF37] px-3 py-1.5 text-xs font-bold text-[#24060F] hover:bg-[#e5c14d]">
+                <Upload className="h-3.5 w-3.5" />
+                Import Media
+                <input
+                  type="file"
+                  accept="image/*,video/*"
+                  multiple
+                  onChange={handleMediaFileUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {media.length === 0 ? (
+              <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-neutral-800 text-xs text-neutral-500">
+                No media imported yet. Click "Import Media" to add sermon slides, church graphics, or motion loops.
+              </div>
+            ) : (
+              <div className="grid flex-1 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 overflow-y-auto pr-1">
+                {media.map((asset) => (
+                  <div
+                    key={asset.id}
+                    className="group relative flex flex-col overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900"
+                  >
+                    <div className="aspect-video w-full bg-black overflow-hidden">
+                      {asset.kind === "video" ? (
+                        <video src={asset.src} muted className="h-full w-full object-cover" />
+                      ) : (
+                        <img src={asset.src} alt={asset.name} className="h-full w-full object-cover" />
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-1 px-2 py-1.5">
+                      <span className="truncate text-[11px] text-neutral-300">{asset.name}</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onAddMediaToSchedule(asset)}
+                          className="rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] text-neutral-200"
+                        >
+                          +
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onGoLiveMedia(asset)}
+                          className="rounded bg-[#D4AF37] px-1.5 py-0.5 text-[10px] font-bold text-[#24060F]"
+                        >
+                          Live
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteMedia(asset.id)}
+                          className="text-neutral-500 hover:text-red-400"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* === THEMES TAB === */}
+        {activeTab === "themes" && activeTheme && (
+          <div className="grid h-full grid-cols-12 gap-3 overflow-hidden">
+            <div className="col-span-4 space-y-1.5 overflow-y-auto pr-1">
+              {themes.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => onSelectDefaultTheme(t.id)}
+                  className={`flex w-full items-center gap-2.5 rounded-lg border p-2 text-left transition ${
+                    t.id === activeThemeId
+                      ? "border-[#D4AF37] bg-[#4A0E1E]/40"
+                      : "border-neutral-800 bg-neutral-900/60 hover:border-neutral-700"
+                  }`}
+                >
+                  <div
+                    className="h-8 w-12 shrink-0 rounded border border-white/15"
+                    style={{
+                      background: `linear-gradient(${t.background.angleDeg ?? 145}deg, ${t.background.colorStart}, ${t.background.colorEnd ?? t.background.colorStart})`,
+                    }}
+                  />
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold text-neutral-100">{t.name}</div>
+                    <div className="text-[10px] text-neutral-400">
+                      {t.id === activeThemeId ? "Active Factory Theme" : "Click to activate"}
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            <div className="col-span-8 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/50 p-3 space-y-3 text-xs">
+              <div className="font-semibold text-[#F0D78C]">
+                Customize Active Theme: {activeTheme.name}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] text-neutral-400">BG Start</span>
+                  <input
+                    type="color"
+                    value={activeTheme.background.colorStart}
+                    onChange={(e) =>
+                      onUpdateTheme({
+                        ...activeTheme,
+                        background: { ...activeTheme.background, colorStart: e.target.value },
+                        updatedAt: new Date().toISOString(),
+                      })
+                    }
+                    className="h-8 w-full cursor-pointer rounded bg-transparent"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] text-neutral-400">BG End</span>
+                  <input
+                    type="color"
+                    value={activeTheme.background.colorEnd ?? "#1B050B"}
+                    onChange={(e) =>
+                      onUpdateTheme({
+                        ...activeTheme,
+                        background: { ...activeTheme.background, colorEnd: e.target.value },
+                        updatedAt: new Date().toISOString(),
+                      })
+                    }
+                    className="h-8 w-full cursor-pointer rounded bg-transparent"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] text-neutral-400">Text Color</span>
+                  <input
+                    type="color"
+                    value={activeTheme.scripture.textColor}
+                    onChange={(e) =>
+                      onUpdateTheme({
+                        ...activeTheme,
+                        song: { ...activeTheme.song, textColor: e.target.value },
+                        scripture: { ...activeTheme.scripture, textColor: e.target.value },
+                        slide: { ...activeTheme.slide, textColor: e.target.value },
+                        updatedAt: new Date().toISOString(),
+                      })
+                    }
+                    className="h-8 w-full cursor-pointer rounded bg-transparent"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] text-neutral-400">Accent Gold</span>
+                  <input
+                    type="color"
+                    value={activeTheme.scripture.accentColor}
+                    onChange={(e) =>
+                      onUpdateTheme({
+                        ...activeTheme,
+                        song: { ...activeTheme.song, accentColor: e.target.value },
+                        scripture: { ...activeTheme.scripture, accentColor: e.target.value },
+                        slide: { ...activeTheme.slide, accentColor: e.target.value },
+                        updatedAt: new Date().toISOString(),
+                      })
+                    }
+                    className="h-8 w-full cursor-pointer rounded bg-transparent"
+                  />
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] text-neutral-400">
+                    Scripture Font Size ({activeTheme.scripture.fontSizePx}px)
+                  </span>
+                  <input
+                    type="range"
+                    min={32}
+                    max={68}
+                    value={activeTheme.scripture.fontSizePx}
+                    onChange={(e) =>
+                      onUpdateTheme({
+                        ...activeTheme,
+                        scripture: {
+                          ...activeTheme.scripture,
+                          fontSizePx: Number(e.target.value),
+                        },
+                        updatedAt: new Date().toISOString(),
+                      })
+                    }
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] text-neutral-400">
+                    Song Font Size ({activeTheme.song.fontSizePx}px)
+                  </span>
+                  <input
+                    type="range"
+                    min={36}
+                    max={72}
+                    value={activeTheme.song.fontSizePx}
+                    onChange={(e) =>
+                      onUpdateTheme({
+                        ...activeTheme,
+                        song: { ...activeTheme.song, fontSizePx: Number(e.target.value) },
+                        updatedAt: new Date().toISOString(),
+                      })
+                    }
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* === ALERTS & STAGE TAB === */}
+        {activeTab === "alerts" && (
+          <div className="grid h-full grid-cols-12 gap-3 overflow-y-auto">
+            {/* Congregation Urgent Alert */}
+            <div className="col-span-12 md:col-span-5 rounded-lg border border-neutral-800 bg-neutral-900/60 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[#F0D78C]">
+                  Urgent Congregation Alert (All Screens)
+                </span>
+                {congregationAlert && (
+                  <button
+                    type="button"
+                    onClick={() => onSetCongregationAlert(null)}
+                    className="rounded bg-red-900/60 px-2 py-0.5 text-[11px] text-red-200 hover:bg-red-800"
+                  >
+                    Clear Alert
+                  </button>
+                )}
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  value={alertInput}
+                  onChange={(e) => setAlertInput(e.target.value)}
+                  placeholder="e.g., Black Corolla GMB-214-AA blocking gate..."
+                  className="flex-1 rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
+                />
+                <select
+                  value={alertSeverity}
+                  onChange={(e) => setAlertSeverity(e.target.value as "urgent" | "info")}
+                  className="rounded border border-neutral-700 bg-neutral-950 px-2 text-xs text-neutral-200"
+                >
+                  <option value="urgent">Urgent</option>
+                  <option value="info">Info</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!alertInput.trim()) return;
+                    onSetCongregationAlert({
+                      id: crypto.randomUUID(),
+                      message: alertInput.trim(),
+                      severity: alertSeverity,
+                      createdAt: new Date().toISOString(),
+                    });
+                    setAlertInput("");
+                  }}
+                  className="flex items-center gap-1 rounded bg-[#D4AF37] px-2.5 py-1.5 text-xs font-bold text-[#24060F]"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  Push
+                </button>
+              </div>
+              {congregationAlert && (
+                <div className="rounded bg-[#4A0E1E]/70 px-2.5 py-1.5 text-xs text-[#FBF7F0]">
+                  Active: {congregationAlert.message}
+                </div>
+              )}
+            </div>
+
+            {/* Stage-Only Preacher Note */}
+            <div className="col-span-12 md:col-span-4 rounded-lg border border-neutral-800 bg-neutral-900/60 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-neutral-200">
+                  Stage Display Note (Preacher Only)
+                </span>
+                {stageNote && (
+                  <button
+                    type="button"
+                    onClick={() => onSetStageNote(null)}
+                    className="rounded bg-neutral-800 px-2 py-0.5 text-[11px] text-neutral-300"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  value={stageNoteInput}
+                  onChange={(e) => setStageNoteInput(e.target.value)}
+                  placeholder='e.g., "5 minutes remaining"'
+                  className="flex-1 rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!stageNoteInput.trim()) return;
+                    onSetStageNote({
+                      id: crypto.randomUUID(),
+                      message: stageNoteInput.trim(),
+                      createdAt: new Date().toISOString(),
+                    });
+                    setStageNoteInput("");
+                  }}
+                  className="rounded bg-neutral-100 px-2.5 py-1.5 text-xs font-bold text-neutral-950"
+                >
+                  Send
+                </button>
+              </div>
+              {stageNote && (
+                <div className="rounded bg-neutral-800 px-2.5 py-1.5 text-xs text-[#F0D78C]">
+                  On Stage: {stageNote.message}
+                </div>
+              )}
+            </div>
+
+            {/* Stage Countdown Timer */}
+            <div className="col-span-12 md:col-span-3 rounded-lg border border-neutral-800 bg-neutral-900/60 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1 text-xs font-semibold text-neutral-200">
+                  <Timer className="h-3.5 w-3.5 text-[#D4AF37]" />
+                  Stage Timer
+                </span>
+                {stageTimer && (
+                  <button
+                    type="button"
+                    onClick={() => onSetStageTimer(null)}
+                    className="rounded bg-neutral-800 px-2 py-0.5 text-[11px] text-neutral-300"
+                  >
+                    Stop
+                  </button>
+                )}
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  value={timerLabel}
+                  onChange={(e) => setTimerLabel(e.target.value)}
+                  className="w-24 rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-white"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  max={180}
+                  value={timerMinutes}
+                  onChange={(e) => setTimerMinutes(Number(e.target.value))}
+                  className="w-16 rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSetStageTimer({
+                      label: timerLabel || "Timer",
+                      targetEpochMs: Date.now() + timerMinutes * 60_000,
+                      running: true,
+                    })
+                  }
+                  className="flex-1 rounded bg-[#D4AF37] px-2 py-1 text-xs font-bold text-[#24060F]"
+                >
+                  Start
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* === PIPELINE (MODULE 1 PHASE 2 LIVE SCRIPTURE AGENT) === */}
+        {activeTab === "pipeline" && (
+          <PipelinePanel
+            settings={pipelineSettings}
+            onUpdateSettings={onUpdatePipelineSettings}
+            isListening={isListening}
+            statusMessage={pipelineStatusMsg}
+            activeEngineLabel={activeEngineLabel}
+            telemetry={telemetry}
+            transcripts={transcripts}
+            auditLog={auditLog}
+            onToggleListening={onToggleListening}
+            onSimulateTranscript={onSimulateTranscript}
+          />
+        )}
+
+        {/* === AGENTIC STUDIO (MODULE 3: LYRICS, VOICE, SERMON-TO-SLIDES, ARCHIVE & OBS) === */}
+        {activeTab === "agentic" && (
+          <AgenticPanel
+            geminiApiKey={pipelineSettings.geminiApiKey}
+            translation={translation}
+            activeServiceType={activeServiceType}
+            lyricFollowMode={lyricFollowMode}
+            onLyricFollowModeChange={onLyricFollowModeChange}
+            voiceCommandsEnabled={voiceCommandsEnabled}
+            onVoiceCommandsEnabledChange={onVoiceCommandsEnabledChange}
+            voiceRequireWake={voiceRequireWake}
+            onVoiceRequireWakeChange={onVoiceRequireWakeChange}
+            voiceCommandLog={voiceCommandLog}
+            sessionTranscriptText={sessionTranscriptText}
+            sessionProjectedRefs={sessionProjectedRefs}
+            sermonArchives={sermonArchives}
+            onSaveArchive={onSaveArchive}
+            onDeleteArchive={onDeleteArchive}
+            onAddItemsToSchedule={onAddItemsToSchedule}
+          />
+        )}
+      </div>
+    </div>
+  );
+};

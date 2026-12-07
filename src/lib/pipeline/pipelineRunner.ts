@@ -1,0 +1,259 @@
+import { VerseDetectionEvent } from "../../types/domain";
+import { detectScripturePassA } from "../bibleParser";
+import { JEWEL_CITY_TRANSLATION_CATALOG } from "../bibleCatalog";
+import { isTauriRuntime } from "../tauriBridge";
+import { AudioSignalTelemetry, IDLE_TELEMETRY, MixerAudioCapture } from "./audioCapture";
+import { detectScripturePassBGemini, PassBOptions } from "./passBGemini";
+import { PipelineSettings } from "./pipelineSettings";
+import {
+  createSttEngine,
+  OfflineWhisperEngine,
+  TranscriptionEnginePlugin,
+  TranscriptSegment,
+} from "./transcriptionEngines";
+import { listen, UnlistenFn } from "@tauri-apps/api/event";
+
+export interface DetectionResultWithLatency {
+  detection: VerseDetectionEvent;
+  latencyMs: number;
+}
+
+export interface PipelineRunnerCallbacks {
+  onTelemetry: (telemetry: AudioSignalTelemetry) => void;
+  onTranscript: (segment: TranscriptSegment) => void;
+  onDetection: (result: DetectionResultWithLatency) => void;
+  onStatus: (message: string, isRunning: boolean, activeEngineLabel: string) => void;
+}
+
+export interface PipelineRunnerDeps {
+  passBDetector?: (options: PassBOptions) => Promise<VerseDetectionEvent | null>;
+  isOnline?: () => boolean;
+}
+
+const DEDUPE_COOLDOWN_MS = 15_000;
+const ROLLING_WINDOW_MAX_SEGMENTS = 6;
+
+/**
+ * Module 1 Pipeline Coordinator:
+ * Capture -> Transcribe (with automatic offline failover) ->
+ * Detect (Pass A offline sub-second + Pass B online translation-aware Gemini) ->
+ * Deduplicated VerseDetectionEvent with latency telemetry.
+ */
+export class PipelineRunner {
+  private capture = new MixerAudioCapture();
+  private engine: TranscriptionEnginePlugin | null = null;
+  private unlistenNativeTelemetry: UnlistenFn | null = null;
+  private running = false;
+  private settings: PipelineSettings;
+  private callbacks: PipelineRunnerCallbacks;
+  private deps: PipelineRunnerDeps;
+
+  private rollingFinalSegments: string[] = [];
+  private recentDetections = new Map<string, number>();
+  private passBInFlight = false;
+
+  constructor(
+    initialSettings: PipelineSettings,
+    callbacks: PipelineRunnerCallbacks,
+    deps: PipelineRunnerDeps = {}
+  ) {
+    this.settings = initialSettings;
+    this.callbacks = callbacks;
+    this.deps = deps;
+  }
+
+  updateSettings(next: PipelineSettings): void {
+    this.settings = next;
+    this.capture.setGain(next.inputGain);
+  }
+
+  isRunning(): boolean {
+    return this.running;
+  }
+
+  async start(settings: PipelineSettings): Promise<void> {
+    await this.stop();
+    this.settings = settings;
+    this.running = true;
+    this.rollingFinalSegments = [];
+
+    const chosenEngine = createSttEngine(settings.sttMode);
+    await this.startWithEngine(chosenEngine);
+  }
+
+  private async startWithEngine(engine: TranscriptionEnginePlugin): Promise<void> {
+    this.engine = engine;
+    this.callbacks.onStatus(`Starting ${engine.label}...`, true, engine.label);
+
+    const engineCallbacks = {
+      onTranscript: (seg: TranscriptSegment) => {
+        this.callbacks.onTranscript(seg);
+        void this.evaluateTranscript(seg);
+      },
+      onStatus: (msg: string) => {
+        this.callbacks.onStatus(msg, this.running, engine.label);
+      },
+      onFailoverNeeded: (reason: string) => {
+        if (!this.running || engine.isOffline) return;
+        this.callbacks.onStatus(reason, true, "Offline Whisper (Failover)");
+        void this.failoverToOffline();
+      },
+    };
+
+    try {
+      // In Tauri native Whisper mode, Rust owns WASAPI capture & emits pipeline://telemetry
+      if (isTauriRuntime() && engine.id === "offline_whisper") {
+        this.unlistenNativeTelemetry = await listen<{
+          device_name: string;
+          rms_db: number;
+          peak_db: number;
+          status: AudioSignalTelemetry["status"];
+          speech_active: boolean;
+        }>("pipeline://telemetry", (ev) => {
+          this.callbacks.onTelemetry({
+            deviceName: ev.payload.device_name,
+            rmsDb: ev.payload.rms_db,
+            peakDb: ev.payload.peak_db,
+            status: ev.payload.status,
+            speechActive: ev.payload.speech_active,
+          });
+        });
+        await engine.start(this.settings, engineCallbacks);
+        return;
+      }
+
+      // Start Web Audio mixer capture for live dBFS meter + 16 kHz PCM feed to online engines
+      await this.capture.start({
+        deviceId: this.settings.selectedAudioDeviceId || undefined,
+        gain: this.settings.inputGain,
+        onTelemetry: (t) => this.callbacks.onTelemetry(t),
+        onPcm16Chunk: (pcm, rate, speechActive) => {
+          this.engine?.pushAudioPcm16?.(pcm, rate, speechActive);
+        },
+      });
+
+      await engine.start(this.settings, engineCallbacks);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to start audio pipeline";
+      this.running = false;
+      this.callbacks.onTelemetry(IDLE_TELEMETRY);
+      this.callbacks.onStatus(`Stopped: ${msg}`, false, "Idle");
+    }
+  }
+
+  private async failoverToOffline(): Promise<void> {
+    if (this.engine) {
+      await this.engine.stop().catch(() => {});
+    }
+    const offline = new OfflineWhisperEngine();
+    this.engine = offline;
+    await offline.start(this.settings, {
+      onTranscript: (seg) => {
+        this.callbacks.onTranscript(seg);
+        void this.evaluateTranscript(seg);
+      },
+      onStatus: (msg) => this.callbacks.onStatus(msg, this.running, offline.label),
+      onFailoverNeeded: () => {},
+    });
+  }
+
+  async stop(): Promise<void> {
+    this.running = false;
+    if (this.unlistenNativeTelemetry) {
+      this.unlistenNativeTelemetry();
+      this.unlistenNativeTelemetry = null;
+    }
+    if (this.engine) {
+      await this.engine.stop().catch(() => {});
+      this.engine = null;
+    }
+    await this.capture.stop().catch(() => {});
+    this.callbacks.onTelemetry(IDLE_TELEMETRY);
+    this.callbacks.onStatus("Pipeline idle (manual & Pass A simulator ready)", false, "Idle");
+  }
+
+  /**
+   * Unified entry point used by BOTH live audio transcription and the Booth Transcript Simulator.
+   * Runs Pass A immediately (<50ms offline), and if no explicit citation is found on a finalized
+   * chunk, triggers Pass B (online Gemini translation-aware uncited scripture detection).
+   */
+  async evaluateTranscript(segment: TranscriptSegment): Promise<DetectionResultWithLatency | null> {
+    const t0 = performance.now();
+
+    // 1. Pass A: Offline sub-second reference matcher (runs on both interim and final segments)
+    const passA = detectScripturePassA(segment.text);
+    if (passA) {
+      const emitted = this.tryEmitDetection(passA, Math.max(1, Math.round(performance.now() - t0)));
+      if (emitted) return emitted;
+      return null;
+    }
+
+    // 2. Maintain rolling window of finalized sermon speech for Pass B
+    if (!segment.isFinal) return null;
+
+    this.rollingFinalSegments.push(segment.text.trim());
+    if (this.rollingFinalSegments.length > ROLLING_WINDOW_MAX_SEGMENTS) {
+      this.rollingFinalSegments.shift();
+    }
+
+    const online = this.deps.isOnline
+      ? this.deps.isOnline()
+      : typeof navigator !== "undefined"
+      ? navigator.onLine
+      : true;
+
+    if (
+      !this.settings.passBEnabled ||
+      !online ||
+      !this.settings.geminiApiKey.trim() ||
+      this.passBInFlight
+    ) {
+      return null;
+    }
+
+    const windowText = this.rollingFinalSegments.join(" ").trim();
+    if (windowText.split(/\s+/).length < 5) return null;
+
+    this.passBInFlight = true;
+    try {
+      const detector = this.deps.passBDetector ?? detectScripturePassBGemini;
+      const passB = await detector({
+        apiKey: this.settings.geminiApiKey,
+        transcriptWindow: windowText,
+        configuredTranslations: JEWEL_CITY_TRANSLATION_CATALOG.map((t) => `${t.code} (${t.name})`),
+        confidenceThreshold: this.settings.passBConfidenceThreshold,
+      });
+
+      if (passB) {
+        return this.tryEmitDetection(passB, Math.max(1, Math.round(performance.now() - t0)));
+      }
+      return null;
+    } finally {
+      this.passBInFlight = false;
+    }
+  }
+
+  private tryEmitDetection(
+    detection: VerseDetectionEvent,
+    latencyMs: number
+  ): DetectionResultWithLatency | null {
+    const key = `${detection.book}:${detection.chapter}:${detection.verseStart}-${detection.verseEnd}`;
+    const now = Date.now();
+    const lastSeen = this.recentDetections.get(key);
+    if (lastSeen && now - lastSeen < DEDUPE_COOLDOWN_MS) {
+      return null;
+    }
+    this.recentDetections.set(key, now);
+
+    // Prune stale keys periodically
+    if (this.recentDetections.size > 50) {
+      for (const [k, ts] of this.recentDetections.entries()) {
+        if (now - ts > DEDUPE_COOLDOWN_MS * 2) this.recentDetections.delete(k);
+      }
+    }
+
+    const result: DetectionResultWithLatency = { detection, latencyMs };
+    this.callbacks.onDetection(result);
+    return result;
+  }
+}

@@ -1,0 +1,129 @@
+import { invoke } from "@tauri-apps/api/core";
+import { AuditLogEntry, DisplayInfo, RemoteServerInfo } from "../types/domain";
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export async function tauriListDisplays(): Promise<DisplayInfo[]> {
+  if (!isTauriRuntime()) {
+    return [
+      {
+        index: 0,
+        name: "Primary Display (Browser Preview)",
+        x: 0,
+        y: 0,
+        width: window.screen.width,
+        height: window.screen.height,
+        scale_factor: window.devicePixelRatio || 1,
+        is_primary: true,
+      },
+    ];
+  }
+  return invoke<DisplayInfo[]>("displays_list");
+}
+
+export async function tauriOpenDisplay(
+  kind: "output" | "stage" | "obs",
+  monitorIndex?: number,
+  fullscreen = true
+): Promise<boolean> {
+  if (isTauriRuntime()) {
+    return invoke<boolean>("display_open", {
+      kind,
+      monitorIndex: monitorIndex ?? null,
+      fullscreen,
+    });
+  }
+
+  // Browser dev preview fallback: open dedicated synchronized pop-out window
+  const url = `${window.location.origin}${window.location.pathname}?view=${kind}`;
+  const title =
+    kind === "output"
+      ? "Jewel City Live — Main Output"
+      : kind === "stage"
+      ? "Jewel City Live — Stage Display"
+      : "Jewel City Live — OBS Lower Thirds";
+  const win = window.open(url, `jcl-${kind}`, "width=1280,height=720,noopener=false");
+  if (win) {
+    win.document.title = title;
+    return true;
+  }
+  return false;
+}
+
+export async function tauriCloseDisplay(kind: "output" | "stage"): Promise<boolean> {
+  if (isTauriRuntime()) {
+    return invoke<boolean>("display_close", { kind });
+  }
+  return false;
+}
+
+export async function tauriGetBusPort(): Promise<number> {
+  if (isTauriRuntime()) {
+    return invoke<number>("bus_port");
+  }
+  return 17890;
+}
+
+export async function tauriPublishBusEvent(event: unknown): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke("bus_publish", { event });
+  }
+}
+
+export async function tauriDbGetCollection<T>(namespace: string): Promise<T[] | null> {
+  if (!isTauriRuntime()) return null;
+  const rows = await invoke<string[]>("db_get_collection", { namespace });
+  return rows.map((r) => JSON.parse(r) as T);
+}
+
+export async function tauriDbUpsert(
+  namespace: string,
+  key: string,
+  value: unknown
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("db_upsert_item", {
+    namespace,
+    key,
+    valueJson: JSON.stringify(value),
+  });
+}
+
+export async function tauriDbDelete(namespace: string, key: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("db_delete_item", { namespace, key });
+}
+
+export async function tauriAppendAudit(entry: AuditLogEntry): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("audit_append", {
+    entry: {
+      id: entry.id,
+      timestamp: entry.timestamp,
+      transcript_snippet: entry.transcriptSnippet,
+      reference: entry.reference,
+      pass: entry.pass,
+      confidence: entry.confidence,
+      action: entry.action,
+      latency_ms: entry.latencyMs,
+    },
+  });
+}
+
+export async function tauriGetRemoteInfo(): Promise<RemoteServerInfo | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<RemoteServerInfo>("remote_get_info");
+  } catch {
+    return null;
+  }
+}
+
+export async function tauriBackupDatabase(destinationPath: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error("SQLite .db backup is available inside the native Windows Tauri app.");
+  }
+  return invoke<string>("db_backup", { destinationPath });
+}

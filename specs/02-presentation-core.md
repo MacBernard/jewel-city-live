@@ -1,0 +1,85 @@
+# Spec 02 — Module 2: The Presentation Core
+
+> **Design Principle:** Zero cloud dependency, zero account requirement, muscle memory familiar to EasyWorship operators, rock-solid for a 5-hour Sunday service.
+
+---
+
+## 1. Core Feature Specifications
+
+### 1.1 Song Library
+- **Fields:** `id`, `title`, `author`, `copyright`, `ccli_number`, `tags[]`, `default_theme_id`, `sections[]` (`Verse 1`, `Chorus`, `Pre-Chorus`, `Bridge`, `Tag`, `Ending`), `created_at`, `updated_at`.
+- **Capabilities:**
+  - Instant full-text search across title, author, lyrics, and tags.
+  - Visual section editor with automatic stanza splitting (blank-line or `[Chorus]` header detection).
+  - Plain-text / `.txt` / `.usr` / OpenLyrics bulk import so Jewel City's existing EasyWorship song catalog migrates smoothly.
+  - One-click add to Schedule or direct Go Live.
+
+### 1.2 Schedule Builder
+- **Ordered Service Queue:** Mixed list of `song`, `scripture`, `slide` (custom text/announcement), and `media` items.
+- **Operations:** Drag-and-drop reorder, duplicate item, remove, live highlight indicator, preview-before-live.
+- **Templates:** Save, load, and duplicate weekly templates:
+  - *Sunday 8:30 AM Service*
+  - *Monday School of the Spirit*
+  - *Wednesday Revelation Hour*
+  - *Friday Prayer Meeting*
+- **Crash & Power-Flicker Recovery:** Every schedule edit and active-item pointer persists immediately to SQLite so a sudden power cut restarts straight into the exact service schedule.
+
+### 1.3 Scripture Browser & EasyWorship Quick-Find (Locked Dec 6, 2026)
+- **EasyWorship Exact Quick-Find Flow:** One focused keyboard-first input available directly inside both the **Scripture Browser** and the **`Ctrl+K` Quick Jump** box:
+  - **`Book` mode:** Typing letters autocompletes the canonical book live (`"gen"` → `Genesis`, `"1 co"` → `1 Corinthians`, `"ps"` → `Psalms`). Pressing **`Space`** accepts the book and advances to `Chapter` mode.
+  - **`Chapter` mode:** Typing digits selects the chapter (clamped/validated against the book's chapter count). Pressing **`Space`** (or `:`) accepts the chapter and advances to `Verse` mode.
+  - **`Verse` mode:** Typing digits selects the verse (or range e.g. `4-7`), showing live verse text. Pressing **`Enter`** projects Live immediately.
+  - **Controls:** A visible `Book / Chapter / Verse` mode indicator shows the active stage; **`Backspace`** on an empty stage steps back a level (`Verse` → `Chapter` → `Book`); **`Escape`** clears back to `Book` mode.
+  - The mouse picker (Book list, Chapter grid, Verse list) stays right alongside it, synchronized to the exact same state.
+- **Keyword Search:** Instant offline search across all bundled/cached Bible translations.
+- **Full Jewel City Translation Set (Locked Dec 6, 2026):**
+  - **Confirmed English:** KJV, The Passion Translation (TPT), Amplified (AMP), The Message (MSG), NIV, New Living Translation (NLT), Easy-to-Read (ERV), American Standard Version (ASV), Bible in Basic English (BBE).
+  - **Confirmed Nigerian Languages:** **Hausa, Yoruba, Igbo, Nigerian Pidgin** (first-class alongside English).
+  - **Recommended Additions:** NKJV, ESV, NASB, World English Bible (WEB), NET Bible (NET).
+  - **Bundling & Licensing:** Public-domain texts (KJV, ASV, BBE, WEB, plus rights-verified public-domain Hausa/Yoruba/Igbo editions) bundle offline with the installer. Copyrighted translations fetch and cache locally through a licensed Bible text provider (API.Bible) using church-configured API keys or church-provided local JSON packs.
+- **One-Keystroke Translation Switching (`T`):** Switch live projected scripture between installed translations instantly without losing verse position.
+- **Navigation:** Live `Next Verse` / `Previous Verse` stepping while projecting scripture without leaving the slide deck.
+
+### 1.4 Media Library
+- Local media directory (`%APPDATA%\JewelCityLive\media` or user-configured folder) indexed in SQLite.
+- Supports images (PNG, JPG, WebP) and motion video backgrounds (MP4, WebM) organized into folders (`Motion Loops`, `Sermon Series`, `Announcements`, `Church Branding`).
+- Preview thumbnails, one-click Go Live, or assign as slide/theme background.
+
+### 1.5 Jewel City Theme Engine
+- Themes stored as clean JSON objects in SQLite (exportable/importable).
+- Per-slide-type styling (`song`, `scripture`, `slide`, `announcement`):
+  - Font family, size, weight, text shadow/outline
+  - Text color, accent color, reference badge color
+  - Alignment (left/center/right, vertical top/middle/bottom), safe-area margins
+  - Background (solid, gradient, image, or motion video loop + overlay scrim opacity)
+- **Factory Default Theme — *Jewel City Royal*:**
+  - Deep Maroon (`#4A0E1E` → `#260710`), Warm Cream text (`#FBF7F0`), Royal Gold accents (`#D4AF37`), crisp high-contrast serif/sans typography readable from the back row of the hall.
+
+### 1.6 Multi-Monitor Output Engine & Stage Display
+- **Booth Topology (v1):** Single booth PC with multi-monitor output:
+  - **Operator Window:** Control deck on the primary monitor.
+  - **Main Output Window:** Borderless fullscreen window targeting the selected projector/LED display (`1920x1080` or native resolution) with smooth crossfade transitions.
+  - **Stage Display Window:** Second borderless fullscreen window for the preacher/worship team displaying:
+    - Large current slide text + active scripture reference
+    - Next slide preview (dimmed/boxed)
+    - Live digital clock + optional service countdown timer
+    - Stage-only operator message / urgent alert banner
+- **Fast-Follow (Phase 3):** OBS Alpha-Channel / Lower-Thirds browser source served directly from the local event-bus HTTP/WebSocket endpoint.
+
+### 1.7 Operator Deck & Keyboard-First Controls
+- Dual-pane **Preview** (left) + **Live Output** (right) monitors, slide grid, schedule sidebar, library dock.
+- **Core Keyboard Shortcuts:**
+  - `Right` / `Space` / `Down`: Next slide (or next verse when on Scripture)
+  - `Left` / `Up`: Previous slide (or previous verse)
+  - `Enter`: Send Preview item to Live
+  - `B` or `F1`: Black screen toggle
+  - `C` or `F2`: Clear text (keep background)
+  - `L` or `F3`: Show Church Logo screen (Jewel City branding)
+  - `Esc`: Clear active alert or clear text
+  - `Ctrl+K`: Instant Scripture / Song quick-jump overlay
+  - `F5`: Toggle Main Output fullscreen window
+  - `F6`: Toggle Stage Display fullscreen window
+
+### 1.8 Announcements & Urgent Alerts
+- **Announcement Loops:** Timed auto-advancing slide groups (pre-service / post-service loops).
+- **Urgent Alert Broadcast:** One-click ticker/banner (e.g., *"Black Toyota Camry ABC-123-XY blocking the exit"*, *"Nursery parent #14 needed"*) pushed instantaneously over the event bus to **Main Output** and **Stage Display** simultaneously, with optional auto-clear timer.

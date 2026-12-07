@@ -1,0 +1,258 @@
+import React from "react";
+import { AlertBanner, OutputMode, RenderedSlide, ThemeStyleRule } from "../types/domain";
+import { JEWEL_CITY_ROYAL_THEME } from "../lib/storage";
+
+interface SlideCanvasProps {
+  slide: RenderedSlide | null;
+  mode: OutputMode;
+  alert?: AlertBanner | null;
+  scale?: "thumbnail" | "monitor" | "fullscreen";
+  className?: string;
+}
+
+export const SlideCanvas: React.FC<SlideCanvasProps> = ({
+  slide,
+  mode,
+  alert,
+  scale = "monitor",
+  className = "",
+}) => {
+  const theme = slide?.theme ?? JEWEL_CITY_ROYAL_THEME;
+
+  // Font scaling relative to canvas size so thumbnails, monitors, and 1080p fullscreen match proportions
+  const scaleFactor = scale === "fullscreen" ? 1 : scale === "monitor" ? 0.34 : 0.17;
+
+  const getRule = (): ThemeStyleRule => {
+    if (!slide) return theme.slide;
+    switch (slide.kind) {
+      case "song":
+        return theme.song;
+      case "scripture":
+        return theme.scripture;
+      case "announcement":
+        return theme.announcement;
+      default:
+        return theme.slide;
+    }
+  };
+
+  const rule = getRule();
+
+  const backgroundStyle = (): React.CSSProperties => {
+    if (mode === "black") {
+      return { backgroundColor: "#000000" };
+    }
+    if (mode === "logo") {
+      return {
+        background: "radial-gradient(circle at 50% 38%, #65142B 0%, #370917 55%, #160309 100%)",
+      };
+    }
+    const bg = theme.background;
+    if (bg.kind === "solid") {
+      return { backgroundColor: bg.colorStart };
+    }
+    if (bg.kind === "image" && bg.mediaSrc) {
+      return {
+        backgroundImage: `url(${bg.mediaSrc})`,
+        backgroundSize: "cover",
+        backgroundPosition: "center",
+      };
+    }
+    return {
+      background: `linear-gradient(${bg.angleDeg ?? 145}deg, ${bg.colorStart} 0%, ${bg.colorEnd ?? "#1B050B"} 100%)`,
+    };
+  };
+
+  const justifyContent =
+    rule.verticalAlign === "top"
+      ? "flex-start"
+      : rule.verticalAlign === "bottom"
+      ? "flex-end"
+      : "center";
+
+  const textAlign = rule.align;
+
+  // Adapt body font size subtly for very long scriptures so nothing ever overflows
+  const bodyLength = slide?.body?.length ?? 0;
+  const lengthAdjustment =
+    slide?.kind === "scripture"
+      ? bodyLength > 260
+        ? 0.78
+        : bodyLength > 180
+        ? 0.88
+        : 1
+      : bodyLength > 220
+      ? 0.84
+      : 1;
+
+  const computedBodySize = Math.max(9, Math.round(rule.fontSizePx * scaleFactor * lengthAdjustment));
+  const computedHeadingSize = Math.max(10, Math.round(rule.fontSizePx * 0.62 * scaleFactor));
+  const computedFooterSize = Math.max(8, Math.round(rule.fontSizePx * 0.44 * scaleFactor));
+
+  return (
+    <div
+      className={`relative aspect-video w-full overflow-hidden select-none ${className}`}
+      style={backgroundStyle()}
+    >
+      {/* Background Video if theme uses video */}
+      {mode !== "black" && mode !== "logo" && theme.background.kind === "video" && theme.background.mediaSrc && (
+        <video
+          src={theme.background.mediaSrc}
+          autoPlay
+          loop
+          muted
+          playsInline
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+      )}
+
+      {/* Subtle Jewel City ornamental corner glow on gradient backgrounds */}
+      {mode !== "black" && mode !== "logo" && theme.background.kind === "gradient" && (
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(ellipse at 50% 0%, rgba(212,175,55,0.14) 0%, transparent 58%)",
+          }}
+        />
+      )}
+
+      {/* Scrim overlay */}
+      {mode !== "black" && mode !== "logo" && theme.background.scrimOpacity > 0 && (
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{ backgroundColor: `rgba(0, 0, 0, ${theme.background.scrimOpacity})` }}
+        />
+      )}
+
+      {/* Media Slide (Full-bleed image or video) */}
+      {mode === "live" && slide?.kind === "media" && slide.mediaSrc && (
+        slide.mediaKind === "video" ? (
+          <video
+            src={slide.mediaSrc}
+            autoPlay
+            loop
+            muted={scale !== "fullscreen"}
+            playsInline
+            className="absolute inset-0 h-full w-full object-contain bg-black"
+          />
+        ) : (
+          <img
+            src={slide.mediaSrc}
+            alt={slide.label}
+            className="absolute inset-0 h-full w-full object-contain bg-black"
+          />
+        )
+      )}
+
+      {/* Logo Screen Mode (F3) */}
+      {mode === "logo" && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center p-[6%] text-center">
+          <div
+            className="flex items-center justify-center rounded-full border-2 border-[#D4AF37]/70 bg-[#4A0E1E]/80 shadow-2xl"
+            style={{
+              width: scale === "fullscreen" ? 136 : scale === "monitor" ? 48 : 26,
+              height: scale === "fullscreen" ? 136 : scale === "monitor" ? 48 : 26,
+            }}
+          >
+            <svg
+              viewBox="0 0 64 64"
+              className="h-[62%] w-[62%] text-[#D4AF37]"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+            >
+              <polygon points="32,6 54,24 32,58 10,24" fill="rgba(212,175,55,0.16)" />
+              <polyline points="10,24 54,24" />
+              <polyline points="22,24 32,6 42,24 32,58 22,24" />
+            </svg>
+          </div>
+          <div
+            className="mt-[2.5%] font-bold tracking-[0.22em] text-[#FBF7F0]"
+            style={{
+              fontSize: Math.max(11, Math.round(52 * scaleFactor)),
+              textShadow: "0 4px 24px rgba(0,0,0,0.65)",
+            }}
+          >
+            JEWEL CITY CHURCH
+          </div>
+          <div
+            className="mt-[0.8%] tracking-[0.3em] uppercase text-[#D4AF37]"
+            style={{ fontSize: Math.max(7, Math.round(20 * scaleFactor)) }}
+          >
+            GOMBE • WORD &amp; SPIRIT
+          </div>
+        </div>
+      )}
+
+      {/* Live Slide Content */}
+      {mode === "live" && slide && slide.kind !== "media" && (
+        <div
+          key={slide.id}
+          className="slide-fade relative z-10 flex h-full w-full flex-col px-[8%] py-[6.5%]"
+          style={{
+            justifyContent,
+            textAlign,
+            fontFamily: rule.fontFamily,
+            color: rule.textColor,
+          }}
+        >
+          {slide.heading && (
+            <div
+              className="mb-[2.2%] font-semibold tracking-wider"
+              style={{
+                fontSize: `${computedHeadingSize}px`,
+                color: rule.accentColor,
+                textTransform: rule.uppercaseTitle ? "uppercase" : undefined,
+                textShadow: rule.textShadow ? "0 2px 12px rgba(0,0,0,0.65)" : undefined,
+              }}
+            >
+              {slide.heading}
+            </div>
+          )}
+
+          <div
+            className="whitespace-pre-line leading-[1.35]"
+            style={{
+              fontSize: `${computedBodySize}px`,
+              fontWeight: rule.fontWeight,
+              textShadow: rule.textShadow ? "0 3px 18px rgba(0,0,0,0.75)" : undefined,
+            }}
+          >
+            {slide.body}
+          </div>
+
+          {slide.footer && (
+            <div
+              className="mt-[3.2%] font-medium tracking-wide opacity-90"
+              style={{
+                fontSize: `${computedFooterSize}px`,
+                color: rule.accentColor,
+                textShadow: rule.textShadow ? "0 2px 10px rgba(0,0,0,0.65)" : undefined,
+              }}
+            >
+              {slide.footer}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Urgent Congregation Alert Broadcast */}
+      {alert && mode !== "black" && (
+        <div
+          className={`absolute inset-x-0 bottom-0 z-20 flex items-center justify-center px-[4%] py-[1.6%] font-semibold tracking-wide ${
+            alert.severity === "urgent"
+              ? "bg-[#8F152A]/95 text-[#FBF7F0] border-t-2 border-[#D4AF37]"
+              : "bg-neutral-950/90 text-[#F0D78C] border-t border-[#D4AF37]/60"
+          }`}
+          style={{ fontSize: Math.max(9, Math.round(28 * scaleFactor)) }}
+        >
+          <span className="mr-[1.2%] rounded bg-[#D4AF37] px-[1%] py-[0.2%] font-bold uppercase text-[#24060F]">
+            {alert.severity === "urgent" ? "NOTICE" : "INFO"}
+          </span>
+          <span className="truncate">{alert.message}</span>
+        </div>
+      )}
+    </div>
+  );
+};
