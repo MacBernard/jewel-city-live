@@ -226,6 +226,13 @@ export type TranslationGroup = "confirmed_english" | "confirmed_nigerian" | "rec
 
 export type TranslationSource = "bundled_offline" | "licensed_api" | "local_pack";
 
+export type TranslationAvailabilityStatus =
+  | "bundled"
+  | "downloaded"
+  | "ready_to_download"
+  | "needs_api_key"
+  | "unavailable";
+
 export interface BibleTranslationMeta {
   code: string;
   name: string;
@@ -238,6 +245,14 @@ export interface BibleTranslationMeta {
   bundlePath?: string;
   bundled: boolean;
   installed: boolean;
+  /** Real availability status for UI badges and Pass B translation-aware matching. */
+  availabilityStatus?: TranslationAvailabilityStatus;
+  /** Matched API.Bible catalog ID once queried against /v1/bibles. */
+  apiBibleId?: string;
+  /** Build-time verified expectation of whether API.Bible hosts this version. */
+  apiBibleExpected?: boolean;
+  /** Follow-up guidance shown when a translation is unavailable on the current catalog/key. */
+  followUpNote?: string;
 }
 
 export interface RawBibleBook {

@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
+  Download,
   Globe,
   Image as ImageIcon,
   KeyRound,
@@ -33,11 +34,17 @@ import {
   ThemeConfig,
 } from "../types/domain";
 import { bibleStore } from "../lib/bibleStore";
-import { listAvailableApiBibles, loadApiBibleKey, saveApiBibleKey } from "../lib/apiBibleClient";
+import {
+  ApiBibleDownloadProgress,
+  downloadFullApiBible,
+  listAvailableApiBibles,
+  loadApiBibleKey,
+  matchApiBiblesToCatalog,
+  saveApiBibleKey,
+} from "../lib/apiBibleClient";
 import { CANONICAL_BOOKS, formatReferenceLabel, parseScriptureReference } from "../lib/bibleParser";
 import { AudioSignalTelemetry } from "../lib/pipeline/audioCapture";
 import { PipelineSettings } from "../lib/pipeline/pipelineSettings";
-import { TranscriptSegment } from "../lib/pipeline/transcriptionEngines";
 import { PipelinePanel } from "./PipelinePanel";
 import { AgenticPanel, LyricFollowMode } from "./AgenticPanel";
 import {
@@ -68,12 +75,9 @@ interface LibraryDockProps {
   auditLog: AuditLogEntry[];
   pipelineSettings: PipelineSettings;
   onUpdatePipelineSettings: (next: PipelineSettings) => void;
-  isListening: boolean;
   pipelineStatusMsg: string;
   activeEngineLabel: string;
   telemetry: AudioSignalTelemetry;
-  transcripts: TranscriptSegment[];
-  onToggleListening: () => void;
   onSimulateTranscript: (text: string) => void;
   previewSongId?: string;
   onPreviewScripture: (ref: ScriptureRef) => void;
@@ -129,12 +133,9 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   auditLog,
   pipelineSettings,
   onUpdatePipelineSettings,
-  isListening,
   pipelineStatusMsg,
   activeEngineLabel,
   telemetry,
-  transcripts,
-  onToggleListening,
   onSimulateTranscript,
   previewSongId,
   onPreviewScripture,
@@ -188,7 +189,29 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   const [apiBibleKey, setApiBibleKey] = useState(() => loadApiBibleKey());
   const [apiStatusMsg, setApiStatusMsg] = useState<string | null>(null);
   const [translationMsg, setTranslationMsg] = useState<string | null>(null);
+  const [downloadProgress, setDownloadProgress] = useState<ApiBibleDownloadProgress | null>(null);
   const [catalogVersion, setCatalogVersion] = useState(0);
+
+  // Sync API.Bible catalog automatically if a key is already configured in local settings
+  useEffect(() => {
+    const key = loadApiBibleKey();
+    setApiBibleKey(key);
+    if (!key.trim()) return;
+    let cancelled = false;
+    void listAvailableApiBibles(key)
+      .then((bibles) => {
+        if (cancelled) return;
+        const matches = matchApiBiblesToCatalog(bibles);
+        bibleStore.applyApiBibleCatalog(matches, true);
+        setCatalogVersion((v) => v + 1);
+      })
+      .catch(() => {
+        // Offline or unreachable — bundled & cached translations keep working seamlessly
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showTranslationManager]);
 
   // Song library state
   const [songQuery, setSongQuery] = useState("");
@@ -271,7 +294,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
       }
       const code = (targetCode ?? file.name.replace(/\.json$/i, "")).toUpperCase().slice(0, 8);
       const existing = fullCatalog.find((c) => c.code === code);
-      bibleStore.registerTranslation(
+      await bibleStore.registerAndCacheTranslation(
         existing
           ? { ...existing, source: "local_pack", installed: true }
           : {
@@ -285,28 +308,100 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
               rightsNote: "Loaded locally from church JSON pack.",
               bundled: false,
               installed: true,
+              availabilityStatus: "downloaded",
             },
         parsed
       );
       setCatalogVersion((v) => v + 1);
       onTranslationChange(code);
-      setTranslationMsg(`Loaded ${code} (${parsed.length} books) offline.`);
+      setTranslationMsg(`Loaded & cached ${code} (${parsed.length} books) offline.`);
     } catch {
       setTranslationMsg("Could not parse Bible JSON file.");
     }
     e.target.value = "";
   };
 
+  const handleDownloadApiTranslation = async (code: string) => {
+    const upper = code.toUpperCase();
+    const key = (apiBibleKey || loadApiBibleKey()).trim();
+    if (!key) {
+      setShowTranslationManager(true);
+      setApiStatusMsg(`Enter your API.Bible key below to download and cache ${upper}.`);
+      return;
+    }
+
+    let meta = bibleStore.listCatalog().find((c) => c.code === upper);
+    if (!meta) return;
+
+    try {
+      // If catalog hasn't been synced yet for this key, query /v1/bibles first
+      if (!meta.apiBibleId) {
+        setTranslationMsg(`Querying API.Bible catalog for ${upper}...`);
+        const entries = await listAvailableApiBibles(key);
+        const matches = matchApiBiblesToCatalog(entries);
+        bibleStore.applyApiBibleCatalog(matches, true);
+        setCatalogVersion((v) => v + 1);
+        meta = bibleStore.listCatalog().find((c) => c.code === upper);
+      }
+
+      if (!meta?.apiBibleId) {
+        setShowTranslationManager(true);
+        setTranslationMsg(
+          meta?.followUpNote ||
+            `${upper} is not enabled on your API.Bible key. Enable it in your API.Bible dashboard or import a local JSON pack.`
+        );
+        return;
+      }
+
+      setTranslationMsg(`Downloading ${upper} from API.Bible for offline caching...`);
+      const books = await downloadFullApiBible(key, meta.apiBibleId, upper, (prog) => {
+        setDownloadProgress(prog);
+      });
+      await bibleStore.registerAndCacheTranslation(
+        { ...meta, source: "licensed_api", installed: true, availabilityStatus: "downloaded" },
+        books
+      );
+      setDownloadProgress(null);
+      setCatalogVersion((v) => v + 1);
+      onTranslationChange(upper);
+      setTranslationMsg(
+        `Downloaded & cached ${upper} (${books.length} books) locally — now works 100% offline!`
+      );
+    } catch (err) {
+      setDownloadProgress(null);
+      setTranslationMsg(
+        err instanceof Error ? err.message : `Failed to download ${upper} from API.Bible.`
+      );
+    }
+  };
+
+  const handleSelectTranslationFromDropdown = (code: string) => {
+    const upper = code.toUpperCase();
+    if (bibleStore.isInstalled(upper)) {
+      onTranslationChange(upper);
+      return;
+    }
+    void handleDownloadApiTranslation(upper);
+  };
+
   const handleTestApiBible = async () => {
     saveApiBibleKey(apiBibleKey);
     if (!apiBibleKey.trim()) {
-      setApiStatusMsg("API.Bible key cleared.");
+      bibleStore.applyApiBibleCatalog({}, false);
+      setCatalogVersion((v) => v + 1);
+      setApiStatusMsg("API.Bible key cleared. Bundled & cached translations remain offline.");
       return;
     }
-    setApiStatusMsg("Connecting to API.Bible...");
+    setApiStatusMsg("Querying API.Bible catalog (/v1/bibles)...");
     try {
       const bibles = await listAvailableApiBibles(apiBibleKey);
-      setApiStatusMsg(`Connected! ${bibles.length} licensed Bibles available on your key.`);
+      const matches = matchApiBiblesToCatalog(bibles);
+      bibleStore.applyApiBibleCatalog(matches, true);
+      setCatalogVersion((v) => v + 1);
+      const matchedCodes = Object.keys(matches);
+      setApiStatusMsg(
+        `Connected! ${bibles.length} Bibles accessible on key • Matched ${matchedCodes.length}/14 licensed titles (${matchedCodes.join(", ") || "none"}). Select any ready translation to download & cache offline.`
+      );
     } catch (err) {
       setApiStatusMsg(err instanceof Error ? err.message : "Connection failed.");
     }
@@ -452,15 +547,35 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
 
               <select
                 value={translation}
-                onChange={(e) => onTranslationChange(e.target.value)}
-                title="Switch active Bible translation (Shortcut: T)"
-                className="rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1.5 text-xs text-[#F0D78C] focus:border-[#D4AF37]/60 focus:outline-none"
+                onChange={(e) => handleSelectTranslationFromDropdown(e.target.value)}
+                disabled={downloadProgress !== null}
+                title="Switch active Bible translation (Shortcut: T). Selecting an API.Bible translation downloads & caches it offline."
+                className="rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1.5 text-xs text-[#F0D78C] focus:border-[#D4AF37]/60 focus:outline-none disabled:opacity-60"
               >
-                {translations.map((t) => (
-                  <option key={t.code} value={t.code}>
-                    {t.code} — {t.name}
-                  </option>
-                ))}
+                <optgroup label={`Offline Ready (${translations.length})`}>
+                  {translations.map((t) => (
+                    <option key={t.code} value={t.code}>
+                      {t.code} — {t.name}
+                    </option>
+                  ))}
+                </optgroup>
+                {fullCatalog.some(
+                  (c) => !c.installed && bibleStore.getStatus(c.code, Boolean(apiBibleKey.trim())) === "ready_to_download"
+                ) && (
+                  <optgroup label="API.Bible — Click to Download & Cache">
+                    {fullCatalog
+                      .filter(
+                        (c) =>
+                          !c.installed &&
+                          bibleStore.getStatus(c.code, Boolean(apiBibleKey.trim())) === "ready_to_download"
+                      )
+                      .map((c) => (
+                        <option key={c.code} value={c.code}>
+                          ⬇ {c.code} — {c.name} (Download)
+                        </option>
+                      ))}
+                  </optgroup>
+                )}
               </select>
 
               <label className="flex items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-900 px-2 py-1.5 text-[11px] text-neutral-300 cursor-pointer">
@@ -486,6 +601,38 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                 <span>Translations ({translations.length}/{fullCatalog.length})</span>
               </button>
             </div>
+
+            {downloadProgress && (
+              <div className="rounded-lg border border-[#D4AF37]/50 bg-[#4A0E1E]/50 px-3 py-1.5 text-[11px] text-[#FBF7F0] space-y-1">
+                <div className="flex items-center justify-between">
+                  <span>
+                    Caching <strong>{downloadProgress.code}</strong> offline —{" "}
+                    {downloadProgress.currentBook}
+                  </span>
+                  <span className="font-mono text-[#F0D78C]">
+                    {downloadProgress.completedChapters}/{downloadProgress.totalChapters} ch (
+                    {Math.round(
+                      (downloadProgress.completedChapters /
+                        Math.max(1, downloadProgress.totalChapters)) *
+                        100
+                    )}
+                    %)
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/50">
+                  <div
+                    className="h-full bg-[#D4AF37] transition-all"
+                    style={{
+                      width: `${Math.round(
+                        (downloadProgress.completedChapters /
+                          Math.max(1, downloadProgress.totalChapters)) *
+                          100
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
 
             {translationMsg && (
               <div className="text-[11px] text-[#F0D78C]">{translationMsg}</div>
@@ -537,67 +684,109 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
                       {fullCatalog
                         .filter((c) => c.group === grp.id)
-                        .map((item) => (
-                          <div
-                            key={item.code}
-                            className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs ${
-                              item.installed
-                                ? "border-emerald-700/50 bg-emerald-950/20"
-                                : "border-neutral-800 bg-neutral-950/70"
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-bold text-[#FBF7F0]">{item.code}</span>
-                                <span className="rounded bg-neutral-800 px-1 py-0.2 text-[9px] text-neutral-300">
-                                  {item.languageLabel}
-                                </span>
-                                {item.installed ? (
-                                  <span className="rounded bg-emerald-900/70 px-1 py-0.2 text-[9px] font-semibold text-emerald-300">
-                                    OFFLINE READY
+                        .map((item) => {
+                          const status = bibleStore.getStatus(item.code, Boolean(apiBibleKey.trim()));
+                          const isDownloadingThis = downloadProgress?.code === item.code;
+                          return (
+                            <div
+                              key={item.code}
+                              className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs ${
+                                status === "bundled" || status === "downloaded"
+                                  ? "border-emerald-700/50 bg-emerald-950/20"
+                                  : status === "ready_to_download"
+                                  ? "border-[#D4AF37]/40 bg-[#4A0E1E]/25"
+                                  : status === "unavailable"
+                                  ? "border-neutral-800/80 bg-neutral-950/50 opacity-85"
+                                  : "border-neutral-800 bg-neutral-950/70"
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <span className="font-bold text-[#FBF7F0]">{item.code}</span>
+                                  <span className="rounded bg-neutral-800 px-1 py-0.2 text-[9px] text-neutral-300">
+                                    {item.languageLabel}
                                   </span>
-                                ) : (
-                                  <span className="rounded bg-amber-950/80 px-1 py-0.2 text-[9px] text-amber-300">
-                                    {item.source === "licensed_api" ? "API / PACK" : "PACK"}
-                                  </span>
+                                  {status === "bundled" && (
+                                    <span className="rounded bg-emerald-900/70 px-1 py-0.2 text-[9px] font-semibold text-emerald-300">
+                                      BUNDLED
+                                    </span>
+                                  )}
+                                  {status === "downloaded" && (
+                                    <span className="rounded bg-teal-900/70 px-1 py-0.2 text-[9px] font-semibold text-teal-200">
+                                      DOWNLOADED
+                                    </span>
+                                  )}
+                                  {status === "ready_to_download" && (
+                                    <span className="rounded bg-[#D4AF37]/25 px-1 py-0.2 text-[9px] font-semibold text-[#F0D78C]">
+                                      API.BIBLE READY
+                                    </span>
+                                  )}
+                                  {status === "needs_api_key" && (
+                                    <span className="rounded bg-amber-950/80 px-1 py-0.2 text-[9px] text-amber-300">
+                                      NEEDS API KEY
+                                    </span>
+                                  )}
+                                  {status === "unavailable" && (
+                                    <span className="rounded bg-rose-950/70 px-1 py-0.2 text-[9px] text-rose-300">
+                                      UNAVAILABLE
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="truncate text-[11px] text-neutral-300">{item.name}</div>
+                                <div className="truncate text-[10px] text-neutral-500">
+                                  {item.copyright}
+                                </div>
+                                {status === "unavailable" && item.followUpNote && (
+                                  <div className="mt-1 text-[10px] leading-snug text-amber-200/80">
+                                    Follow-up: {item.followUpNote}
+                                  </div>
                                 )}
                               </div>
-                              <div className="truncate text-[11px] text-neutral-300">{item.name}</div>
-                              <div className="truncate text-[10px] text-neutral-500">
-                                {item.copyright}
+                              <div className="flex shrink-0 flex-col items-end gap-1">
+                                {item.installed ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onTranslationChange(item.code);
+                                      setShowTranslationManager(false);
+                                    }}
+                                    className={`rounded px-2 py-1 text-[10px] font-bold ${
+                                      translation === item.code
+                                        ? "bg-[#D4AF37] text-[#24060F]"
+                                        : "bg-neutral-800 text-neutral-200 hover:bg-neutral-700"
+                                    }`}
+                                  >
+                                    {translation === item.code ? "Active" : "Use"}
+                                  </button>
+                                ) : (
+                                  <>
+                                    {status === "ready_to_download" && (
+                                      <button
+                                        type="button"
+                                        disabled={downloadProgress !== null}
+                                        onClick={() => void handleDownloadApiTranslation(item.code)}
+                                        className="flex items-center gap-1 rounded bg-[#D4AF37] px-2 py-1 text-[10px] font-bold text-[#24060F] hover:bg-[#e5c351] disabled:opacity-50"
+                                      >
+                                        <Download className="h-3 w-3" />
+                                        {isDownloadingThis ? "Caching..." : "Download"}
+                                      </button>
+                                    )}
+                                    <label className="flex cursor-pointer items-center gap-1 rounded bg-neutral-800 px-2 py-1 text-[10px] text-neutral-200 hover:bg-neutral-700">
+                                      <Upload className="h-3 w-3" />
+                                      <span>JSON</span>
+                                      <input
+                                        type="file"
+                                        accept=".json"
+                                        onChange={(e) => void handleImportTranslationPack(e, item.code)}
+                                        className="hidden"
+                                      />
+                                    </label>
+                                  </>
+                                )}
                               </div>
                             </div>
-                            <div className="shrink-0">
-                              {item.installed ? (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    onTranslationChange(item.code);
-                                    setShowTranslationManager(false);
-                                  }}
-                                  className={`rounded px-2 py-1 text-[10px] font-bold ${
-                                    translation === item.code
-                                      ? "bg-[#D4AF37] text-[#24060F]"
-                                      : "bg-neutral-800 text-neutral-200 hover:bg-neutral-700"
-                                  }`}
-                                >
-                                  {translation === item.code ? "Active" : "Use"}
-                                </button>
-                              ) : (
-                                <label className="flex cursor-pointer items-center gap-1 rounded bg-neutral-800 px-2 py-1 text-[10px] text-neutral-200 hover:bg-neutral-700">
-                                  <Upload className="h-3 w-3" />
-                                  <span>JSON</span>
-                                  <input
-                                    type="file"
-                                    accept=".json"
-                                    onChange={(e) => void handleImportTranslationPack(e, item.code)}
-                                    className="hidden"
-                                  />
-                                </label>
-                              )}
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                     </div>
                   </div>
                 ))}
@@ -1564,18 +1753,15 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
           </div>
         )}
 
-        {/* === PIPELINE (MODULE 1 PHASE 2 LIVE SCRIPTURE AGENT) === */}
+        {/* === PIPELINE (MODULE 1 CONFIGURATION — LIVE MONITORING LIVES IN RIGHT-HAND DOCK) === */}
         {activeTab === "pipeline" && (
           <PipelinePanel
             settings={pipelineSettings}
             onUpdateSettings={onUpdatePipelineSettings}
-            isListening={isListening}
             statusMessage={pipelineStatusMsg}
             activeEngineLabel={activeEngineLabel}
             telemetry={telemetry}
-            transcripts={transcripts}
             auditLog={auditLog}
-            onToggleListening={onToggleListening}
             onSimulateTranscript={onSimulateTranscript}
           />
         )}

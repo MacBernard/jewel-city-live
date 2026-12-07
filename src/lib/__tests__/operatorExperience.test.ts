@@ -91,9 +91,15 @@ describe("PRD v1.3 Operator Experience", () => {
       leftWidthPct: 5,
       rightWidthPct: 90,
       slideGridHeightPct: 95,
+      rightLiveHeightPct: 92,
+      previewViewMode: "list",
+      liveViewMode: "grid",
     });
     expect(clamped.leftWidthPct).toBe(15);
     expect(clamped.rightWidthPct).toBe(42);
     expect(clamped.slideGridHeightPct).toBe(72);
+    expect(clamped.rightLiveHeightPct).toBe(76);
+    expect(clamped.previewViewMode).toBe("list");
+    expect(clamped.liveViewMode).toBe("grid");
   });
 });

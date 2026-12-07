@@ -1,15 +1,16 @@
 import { BibleTranslationMeta } from "../types/domain";
 
 /**
- * Locked Jewel City Church Gombe Translation Registry (PRD v1.1 — Confirmed Dec 6, 2026).
+ * Locked Jewel City Church Gombe 18-Translation Registry (PRD Section 06).
  *
- * Strategy:
- * - Public-domain texts (KJV, ASV, BBE, WEB) bundle offline in /bibles/*.json.
- * - Nigerian-language translations (Hausa, Yoruba, Igbo, Nigerian Pidgin) are first-class
- *   entries alongside English: older public-domain editions can be bundled once rights are
- *   verified per edition, or loaded immediately via API.Bible / church local JSON packs.
- * - Copyrighted modern translations (TPT, AMP, MSG, NIV, NLT, ERV, NKJV, ESV, NASB, NET)
- *   connect through a church-configured licensed Bible API key (API.Bible) or local packs.
+ * Two paths:
+ * 1. Bundled Offline (4 public-domain texts): KJV, ASV, BBE, WEB (World English Bible from getbible.net).
+ * 2. Licensed API.Bible Provider (14 texts): NIV, NLT, TPT, MSG, AMP, NKJV, ESV, NASB, NET, ERV,
+ *    plus Nigerian languages Hausa (HAU), Yoruba (YOR), Igbo (IGB), and Nigerian Pidgin (PCM).
+ *    API key lives strictly in app settings, never in code.
+ *    Build-time catalog audit flags versions absent from API.Bible's standard catalog (ESV, TPT)
+ *    with clear follow-up notes, and live /v1/bibles sync updates every row to its exact status
+ *    on the church's configured API.Bible key.
  */
 export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
   // === CONFIRMED ENGLISH (9) ===
@@ -25,6 +26,8 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     bundlePath: "/bibles/kjv.json",
     bundled: true,
     installed: false,
+    availabilityStatus: "bundled",
+    apiBibleExpected: true,
   },
   {
     code: "ASV",
@@ -34,10 +37,12 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     group: "confirmed_english",
     source: "bundled_offline",
     copyright: "Public Domain",
-    rightsNote: "Bundled offline with installer.",
+    rightsNote: "Bundled offline with installer (66 books).",
     bundlePath: "/bibles/asv.json",
     bundled: true,
     installed: false,
+    availabilityStatus: "bundled",
+    apiBibleExpected: true,
   },
   {
     code: "BBE",
@@ -47,10 +52,12 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     group: "confirmed_english",
     source: "bundled_offline",
     copyright: "Public Domain",
-    rightsNote: "Bundled offline with installer.",
+    rightsNote: "Bundled offline with installer (66 books).",
     bundlePath: "/bibles/bbe.json",
     bundled: true,
     installed: false,
+    availabilityStatus: "bundled",
+    apiBibleExpected: true,
   },
   {
     code: "TPT",
@@ -60,9 +67,13 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     group: "confirmed_english",
     source: "licensed_api",
     copyright: "BroadStreet Publishing (Licensed)",
-    rightsNote: "Fetch & cache via licensed Bible provider key or church local pack.",
+    rightsNote: "Check API.Bible publisher clearance or import a church-licensed local JSON pack.",
     bundled: false,
     installed: false,
+    availabilityStatus: "unavailable",
+    apiBibleExpected: false,
+    followUpNote:
+      "Not in API.Bible standard catalog — verify publisher clearance on your API.Bible key or import a church local JSON pack.",
   },
   {
     code: "AMP",
@@ -72,9 +83,11 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     group: "confirmed_english",
     source: "licensed_api",
     copyright: "Lockman Foundation (Licensed)",
-    rightsNote: "Fetch & cache via licensed Bible provider key or church local pack.",
+    rightsNote: "Hosted on API.Bible (licensed tier). Downloaded & cached locally on first selection.",
     bundled: false,
     installed: false,
+    availabilityStatus: "needs_api_key",
+    apiBibleExpected: true,
   },
   {
     code: "MSG",
@@ -84,9 +97,11 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     group: "confirmed_english",
     source: "licensed_api",
     copyright: "NavPress (Licensed)",
-    rightsNote: "Fetch & cache via licensed Bible provider key or church local pack.",
+    rightsNote: "Hosted on API.Bible (licensed tier). Downloaded & cached locally on first selection.",
     bundled: false,
     installed: false,
+    availabilityStatus: "needs_api_key",
+    apiBibleExpected: true,
   },
   {
     code: "NIV",
@@ -96,9 +111,11 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     group: "confirmed_english",
     source: "licensed_api",
     copyright: "Biblica (Licensed)",
-    rightsNote: "Fetch & cache via API.Bible key or church local pack.",
+    rightsNote: "Hosted on API.Bible (Biblica). Downloaded & cached locally on first selection.",
     bundled: false,
     installed: false,
+    availabilityStatus: "needs_api_key",
+    apiBibleExpected: true,
   },
   {
     code: "NLT",
@@ -108,9 +125,11 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     group: "confirmed_english",
     source: "licensed_api",
     copyright: "Tyndale House (Licensed)",
-    rightsNote: "Fetch & cache via API.Bible key or church local pack.",
+    rightsNote: "Hosted on API.Bible (Tyndale). Downloaded & cached locally on first selection.",
     bundled: false,
     installed: false,
+    availabilityStatus: "needs_api_key",
+    apiBibleExpected: true,
   },
   {
     code: "ERV",
@@ -120,9 +139,11 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     group: "confirmed_english",
     source: "licensed_api",
     copyright: "Bible League International (Licensed)",
-    rightsNote: "Fetch & cache via API.Bible key or church local pack.",
+    rightsNote: "Hosted on API.Bible. Downloaded & cached locally on first selection.",
     bundled: false,
     installed: false,
+    availabilityStatus: "needs_api_key",
+    apiBibleExpected: true,
   },
 
   // === CONFIRMED NIGERIAN LANGUAGES (4) ===
@@ -133,10 +154,12 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     languageLabel: "Hausa",
     group: "confirmed_nigerian",
     source: "licensed_api",
-    copyright: "Verify edition rights (older public-domain or licensed API.Bible)",
-    rightsNote: "Import local Hausa JSON pack or connect API.Bible key (Hausa STT in Phase 2+).",
+    copyright: "Biblica / UBS via API.Bible (language=hau)",
+    rightsNote: "Available via API.Bible Hausa catalog (language=hau) or local JSON pack.",
     bundled: false,
     installed: false,
+    availabilityStatus: "needs_api_key",
+    apiBibleExpected: true,
   },
   {
     code: "YOR",
@@ -145,10 +168,12 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     languageLabel: "Yoruba",
     group: "confirmed_nigerian",
     source: "licensed_api",
-    copyright: "Verify edition rights (older public-domain or licensed API.Bible)",
-    rightsNote: "Import local Yoruba JSON pack or connect API.Bible key.",
+    copyright: "Biblica / UBS via API.Bible (language=yor)",
+    rightsNote: "Available via API.Bible Yoruba catalog (language=yor) or local JSON pack.",
     bundled: false,
     installed: false,
+    availabilityStatus: "needs_api_key",
+    apiBibleExpected: true,
   },
   {
     code: "IGB",
@@ -157,10 +182,12 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     languageLabel: "Igbo",
     group: "confirmed_nigerian",
     source: "licensed_api",
-    copyright: "Verify edition rights (older public-domain or licensed API.Bible)",
-    rightsNote: "Import local Igbo JSON pack or connect API.Bible key.",
+    copyright: "Biblica / UBS via API.Bible (language=ibo)",
+    rightsNote: "Available via API.Bible Igbo catalog (language=ibo) or local JSON pack.",
     bundled: false,
     installed: false,
+    availabilityStatus: "needs_api_key",
+    apiBibleExpected: true,
   },
   {
     code: "PCM",
@@ -169,10 +196,12 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     languageLabel: "Nigerian Pidgin",
     group: "confirmed_nigerian",
     source: "licensed_api",
-    copyright: "Licensed / API.Bible or local church pack",
-    rightsNote: "Import local Pidgin JSON pack or connect API.Bible key.",
+    copyright: "Biblica / Wycliffe via API.Bible (language=pcm)",
+    rightsNote: "Discoverable via API.Bible Pidgin catalog (language=pcm) or local JSON pack.",
     bundled: false,
     installed: false,
+    availabilityStatus: "needs_api_key",
+    apiBibleExpected: true,
   },
 
   // === RECOMMENDED ADDITIONS (5) ===
@@ -182,12 +211,14 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     language: "en",
     languageLabel: "English",
     group: "recommended",
-    source: "local_pack",
-    copyright: "Public Domain",
-    rightsNote: "Public-domain modern English — drop web.json in public/bibles/ or import local pack.",
+    source: "bundled_offline",
+    copyright: "Public Domain (getbible.net)",
+    rightsNote: "Bundled offline with installer (66 books / 31,095 verses, public domain).",
     bundlePath: "/bibles/web.json",
-    bundled: false,
+    bundled: true,
     installed: false,
+    availabilityStatus: "bundled",
+    apiBibleExpected: true,
   },
   {
     code: "NKJV",
@@ -197,9 +228,11 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     group: "recommended",
     source: "licensed_api",
     copyright: "Thomas Nelson (Licensed)",
-    rightsNote: "Recommended addition — connect via API.Bible key or local pack.",
+    rightsNote: "Hosted on API.Bible (licensed tier). Downloaded & cached locally on first selection.",
     bundled: false,
     installed: false,
+    availabilityStatus: "needs_api_key",
+    apiBibleExpected: true,
   },
   {
     code: "ESV",
@@ -209,9 +242,13 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     group: "recommended",
     source: "licensed_api",
     copyright: "Crossway (Licensed)",
-    rightsNote: "Recommended addition — connect via ESV API / API.Bible key.",
+    rightsNote: "Crossway licenses ESV via its own API (api.esv.org) rather than API.Bible.",
     bundled: false,
     installed: false,
+    availabilityStatus: "unavailable",
+    apiBibleExpected: false,
+    followUpNote:
+      "Not hosted on API.Bible — Crossway provides ESV exclusively via api.esv.org (free non-commercial key) or import a local JSON pack.",
   },
   {
     code: "NASB",
@@ -221,9 +258,11 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     group: "recommended",
     source: "licensed_api",
     copyright: "Lockman Foundation (Licensed)",
-    rightsNote: "Recommended addition — connect via API.Bible key or local pack.",
+    rightsNote: "Hosted on API.Bible (Lockman). Downloaded & cached locally on first selection.",
     bundled: false,
     installed: false,
+    availabilityStatus: "needs_api_key",
+    apiBibleExpected: true,
   },
   {
     code: "NET",
@@ -233,8 +272,10 @@ export const JEWEL_CITY_TRANSLATION_CATALOG: BibleTranslationMeta[] = [
     group: "recommended",
     source: "licensed_api",
     copyright: "Biblical Studies Press (Licensed)",
-    rightsNote: "Recommended addition — connect via NET / API.Bible key.",
+    rightsNote: "Discoverable via API.Bible or labs.bible.org. Downloaded & cached on first selection.",
     bundled: false,
     installed: false,
+    availabilityStatus: "needs_api_key",
+    apiBibleExpected: true,
   },
 ];

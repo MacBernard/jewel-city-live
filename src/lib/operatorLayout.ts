@@ -1,12 +1,20 @@
 export type PanelColumnId = "schedule" | "workspace" | "monitors";
+export type SlideViewMode = "single" | "grid" | "list";
 
 export interface OperatorLayoutConfig {
   columnOrder: [PanelColumnId, PanelColumnId, PanelColumnId];
   leftWidthPct: number;
   rightWidthPct: number;
   slideGridHeightPct: number;
+  /** Vertical split (%) in right column: LIVE OUTPUT on top, LIVE TRANSCRIPTION below. */
+  rightLiveHeightPct: number;
   libraryPosition: "bottom" | "top";
-  monitorOrder: "live_top" | "preview_top";
+  /** EasyWorship-style view mode remembered per operator for Center Preview. */
+  previewViewMode: SlideViewMode;
+  /** EasyWorship-style view mode remembered per operator for Right LIVE OUTPUT. */
+  liveViewMode: SlideViewMode;
+  /** @deprecated Kept optional for backwards compatibility with older saved presets. */
+  monitorOrder?: "live_top" | "preview_top";
 }
 
 export interface SavedLayoutPreset {
@@ -17,11 +25,13 @@ export interface SavedLayoutPreset {
 
 export const DEFAULT_OPERATOR_LAYOUT: OperatorLayoutConfig = {
   columnOrder: ["schedule", "workspace", "monitors"],
-  leftWidthPct: 23,
-  rightWidthPct: 27,
+  leftWidthPct: 22,
+  rightWidthPct: 29,
   slideGridHeightPct: 46,
+  rightLiveHeightPct: 50,
   libraryPosition: "bottom",
-  monitorOrder: "live_top",
+  previewViewMode: "grid",
+  liveViewMode: "single",
 };
 
 export const BUILTIN_LAYOUT_PRESETS: SavedLayoutPreset[] = [
@@ -32,26 +42,30 @@ export const BUILTIN_LAYOUT_PRESETS: SavedLayoutPreset[] = [
   },
   {
     id: "preset-monitors-left",
-    name: "Monitors Left • Schedule Right",
+    name: "Live Left • Schedule Right",
     config: {
       columnOrder: ["monitors", "workspace", "schedule"],
-      leftWidthPct: 27,
-      rightWidthPct: 23,
+      leftWidthPct: 29,
+      rightWidthPct: 22,
       slideGridHeightPct: 46,
+      rightLiveHeightPct: 50,
       libraryPosition: "bottom",
-      monitorOrder: "live_top",
+      previewViewMode: "grid",
+      liveViewMode: "single",
     },
   },
   {
-    id: "preset-preview-first",
-    name: "Preview Top • Library Top",
+    id: "preset-sermon-focus",
+    name: "Sermon Focus (Large Transcription)",
     config: {
       columnOrder: ["schedule", "workspace", "monitors"],
-      leftWidthPct: 22,
-      rightWidthPct: 28,
-      slideGridHeightPct: 50,
-      libraryPosition: "top",
-      monitorOrder: "preview_top",
+      leftWidthPct: 20,
+      rightWidthPct: 33,
+      slideGridHeightPct: 44,
+      rightLiveHeightPct: 40,
+      libraryPosition: "bottom",
+      previewViewMode: "single",
+      liveViewMode: "single",
     },
   },
 ];
@@ -59,12 +73,19 @@ export const BUILTIN_LAYOUT_PRESETS: SavedLayoutPreset[] = [
 const ACTIVE_LAYOUT_KEY = "jcl_v1_operator_layout";
 const SAVED_LAYOUTS_KEY = "jcl_v1_saved_layouts";
 
+const VALID_VIEW_MODES: SlideViewMode[] = ["single", "grid", "list"];
+
 export function clampLayout(cfg: OperatorLayoutConfig): OperatorLayoutConfig {
   return {
     ...cfg,
     leftWidthPct: Math.max(15, Math.min(38, Math.round(cfg.leftWidthPct))),
     rightWidthPct: Math.max(18, Math.min(42, Math.round(cfg.rightWidthPct))),
     slideGridHeightPct: Math.max(25, Math.min(72, Math.round(cfg.slideGridHeightPct))),
+    rightLiveHeightPct: Math.max(26, Math.min(76, Math.round(cfg.rightLiveHeightPct ?? 50))),
+    previewViewMode: VALID_VIEW_MODES.includes(cfg.previewViewMode)
+      ? cfg.previewViewMode
+      : "grid",
+    liveViewMode: VALID_VIEW_MODES.includes(cfg.liveViewMode) ? cfg.liveViewMode : "single",
   };
 }
 

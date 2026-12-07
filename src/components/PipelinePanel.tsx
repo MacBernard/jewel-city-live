@@ -3,8 +3,6 @@ import {
   Activity,
   Download,
   KeyRound,
-  Mic,
-  MicOff,
   Play,
   RefreshCw,
   Sliders,
@@ -29,38 +27,35 @@ import {
   SttEngineId,
   WhisperModelId,
 } from "../lib/pipeline/pipelineSettings";
-import { TranscriptSegment } from "../lib/pipeline/transcriptionEngines";
 
 interface PipelinePanelProps {
   settings: PipelineSettings;
   onUpdateSettings: (next: PipelineSettings) => void;
-  isListening: boolean;
   statusMessage: string;
   activeEngineLabel: string;
   telemetry: AudioSignalTelemetry;
-  transcripts: TranscriptSegment[];
   auditLog: AuditLogEntry[];
-  onToggleListening: () => void;
   onSimulateTranscript: (text: string) => void;
 }
 
+/**
+ * Center AI Pipeline Tab — Configuration & Calibration Only.
+ * Live monitoring (scrolling transcript, incoming scripture detection cards, Listen toggle,
+ * and engine status) lives permanently in the right-hand docked LIVE TRANSCRIPTION panel.
+ */
 export const PipelinePanel: React.FC<PipelinePanelProps> = ({
   settings,
   onUpdateSettings,
-  isListening,
   statusMessage,
   activeEngineLabel,
   telemetry,
-  transcripts,
   auditLog,
-  onToggleListening,
   onSimulateTranscript,
 }) => {
   const [devices, setDevices] = useState<AudioInputDeviceOption[]>([]);
   const [whisperModels, setWhisperModels] = useState<WhisperModelStatus[]>([]);
   const [downloadingModel, setDownloadingModel] = useState<string | null>(null);
   const [modelNotice, setModelNotice] = useState<string | null>(null);
-  const [showKeys, setShowKeys] = useState(false);
   const [simInput, setSimInput] = useState(
     "Open your Bibles with me to Romans chapter eight verse twenty eight"
   );
@@ -108,7 +103,6 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
     }
   };
 
-  // Convert -60..0 dBFS into 0..100% meter width
   const meterPercent = Math.max(0, Math.min(100, Math.round(((telemetry.rmsDb + 60) / 60) * 100)));
 
   const healthBadge = () => {
@@ -144,36 +138,24 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
 
   return (
     <div className="grid h-full grid-cols-12 gap-2.5 overflow-hidden">
-      {/* LEFT: MIXER CAPTURE, SIGNAL HEALTH, ENGINE & KEYS */}
-      <div className="col-span-12 lg:col-span-6 flex flex-col gap-2 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5">
-        {/* Top Start/Stop + Live Status */}
+      {/* LEFT: ENGINE, MIXER INPUT, WHISPER MODEL, THRESHOLDS & KEYS */}
+      <div className="col-span-12 lg:col-span-7 flex flex-col gap-2 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[#F0D78C]">
               <Activity className="h-3.5 w-3.5" />
-              <span>Live Scripture Agent</span>
+              <span>AI Pipeline Configuration</span>
               <span className="rounded bg-neutral-800 px-1.5 py-0.2 text-[10px] font-normal text-neutral-300">
                 {activeEngineLabel}
               </span>
             </div>
-            <div className="truncate text-[10px] text-neutral-400">{statusMessage}</div>
+            <div className="truncate text-[10px] text-neutral-400">
+              {statusMessage} • Live monitoring runs in the docked right-hand panel.
+            </div>
           </div>
-
-          <button
-            type="button"
-            onClick={onToggleListening}
-            className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-              isListening
-                ? "bg-red-600 text-white hover:bg-red-500 shadow-sm shadow-red-600/40"
-                : "bg-[#D4AF37] text-[#24060F] hover:bg-[#e5c14d]"
-            }`}
-          >
-            {isListening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-            {isListening ? "Stop Listening" : "Start Listening"}
-          </button>
         </div>
 
-        {/* Mixer Signal Health Meter + Input Device + Gain */}
+        {/* Audio Input Device + Gain + Signal Health Calibration */}
         <div className="rounded-lg border border-neutral-800 bg-neutral-950/70 p-2 space-y-1.5">
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -208,7 +190,6 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
             </span>
           </div>
 
-          {/* Live dBFS bar */}
           <div className="flex items-center gap-2">
             <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-neutral-900 border border-neutral-800">
               <div
@@ -222,7 +203,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
                 style={{ width: `${meterPercent}%` }}
               />
             </div>
-            <span className="w-20 text-right font-mono text-[10px] text-neutral-400">
+            <span className="w-16 text-right font-mono text-[10px] text-neutral-400">
               {telemetry.rmsDb.toFixed(0)} dBFS
             </span>
             <label className="flex items-center gap-1 text-[10px] text-neutral-400">
@@ -291,7 +272,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
                   type="button"
                   disabled={downloadingModel !== null}
                   onClick={() => void handleDownloadWhisperModel()}
-                  title={`Download ggml-${settings.whisperModel}.bin (${selectedModelInfo.sizeMb} MB) into Data Library\\models\\`}
+                  title={`Download ggml-${settings.whisperModel}.bin (${selectedModelInfo.sizeMb} MB)`}
                   className="shrink-0 rounded bg-[#D4AF37] px-1.5 py-1 text-[10px] font-bold text-[#24060F] hover:bg-[#e5c351] disabled:opacity-50"
                 >
                   {downloadingModel ? "..." : "Get"}
@@ -309,7 +290,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
               }
               className="rounded border border-neutral-800 bg-neutral-950 px-1.5 py-1 text-[11px] text-neutral-200"
             >
-              <option value="operator_confirm">Confirm Toast (Y/N)</option>
+              <option value="operator_confirm">Confirm Card (Y/N)</option>
               <option value="auto_project">Auto-Project (&gt;=90%)</option>
             </select>
           </label>
@@ -321,7 +302,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
           </div>
         )}
 
-        {/* Pass B Translation-Aware Uncited Controls + API Keys toggle */}
+        {/* Pass B Feature Flag + Thresholds */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-800 bg-neutral-950/60 px-2.5 py-1.5 text-[11px]">
           <label className="flex items-center gap-1.5 text-neutral-200 cursor-pointer">
             <input
@@ -344,13 +325,13 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
               {!settings.passBEnabled
                 ? "OFF"
                 : settings.geminiApiKey.trim()
-                ? "ARMED (18 trans)"
+                ? "ARMED"
                 : "SILENT (no key)"}
             </span>
           </label>
 
           <label className="flex items-center gap-1 text-[10px] text-neutral-400">
-            <span>Min Conf:</span>
+            <span>Pass B Min Conf:</span>
             <input
               type="range"
               min={0.65}
@@ -369,50 +350,41 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
               {Math.round(settings.passBConfidenceThreshold * 100)}%
             </span>
           </label>
-
-          <button
-            type="button"
-            onClick={() => setShowKeys((v) => !v)}
-            className="flex items-center gap-1 rounded bg-neutral-800 px-2 py-0.5 text-[10px] text-[#F0D78C] hover:bg-neutral-700"
-          >
-            <KeyRound className="h-3 w-3" />
-            {showKeys ? "Hide Keys" : "API Keys"}
-          </button>
         </div>
 
-        {showKeys && (
-          <div className="grid grid-cols-2 gap-2 rounded-lg border border-[#D4AF37]/30 bg-neutral-950 p-2 text-[11px]">
-            <label className="flex flex-col gap-0.5">
-              <span className="text-[10px] text-neutral-400">
-                Gemini API Key (Pass B + Gemini Audio)
-              </span>
-              <input
-                type="password"
-                value={settings.geminiApiKey}
-                onChange={(e) => onUpdateSettings({ ...settings, geminiApiKey: e.target.value })}
-                placeholder="AIza..."
-                className="rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-white"
-              />
-            </label>
-            <label className="flex flex-col gap-0.5">
-              <span className="text-[10px] text-neutral-400">
-                Deepgram API Key (Nova-3 Streaming)
-              </span>
-              <input
-                type="password"
-                value={settings.deepgramApiKey}
-                onChange={(e) => onUpdateSettings({ ...settings, deepgramApiKey: e.target.value })}
-                placeholder="dg_..."
-                className="rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-white"
-              />
-            </label>
-          </div>
-        )}
+        {/* Inline API Keys (Gemini & Deepgram) */}
+        <div className="grid grid-cols-2 gap-2 rounded-lg border border-neutral-800 bg-neutral-950/70 p-2 text-[11px]">
+          <label className="flex flex-col gap-0.5">
+            <span className="flex items-center gap-1 text-[10px] text-neutral-400">
+              <KeyRound className="h-3 w-3 text-[#D4AF37]" />
+              Gemini API Key (Pass B + Gemini Audio)
+            </span>
+            <input
+              type="password"
+              value={settings.geminiApiKey}
+              onChange={(e) => onUpdateSettings({ ...settings, geminiApiKey: e.target.value })}
+              placeholder="AIza... (local settings only)"
+              className="rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-white"
+            />
+          </label>
+          <label className="flex flex-col gap-0.5">
+            <span className="flex items-center gap-1 text-[10px] text-neutral-400">
+              <KeyRound className="h-3 w-3 text-neutral-400" />
+              Deepgram API Key (Nova-3 Streaming)
+            </span>
+            <input
+              type="password"
+              value={settings.deepgramApiKey}
+              onChange={(e) => onUpdateSettings({ ...settings, deepgramApiKey: e.target.value })}
+              placeholder="dg_... (optional)"
+              className="rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-white"
+            />
+          </label>
+        </div>
       </div>
 
-      {/* RIGHT: LIVE TRANSCRIPT, DUAL-PASS SIMULATOR & AUDIT LOG */}
-      <div className="col-span-12 lg:col-span-6 flex flex-col gap-2 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5">
-        {/* Dual-Pass Simulator */}
+      {/* RIGHT: CALIBRATION SIMULATOR & DETECTION AUDIT LOG */}
+      <div className="col-span-12 lg:col-span-5 flex flex-col gap-2 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5">
         <div className="flex gap-1.5">
           <input
             value={simInput}
@@ -422,7 +394,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
                 onSimulateTranscript(simInput.trim());
               }
             }}
-            placeholder='Test Pass A ("Rom 8:28") or Pass B uncited ("The Lord is my shepherd...")'
+            placeholder='Test Pass A ("Rom 8:28") or Pass B uncited...'
             className="flex-1 rounded border border-neutral-800 bg-neutral-950 px-2.5 py-1 text-xs text-white"
           />
           <button
@@ -437,25 +409,6 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
           </button>
         </div>
 
-        {/* Rolling Live Transcript Feed */}
-        <div className="h-16 overflow-y-auto rounded border border-neutral-800 bg-neutral-950/90 px-2.5 py-1.5 text-[11px] space-y-0.5">
-          {transcripts.length === 0 ? (
-            <div className="text-neutral-500 italic">
-              Live sermon transcript will appear here once listening starts (or when testing above).
-            </div>
-          ) : (
-            transcripts.slice(0, 8).map((seg) => (
-              <div key={seg.id} className={seg.isFinal ? "text-neutral-200" : "text-neutral-500 italic"}>
-                <span className="mr-1.5 rounded bg-neutral-800 px-1 text-[9px] text-neutral-400">
-                  {seg.engine}
-                </span>
-                {seg.text}
-              </div>
-            ))
-          )}
-        </div>
-
-        {/* Audit Log + Export CSV */}
         <div className="flex flex-1 flex-col overflow-hidden">
           <div className="mb-1 flex items-center justify-between text-[11px]">
             <span className="font-semibold text-neutral-300">
@@ -475,7 +428,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
           <div className="flex-1 overflow-y-auto space-y-1 pr-1 text-[11px]">
             {auditLog.length === 0 ? (
               <div className="text-neutral-500">
-                Every Pass A &amp; Pass B detection is logged here with latency and confidence for post-service tuning.
+                Every Pass A &amp; Pass B detection is logged here with timestamp, confidence, latency, and decision.
               </div>
             ) : (
               auditLog.map((entry) => (

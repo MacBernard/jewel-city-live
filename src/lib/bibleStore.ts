@@ -1,14 +1,33 @@
-import { BibleSearchHit, BibleTranslationMeta, RawBibleBook, ScriptureRef } from "../types/domain";
+import {
+  BibleSearchHit,
+  BibleTranslationMeta,
+  RawBibleBook,
+  ScriptureRef,
+  TranslationAvailabilityStatus,
+} from "../types/domain";
 import { CANONICAL_BOOKS } from "./bibleParser";
 import { JEWEL_CITY_TRANSLATION_CATALOG } from "./bibleCatalog";
+import { ApiBibleEntry, loadApiBibleKey } from "./apiBibleClient";
+import { isTauriRuntime, tauriDbGetCollection, tauriDbUpsert } from "./tauriBridge";
 
 /**
- * Offline-first pluggable Bible Store for Jewel City Live (PRD v1.1).
- * - Ships with public-domain offline bundles (KJV, ASV, BBE, WEB).
- * - Maintains the full 18-translation Jewel City registry including Hausa, Yoruba, Igbo,
- *   and Nigerian Pidgin alongside the church's English translation set.
- * - Supports one-keystroke translation cycling (`T`) and cross-translation keyword search.
+ * Offline-first pluggable Bible Store for Jewel City Live (PRD Section 06).
+ * - Path 1: Ships with 4 bundled public-domain offline texts (KJV, ASV, BBE, WEB).
+ * - Path 2: Connects API.Bible for the remaining 14 translations (NIV, NLT, TPT, MSG, AMP,
+ *   NKJV, ESV, NASB, NET, ERV, HAU, YOR, IGB, PCM), caching full text locally in SQLite
+ *   (`bible_packs` namespace) on first selection so it works 100% offline afterwards.
  */
+
+const BIBLE_PACK_NAMESPACE = "bible_packs";
+const LS_CACHED_INDEX_KEY = "jcl_v1_cached_bible_codes";
+const LS_CACHED_PACK_PREFIX = "jcl_v1_bible_pack_";
+
+interface PersistedBiblePack {
+  id: string; // translation code
+  meta: BibleTranslationMeta;
+  books: RawBibleBook[];
+  cachedAt: string;
+}
 
 function normalizeBookName(rawName: string): string {
   const lower = rawName.trim().toLowerCase();
@@ -30,6 +49,7 @@ class BibleStore {
   private catalog = new Map<string, BibleTranslationMeta>();
   private loaded = new Map<string, LoadedTranslation>();
   private loadingMap = new Map<string, Promise<boolean>>();
+  private cachedLoaded = false;
 
   constructor() {
     for (const meta of JEWEL_CITY_TRANSLATION_CATALOG) {
@@ -38,13 +58,16 @@ class BibleStore {
   }
 
   /**
-   * Loads KJV immediately (guaranteed offline floor), then eagerly loads any other
-   * bundled public-domain packs (ASV, BBE, WEB) present in /bibles/*.json.
+   * Loads KJV immediately (guaranteed offline floor), then eagerly loads all bundled
+   * public-domain packs (ASV, BBE, WEB) + any locally cached API.Bible / JSON packs from SQLite.
    */
   async ensureBundledLoaded(): Promise<string[]> {
     await this.loadBundledTranslation("KJV");
     const extras = ["ASV", "BBE", "WEB"];
-    await Promise.allSettled(extras.map((code) => this.loadBundledTranslation(code)));
+    await Promise.allSettled([
+      ...extras.map((code) => this.loadBundledTranslation(code)),
+      this.loadCachedTranslations(),
+    ]);
     return this.listInstalledTranslations().map((t) => t.code);
   }
 
@@ -68,7 +91,15 @@ class BibleStore {
         if (!resp.ok) return false;
         const rawBooks = (await resp.json()) as RawBibleBook[];
         if (!Array.isArray(rawBooks) || rawBooks.length === 0) return false;
-        this.registerTranslation({ ...meta, installed: true }, rawBooks);
+        this.registerTranslation(
+          {
+            ...meta,
+            bundled: true,
+            installed: true,
+            availabilityStatus: "bundled",
+          },
+          rawBooks
+        );
         return true;
       } catch {
         return false;
@@ -79,6 +110,108 @@ class BibleStore {
 
     this.loadingMap.set(upper, promise);
     return promise;
+  }
+
+  /**
+   * Restores any previously downloaded API.Bible or church-imported Bible packs
+   * from SQLite (Tauri) or localStorage (browser preview) for 100% offline use.
+   */
+  async loadCachedTranslations(): Promise<string[]> {
+    if (this.cachedLoaded) return this.listInstalledTranslations().map((t) => t.code);
+    this.cachedLoaded = true;
+    const restored: string[] = [];
+
+    if (isTauriRuntime()) {
+      try {
+        const packs = await tauriDbGetCollection<PersistedBiblePack>(BIBLE_PACK_NAMESPACE);
+        if (packs) {
+          for (const pack of packs) {
+            if (pack?.meta?.code && Array.isArray(pack.books) && pack.books.length > 0) {
+              this.registerTranslation(
+                {
+                  ...pack.meta,
+                  bundled: false,
+                  installed: true,
+                  availabilityStatus: "downloaded",
+                },
+                pack.books
+              );
+              restored.push(pack.meta.code.toUpperCase());
+            }
+          }
+        }
+      } catch {
+        // ignore sqlite errors on startup
+      }
+      return restored;
+    }
+
+    // Browser preview fallback cache
+    try {
+      const codes = JSON.parse(localStorage.getItem(LS_CACHED_INDEX_KEY) || "[]") as string[];
+      for (const code of codes) {
+        const raw = localStorage.getItem(LS_CACHED_PACK_PREFIX + code);
+        if (!raw) continue;
+        const pack = JSON.parse(raw) as PersistedBiblePack;
+        if (pack?.meta?.code && Array.isArray(pack.books) && pack.books.length > 0) {
+          this.registerTranslation(
+            {
+              ...pack.meta,
+              bundled: false,
+              installed: true,
+              availabilityStatus: "downloaded",
+            },
+            pack.books
+          );
+          restored.push(pack.meta.code.toUpperCase());
+        }
+      }
+    } catch {
+      // ignore localStorage errors
+    }
+    return restored;
+  }
+
+  /**
+   * Registers a downloaded/imported translation in memory AND persists it locally so
+   * every future launch works 100% offline without re-fetching from API.Bible.
+   */
+  async registerAndCacheTranslation(
+    meta: BibleTranslationMeta,
+    rawBooks: RawBibleBook[]
+  ): Promise<void> {
+    const code = meta.code.toUpperCase();
+    const cachedMeta: BibleTranslationMeta = {
+      ...meta,
+      code,
+      bundled: false,
+      installed: true,
+      availabilityStatus: "downloaded",
+    };
+    this.registerTranslation(cachedMeta, rawBooks);
+
+    const pack: PersistedBiblePack = {
+      id: code,
+      meta: cachedMeta,
+      books: rawBooks,
+      cachedAt: new Date().toISOString(),
+    };
+
+    if (isTauriRuntime()) {
+      await tauriDbUpsert(BIBLE_PACK_NAMESPACE, code, pack);
+      return;
+    }
+
+    try {
+      const codes = JSON.parse(localStorage.getItem(LS_CACHED_INDEX_KEY) || "[]") as string[];
+      if (!codes.includes(code)) {
+        codes.push(code);
+        localStorage.setItem(LS_CACHED_INDEX_KEY, JSON.stringify(codes));
+      }
+      localStorage.setItem(LS_CACHED_PACK_PREFIX + code, JSON.stringify(pack));
+    } catch {
+      // Browser localStorage quota (~5MB) may reject full Bible JSON; SQLite in Tauri has no such limit.
+    }
   }
 
   registerTranslation(meta: BibleTranslationMeta, rawBooks: RawBibleBook[]): void {
@@ -92,11 +225,14 @@ class BibleStore {
     });
 
     const existingCatalog = this.catalog.get(code);
+    const isBundled = Boolean(meta.bundled || existingCatalog?.bundled);
     const mergedMeta: BibleTranslationMeta = {
       ...(existingCatalog ?? meta),
       ...meta,
       code,
+      bundled: isBundled,
       installed: true,
+      availabilityStatus: isBundled ? "bundled" : "downloaded",
     };
 
     this.catalog.set(code, mergedMeta);
@@ -107,14 +243,85 @@ class BibleStore {
     });
   }
 
-  /** Returns the entire 18-translation Jewel City catalog (both installed and pending license/pack). */
+  /**
+   * Updates catalog entries dynamically after querying `GET /v1/bibles` with the user's API.Bible key.
+   */
+  applyApiBibleCatalog(
+    matches: Record<string, ApiBibleEntry>,
+    hasApiKey: boolean
+  ): void {
+    for (const [code, meta] of this.catalog.entries()) {
+      if (this.loaded.has(code) || meta.bundled) {
+        this.catalog.set(code, {
+          ...meta,
+          installed: this.loaded.has(code),
+          availabilityStatus: meta.bundled ? "bundled" : "downloaded",
+        });
+        continue;
+      }
+
+      const matched = matches[code];
+      if (!hasApiKey) {
+        this.catalog.set(code, {
+          ...meta,
+          apiBibleId: undefined,
+          availabilityStatus: meta.apiBibleExpected === false ? "unavailable" : "needs_api_key",
+        });
+      } else if (matched) {
+        this.catalog.set(code, {
+          ...meta,
+          apiBibleId: matched.id,
+          availabilityStatus: "ready_to_download",
+          followUpNote: undefined,
+        });
+      } else {
+        this.catalog.set(code, {
+          ...meta,
+          apiBibleId: undefined,
+          availabilityStatus: "unavailable",
+          followUpNote:
+            meta.followUpNote ||
+            "Not enabled on your API.Bible key — enable it in your API.Bible dashboard / publisher tier or import a local JSON pack.",
+        });
+      }
+    }
+  }
+
+  getStatus(code: string, hasApiKey = Boolean(loadApiBibleKey().trim())): TranslationAvailabilityStatus {
+    const upper = code.toUpperCase();
+    const meta = this.catalog.get(upper);
+    if (!meta) return "unavailable";
+    if (this.loaded.has(upper)) {
+      return meta.bundled ? "bundled" : "downloaded";
+    }
+    if (meta.availabilityStatus) {
+      if (meta.availabilityStatus === "ready_to_download" && !hasApiKey) {
+        return "needs_api_key";
+      }
+      return meta.availabilityStatus;
+    }
+    if (meta.apiBibleExpected === false) return "unavailable";
+    return hasApiKey ? "ready_to_download" : "needs_api_key";
+  }
+
+  /** Returns the entire 18-translation Jewel City catalog with real availability statuses. */
   listCatalog(): BibleTranslationMeta[] {
     return Array.from(this.catalog.values());
   }
 
-  /** Returns only translations whose full text is currently available offline. */
+  /** Returns only translations whose full text is currently available offline (bundled + downloaded). */
   listInstalledTranslations(): BibleTranslationMeta[] {
     return Array.from(this.loaded.values()).map((t) => t.meta);
+  }
+
+  /**
+   * Returns every translation marked available for Pass B uncited scripture matching
+   * (bundled + downloaded + API.Bible-available — never limited to just the bundled set).
+   */
+  listAvailableForPassB(): BibleTranslationMeta[] {
+    return Array.from(this.catalog.values()).filter(
+      (m) => m.installed || m.availabilityStatus !== "unavailable"
+    );
   }
 
   listTranslations(): BibleTranslationMeta[] {

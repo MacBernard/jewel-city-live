@@ -1,6 +1,6 @@
 import { VerseDetectionEvent } from "../../types/domain";
 import { detectScripturePassA } from "../bibleParser";
-import { JEWEL_CITY_TRANSLATION_CATALOG } from "../bibleCatalog";
+import { bibleStore } from "../bibleStore";
 import { isTauriRuntime, tauriAudioSetGain } from "../tauriBridge";
 import { AudioSignalTelemetry, IDLE_TELEMETRY, MixerAudioCapture } from "./audioCapture";
 import { detectScripturePassBGemini, PassBOptions } from "./passBGemini";
@@ -223,7 +223,9 @@ export class PipelineRunner {
       const passB = await detector({
         apiKey: this.settings.geminiApiKey,
         transcriptWindow: windowText,
-        configuredTranslations: JEWEL_CITY_TRANSLATION_CATALOG.map((t) => `${t.code} (${t.name})`),
+        configuredTranslations: bibleStore
+          .listAvailableForPassB()
+          .map((t) => `${t.code} (${t.name})`),
         confidenceThreshold: this.settings.passBConfidenceThreshold,
       });
 

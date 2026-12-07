@@ -64,6 +64,13 @@ import {
   WhisperModelStatus,
 } from "../lib/tauriBridge";
 import { PipelineSettings, WhisperModelId } from "../lib/pipeline/pipelineSettings";
+import {
+  listAvailableApiBibles,
+  loadApiBibleKey,
+  matchApiBiblesToCatalog,
+  saveApiBibleKey,
+} from "../lib/apiBibleClient";
+import { bibleStore } from "../lib/bibleStore";
 
 interface SettingsAndShipModalProps {
   open: boolean;
@@ -114,6 +121,8 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
   const [remoteInfo, setRemoteInfo] = useState<RemoteServerInfo | null>(null);
   const [whisperModels, setWhisperModels] = useState<WhisperModelStatus[]>([]);
   const [downloadingModelId, setDownloadingModelId] = useState<string | null>(null);
+  const [apiBibleKeyInput, setApiBibleKeyInput] = useState(() => loadApiBibleKey());
+  const [apiBibleTesting, setApiBibleTesting] = useState(false);
   const [pin, setPin] = useState(() => loadRemotePin());
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [capturingAction, setCapturingAction] = useState<ShortcutActionId | null>(null);
@@ -622,7 +631,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                   className="rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 font-mono text-xs text-white focus:border-[#D4AF37] focus:outline-none"
                 />
                 <span className="text-[10px] text-neutral-500">
-                  Stored locally in app settings (never in code). Powers Pass B uncited scripture matching across all 18 church translations &amp; Gemini Audio.
+                  Stored locally in app settings (never in code). Powers Pass B uncited scripture matching across all available church translations &amp; Gemini Audio.
                 </span>
               </label>
 
@@ -644,6 +653,60 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                   Optional ultra-low-latency online STT; automatically fails over to Offline Whisper if internet drops.
                 </span>
               </label>
+            </div>
+
+            {/* API.Bible Licensed Translation Key (PRD Section 06) */}
+            <div className="rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 font-semibold text-neutral-200">
+                  <KeyRound className="h-3.5 w-3.5 text-[#D4AF37]" />
+                  API.Bible Key (Licensed English &amp; Nigerian Translations)
+                </span>
+                <span className="text-[10px] text-neutral-400">
+                  {bibleStore.listInstalledTranslations().length}/18 offline ready
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="password"
+                  value={apiBibleKeyInput}
+                  onChange={(e) => setApiBibleKeyInput(e.target.value)}
+                  placeholder="Paste API.Bible key (stored locally, never in code)"
+                  className="flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-1.5 font-mono text-xs text-white focus:border-[#D4AF37] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={apiBibleTesting}
+                  onClick={() => {
+                    saveApiBibleKey(apiBibleKeyInput);
+                    if (!apiBibleKeyInput.trim()) {
+                      bibleStore.applyApiBibleCatalog({}, false);
+                      setStatusMsg("API.Bible key cleared. Bundled & cached translations remain offline.");
+                      return;
+                    }
+                    setApiBibleTesting(true);
+                    void listAvailableApiBibles(apiBibleKeyInput)
+                      .then((entries) => {
+                        const matches = matchApiBiblesToCatalog(entries);
+                        bibleStore.applyApiBibleCatalog(matches, true);
+                        const matchCount = Object.keys(matches).length;
+                        setStatusMsg(
+                          `API.Bible connected (${entries.length} Bibles on key; ${matchCount} matched to Jewel City's 18-translation catalog). Select any ready translation in Scripture to download & cache offline.`
+                        );
+                      })
+                      .catch((err) => {
+                        setStatusMsg(err instanceof Error ? err.message : "API.Bible connection failed.");
+                      })
+                      .finally(() => setApiBibleTesting(false));
+                  }}
+                  className="rounded-lg bg-[#D4AF37] px-3 py-1.5 text-[11px] font-bold text-[#24060F] hover:bg-[#e5c351] disabled:opacity-50"
+                >
+                  {apiBibleTesting ? "Checking..." : "Save & Sync Catalog"}
+                </button>
+              </div>
+              <span className="block text-[10px] text-neutral-500">
+                Public-domain KJV, ASV, BBE &amp; WEB are bundled offline. Licensed versions download &amp; cache locally on first selection.
+              </span>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-2">

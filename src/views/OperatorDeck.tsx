@@ -12,6 +12,7 @@ import {
   Image as ImageIcon,
   Layers,
   LayoutGrid,
+  List,
   Mic,
   MicOff,
   Monitor,
@@ -23,6 +24,7 @@ import {
   Search,
   Settings,
   Sparkles,
+  Square,
   Trash2,
   Tv,
   WifiOff,
@@ -121,6 +123,7 @@ import {
   saveCustomLayoutPreset,
   SavedLayoutPreset,
   saveOperatorLayout,
+  SlideViewMode,
 } from "../lib/operatorLayout";
 
 export const OperatorDeck: React.FC = () => {
@@ -161,6 +164,7 @@ export const OperatorDeck: React.FC = () => {
   const [quickFindFocusTrigger, setQuickFindFocusTrigger] = useState(0);
   const workspaceRowRef = useRef<HTMLDivElement | null>(null);
   const centerColRef = useRef<HTMLDivElement | null>(null);
+  const rightColRef = useRef<HTMLDivElement | null>(null);
 
   // Live output state
   const [outputMode, setOutputMode] = useState<OutputMode>("logo");
@@ -1132,6 +1136,23 @@ export const OperatorDeck: React.FC = () => {
     window.addEventListener("mouseup", onUp);
   };
 
+  const startRightVerticalResize = (startEvent: React.MouseEvent) => {
+    startEvent.preventDefault();
+    const container = rightColRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const onMove = (ev: MouseEvent) => {
+      const pctFromTop = ((ev.clientY - rect.top) / rect.height) * 100;
+      updateLayout({ ...layout, rightLiveHeightPct: pctFromTop });
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
   // Schedule mutations
   const appendItemToSchedule = (item: ScheduleItem) => {
     if (!activeSchedule) return;
@@ -1456,18 +1477,11 @@ export const OperatorDeck: React.FC = () => {
             >
               Library: {layout.libraryPosition === "bottom" ? "Bottom ↑" : "Top ↓"}
             </button>
-            <button
-              type="button"
-              onClick={() =>
-                updateLayout({
-                  ...layout,
-                  monitorOrder: layout.monitorOrder === "live_top" ? "preview_top" : "live_top",
-                })
-              }
-              className="col-span-2 rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-[11px] text-neutral-200 hover:border-[#D4AF37]/50"
-            >
-              Monitors Order: {layout.monitorOrder === "live_top" ? "Live Top / Preview Bottom" : "Preview Top / Live Bottom"}
-            </button>
+            <div className="col-span-2 rounded-lg border border-neutral-800 bg-neutral-950/70 px-2.5 py-1.5 text-[10px] text-neutral-400">
+              Preview: <strong className="text-[#F0D78C] uppercase">{layout.previewViewMode}</strong> • Live:{" "}
+              <strong className="text-emerald-400 uppercase">{layout.liveViewMode}</strong> • Right Split:{" "}
+              <strong className="text-neutral-200">{layout.rightLiveHeightPct}% / {100 - layout.rightLiveHeightPct}%</strong>
+            </div>
           </div>
 
           {/* Save custom operator layout */}
@@ -1735,26 +1749,75 @@ export const OperatorDeck: React.FC = () => {
           }
 
           if (colId === "workspace") {
+            const viewModeOptions: { id: SlideViewMode; title: string; icon: React.ReactNode }[] = [
+              { id: "single", title: "Single Slide View", icon: <Square className="h-3 w-3" /> },
+              { id: "grid", title: "Grid Thumbnail View", icon: <LayoutGrid className="h-3 w-3" /> },
+              { id: "list", title: "Compact List View", icon: <List className="h-3 w-3" /> },
+            ];
+
             const slideGridSection = (
               <section
                 style={{ height: `${layout.slideGridHeightPct}%` }}
-                className="flex flex-col overflow-hidden bg-neutral-950/80 shrink-0"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = dragIndex !== null ? "move" : "copy";
+                  setIsDraggingOverPreview(true);
+                }}
+                onDragLeave={() => setIsDraggingOverPreview(false)}
+                onDrop={handleDropOnPreview}
+                className={`flex flex-col overflow-hidden bg-neutral-950/80 shrink-0 transition ${
+                  isDraggingOverPreview ? "ring-2 ring-inset ring-[#D4AF37] bg-[#4A0E1E]/20" : ""
+                }`}
               >
                 <div className="flex items-center justify-between border-b border-neutral-800 px-3 py-2 gap-2">
                   <div className="min-w-0">
-                    <div className="truncate text-xs font-semibold text-neutral-100">
-                      {selectedItem ? selectedItem.title : "Select a Schedule Item"}
+                    <div className="flex items-center gap-1.5 truncate text-xs font-semibold text-neutral-100">
+                      <span className="rounded bg-[#D4AF37]/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#F0D78C]">
+                        Preview {isDraggingOverPreview ? "• Drop Here" : ""}
+                      </span>
+                      <span className="truncate">
+                        {selectedItem ? selectedItem.title : "Select or Drop an Item"}
+                      </span>
                       {previewOverrideItem && (
-                        <span className="ml-2 rounded bg-[#D4AF37]/20 px-1.5 py-0.5 text-[9px] text-[#F0D78C]">
-                          PREVIEW BUFFER
-                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreviewOverrideItem(null);
+                            setPreviewSlideIndex(0);
+                          }}
+                          className="shrink-0 rounded border border-neutral-700 bg-neutral-900 px-1.5 py-0.5 text-[9px] text-neutral-300 hover:border-[#D4AF37]/50 hover:text-white"
+                          title="Return Preview to active schedule item"
+                        >
+                          Back to Schedule
+                        </button>
                       )}
                     </div>
                     <div className="text-[10px] text-neutral-500">
-                      Click slide to preview • Double-click or press {shortcutMap.goLive} to go Live
+                      {previewSlides.length > 0
+                        ? `Slide ${Math.min(previewSlideIndex + 1, previewSlides.length)} / ${previewSlides.length} • Double-click or press ${shortcutMap.goLive} for Live`
+                        : "Select a song, scripture, or schedule item to preview"}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
+                    {/* EasyWorship-style View Mode Switcher (Single / Grid / List) */}
+                    <div className="flex items-center rounded-lg border border-neutral-800 bg-neutral-900 p-0.5">
+                      {viewModeOptions.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          title={`Preview: ${opt.title}`}
+                          onClick={() => updateLayout({ ...layout, previewViewMode: opt.id })}
+                          className={`rounded px-1.5 py-1 transition ${
+                            layout.previewViewMode === opt.id
+                              ? "bg-[#D4AF37] text-[#24060F]"
+                              : "text-neutral-400 hover:text-white"
+                          }`}
+                        >
+                          {opt.icon}
+                        </button>
+                      ))}
+                    </div>
+
                     {!previewOverrideItem && selectedItem && (
                       <button
                         type="button"
@@ -1779,8 +1842,97 @@ export const OperatorDeck: React.FC = () => {
 
                 <div className="flex-1 overflow-y-auto p-3">
                   {previewSlides.length === 0 ? (
-                    <div className="flex h-full items-center justify-center text-xs text-neutral-500">
-                      No slides in this item.
+                    <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-neutral-800 text-xs text-neutral-500">
+                      Select a scripture, song, or schedule item — or drop one here to Preview.
+                    </div>
+                  ) : layout.previewViewMode === "single" ? (
+                    <div className="flex h-full flex-col items-center justify-center gap-2">
+                      <div
+                        onDoubleClick={() => handleGoLivePreview(previewSlideIndex)}
+                        title="Double-click to Go Live"
+                        className="w-full max-w-[540px] cursor-pointer overflow-hidden rounded-xl border-2 border-[#D4AF37]/60 shadow-xl"
+                      >
+                        <SlideCanvas slide={previewSlide} mode="live" scale="monitor" />
+                      </div>
+                      {previewSlides.length > 1 && (
+                        <div className="flex items-center gap-2 text-xs">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewSlideIndex((i) => Math.max(0, i - 1))
+                            }
+                            disabled={previewSlideIndex <= 0}
+                            className="flex items-center gap-1 rounded-md border border-neutral-800 bg-neutral-900 px-2.5 py-1 text-neutral-200 hover:bg-neutral-800 disabled:opacity-40"
+                          >
+                            <ArrowLeft className="h-3 w-3" />
+                            Prev
+                          </button>
+                          <span className="font-mono text-[11px] text-[#F0D78C]">
+                            {previewSlideIndex + 1} / {previewSlides.length} •{" "}
+                            {previewSlide?.label}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewSlideIndex((i) =>
+                                Math.min(previewSlides.length - 1, i + 1)
+                              )
+                            }
+                            disabled={previewSlideIndex >= previewSlides.length - 1}
+                            className="flex items-center gap-1 rounded-md border border-neutral-800 bg-neutral-900 px-2.5 py-1 text-neutral-200 hover:bg-neutral-800 disabled:opacity-40"
+                          >
+                            Next
+                            <ArrowRight className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : layout.previewViewMode === "list" ? (
+                    <div className="space-y-1">
+                      {previewSlides.map((slide, idx) => {
+                        const isPreviewed = idx === previewSlideIndex;
+                        const isThisSlideLive =
+                          liveSlide?.id === slide.id && outputMode === "live";
+                        return (
+                          <button
+                            key={slide.id}
+                            type="button"
+                            onClick={() => setPreviewSlideIndex(idx)}
+                            onDoubleClick={() => {
+                              setPreviewSlideIndex(idx);
+                              handleGoLivePreview(idx);
+                            }}
+                            className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left text-xs transition ${
+                              isThisSlideLive
+                                ? "border-emerald-500/70 bg-emerald-950/30"
+                                : isPreviewed
+                                ? "border-[#D4AF37]/70 bg-[#4A0E1E]/50"
+                                : "border-neutral-800/80 bg-neutral-900/50 hover:border-neutral-700"
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="w-5 shrink-0 font-mono text-[11px] font-bold text-[#D4AF37]">
+                                {idx + 1}
+                              </span>
+                              <span className="shrink-0 rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] font-semibold text-neutral-200">
+                                {slide.label}
+                              </span>
+                              <span className="truncate text-neutral-300">
+                                {slide.body
+                                  ? slide.body.replace(/\s+/g, " ")
+                                  : slide.kind === "media"
+                                  ? `[Media: ${slide.label}]`
+                                  : ""}
+                              </span>
+                            </div>
+                            {isThisSlideLive && (
+                              <span className="shrink-0 rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                                LIVE
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                   ) : (
                     <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -1847,12 +1999,9 @@ export const OperatorDeck: React.FC = () => {
                   auditLog={auditLog}
                   pipelineSettings={pipelineSettings}
                   onUpdatePipelineSettings={handleUpdatePipelineSettings}
-                  isListening={isListening}
                   pipelineStatusMsg={pipelineStatusMsg}
                   activeEngineLabel={activeEngineLabel}
                   telemetry={telemetry}
-                  transcripts={transcripts}
-                  onToggleListening={() => void handleToggleListening()}
                   onSimulateTranscript={handleSimulateTranscript}
                   previewSongId={
                     previewOverrideItem?.kind === "song" ? previewOverrideItem.songId : undefined
@@ -1996,172 +2145,204 @@ export const OperatorDeck: React.FC = () => {
             );
           }
 
-          // colId === "monitors"
-          const liveMonitorBlock = (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      outputMode === "live" ? "bg-emerald-400 animate-pulse" : "bg-neutral-600"
-                    }`}
-                  />
-                  Live Output ({outputMode.toUpperCase()})
-                </span>
-                <span className="text-[10px] text-neutral-400">
-                  {liveSlides.length > 0 ? `${liveSlideIndex + 1} / ${liveSlides.length}` : "Standby"}
-                </span>
-              </div>
-              <div className="overflow-hidden rounded-xl border-2 border-emerald-500/50 shadow-lg">
-                <SlideCanvas
-                  slide={liveSlide}
-                  mode={outputMode}
-                  alert={congregationAlert}
-                  scale="monitor"
-                />
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => stepLive(-1)}
-                  className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-neutral-800 bg-neutral-900 py-1.5 text-xs font-medium text-neutral-200 hover:bg-neutral-800"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  {liveSlide?.kind === "scripture" && liveSlideIndex === 0 ? "Prev Verse" : "Prev"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stepLive(1)}
-                  className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#D4AF37] py-1.5 text-xs font-bold text-[#24060F] hover:bg-[#e5c14d]"
-                >
-                  {liveSlide?.kind === "scripture" && liveSlideIndex >= liveSlides.length - 1
-                    ? "Next Verse"
-                    : "Next"}
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-
-              {kjvReady && (
-                <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 mr-1">
-                    Bible ({shortcutMap.switchTranslation}):
-                  </span>
-                  {bibleStore.listInstalledTranslations().map((t) => (
-                    <button
-                      key={t.code}
-                      type="button"
-                      onClick={() => handleSwitchTranslation(t.code)}
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold transition ${
-                        translation === t.code
-                          ? "bg-[#D4AF37] text-[#24060F]"
-                          : "bg-neutral-900 text-neutral-400 border border-neutral-800 hover:text-white"
-                      }`}
-                    >
-                      {t.code}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-
-          const previewMonitorBlock = (
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                e.dataTransfer.dropEffect = dragIndex !== null ? "move" : "copy";
-                setIsDraggingOverPreview(true);
-              }}
-              onDragLeave={() => setIsDraggingOverPreview(false)}
-              onDrop={handleDropOnPreview}
-              className={`space-y-1.5 rounded-xl transition ${
-                isDraggingOverPreview ? "ring-2 ring-[#D4AF37] p-1 bg-[#4A0E1E]/25" : ""
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37]">
-                  Preview {isDraggingOverPreview ? "(Drop Here)" : ""}
-                </span>
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="truncate max-w-[110px] text-[10px] text-neutral-400">
-                    {previewSlide?.label ?? "Drop item here"}
-                  </span>
-                  {previewSlide && (
-                    <button
-                      type="button"
-                      onClick={() => handleGoLivePreview()}
-                      className="rounded bg-[#D4AF37] px-1.5 py-0.5 text-[10px] font-bold text-[#24060F]"
-                    >
-                      Go Live
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="overflow-hidden rounded-xl border border-neutral-800">
-                <SlideCanvas slide={previewSlide} mode="live" scale="monitor" />
-              </div>
-            </div>
-          );
+          // colId === "monitors": Right column stacked split — LIVE OUTPUT (top) + LIVE TRANSCRIPTION (bottom)
+          const liveViewOptions: { id: SlideViewMode; title: string; icon: React.ReactNode }[] = [
+            { id: "single", title: "Single Slide View", icon: <Square className="h-3 w-3" /> },
+            { id: "grid", title: "Grid Thumbnail View", icon: <LayoutGrid className="h-3 w-3" /> },
+            { id: "list", title: "Compact List View", icon: <List className="h-3 w-3" /> },
+          ];
 
           return (
             <React.Fragment key="col-monitors">
               <aside
+                ref={rightColRef}
                 style={widthStyle}
-                className="flex flex-col gap-3 bg-[#0C0A0C] p-3 overflow-y-auto"
+                className="flex flex-col bg-[#0C0A0C] overflow-hidden"
               >
-                {layout.monitorOrder === "live_top" ? (
-                  <>
-                    {liveMonitorBlock}
-                    {previewMonitorBlock}
-                  </>
-                ) : (
-                  <>
-                    {previewMonitorBlock}
-                    {liveMonitorBlock}
-                  </>
-                )}
-
-                {/* LYRIC FOLLOWING SUGGESTION TOAST (Module 3) */}
-                {lyricSuggestion && (
-                  <div className="rounded-xl border border-sky-500/60 bg-sky-950/50 p-2.5 shadow-lg space-y-1.5">
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="flex items-center gap-1 font-bold uppercase tracking-wider text-sky-300">
-                        <Music className="h-3 w-3" />
-                        Lyric Follow
+                {/* TOP PANEL: LIVE OUTPUT (Mirror of Screens — NO Duplicate Preview) */}
+                <section
+                  style={{ height: `${layout.rightLiveHeightPct}%` }}
+                  className="flex flex-col overflow-hidden p-3 gap-2 shrink-0"
+                >
+                  <div className="flex items-center justify-between gap-2 shrink-0">
+                    <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          outputMode === "live" ? "bg-emerald-400 animate-pulse" : "bg-neutral-600"
+                        }`}
+                      />
+                      Live Output ({outputMode.toUpperCase()})
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] text-neutral-400">
+                        {liveSlides.length > 0
+                          ? `${liveSlideIndex + 1} / ${liveSlides.length}`
+                          : "Standby"}
                       </span>
-                      <span className="font-mono text-sky-200">
-                        {Math.round(lyricSuggestion.confidence * 100)}%
-                      </span>
-                    </div>
-                    <div className="text-xs font-semibold text-white">
-                      Turn to Slide {lyricSuggestion.targetSlideIndex + 1}: {lyricSuggestion.targetSlideLabel}
-                    </div>
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLiveSlideIndex(lyricSuggestion.targetSlideIndex);
-                          setLyricSuggestion(null);
-                        }}
-                        className="flex-1 rounded bg-sky-500 py-1 text-[11px] font-bold text-slate-950"
-                      >
-                        Advance Slide
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setLyricSuggestion(null)}
-                        className="rounded bg-neutral-900 px-2.5 py-1 text-[11px] text-neutral-300"
-                      >
-                        Dismiss
-                      </button>
+                      <div className="flex items-center rounded-md border border-neutral-800 bg-neutral-900 p-0.5">
+                        {liveViewOptions.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            title={`Live Output: ${opt.title}`}
+                            onClick={() => updateLayout({ ...layout, liveViewMode: opt.id })}
+                            className={`rounded px-1.5 py-0.5 transition ${
+                              layout.liveViewMode === opt.id
+                                ? "bg-emerald-500 text-neutral-950"
+                                : "text-neutral-400 hover:text-white"
+                            }`}
+                          >
+                            {opt.icon}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
-                )}
 
-                {/* FIRST-CLASS ALWAYS-VISIBLE LIVE TRANSCRIPTION & DETECTIONS CONSOLE (PRD v1.2) */}
-                <div className="rounded-xl border border-neutral-800 bg-neutral-950/90 p-2.5 space-y-2">
-                  <div className="flex items-center justify-between gap-1.5">
+                  {/* LIVE OUTPUT Body: Single / Grid / List */}
+                  <div className="flex-1 min-h-0 overflow-y-auto">
+                    {layout.liveViewMode === "single" || liveSlides.length === 0 ? (
+                      <div className="overflow-hidden rounded-xl border-2 border-emerald-500/50 shadow-lg">
+                        <SlideCanvas
+                          slide={liveSlide}
+                          mode={outputMode}
+                          alert={congregationAlert}
+                          scale="monitor"
+                        />
+                      </div>
+                    ) : layout.liveViewMode === "grid" ? (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {liveSlides.map((slide, idx) => {
+                          const isActive = idx === liveSlideIndex && outputMode === "live";
+                          return (
+                            <button
+                              key={slide.id}
+                              type="button"
+                              onClick={() => {
+                                setLiveSlideIndex(idx);
+                                setOutputMode("live");
+                              }}
+                              className={`flex flex-col overflow-hidden rounded-lg border text-left transition ${
+                                isActive
+                                  ? "border-emerald-400 ring-2 ring-emerald-500/40"
+                                  : "border-neutral-800 hover:border-neutral-600"
+                              }`}
+                            >
+                              <SlideCanvas slide={slide} mode="live" scale="thumbnail" />
+                              <div className="flex items-center justify-between bg-neutral-900 px-1.5 py-0.5 text-[9px]">
+                                <span className="truncate text-neutral-200">
+                                  {idx + 1}. {slide.label}
+                                </span>
+                                {isActive && (
+                                  <span className="font-bold text-emerald-400">ON</span>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="space-y-1">
+                        {liveSlides.map((slide, idx) => {
+                          const isActive = idx === liveSlideIndex && outputMode === "live";
+                          return (
+                            <button
+                              key={slide.id}
+                              type="button"
+                              onClick={() => {
+                                setLiveSlideIndex(idx);
+                                setOutputMode("live");
+                              }}
+                              className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left text-[11px] transition ${
+                                isActive
+                                  ? "border-emerald-500/70 bg-emerald-950/35 text-white"
+                                  : "border-neutral-800 bg-neutral-900/50 text-neutral-300 hover:border-neutral-700"
+                              }`}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="w-4 shrink-0 font-mono text-[10px] font-bold text-emerald-400">
+                                  {idx + 1}
+                                </span>
+                                <span className="shrink-0 rounded bg-neutral-800 px-1 py-0.2 text-[9px] text-neutral-300">
+                                  {slide.label}
+                                </span>
+                                <span className="truncate">
+                                  {slide.body
+                                    ? slide.body.replace(/\s+/g, " ")
+                                    : `[Media: ${slide.label}]`}
+                                </span>
+                              </div>
+                              {isActive && (
+                                <span className="shrink-0 rounded bg-emerald-600 px-1 text-[8px] font-bold text-white">
+                                  LIVE
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Step Prev/Next + Quick Bible Translation Pills */}
+                  <div className="shrink-0 space-y-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => stepLive(-1)}
+                        className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-neutral-800 bg-neutral-900 py-1.5 text-xs font-medium text-neutral-200 hover:bg-neutral-800"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                        {liveSlide?.kind === "scripture" && liveSlideIndex === 0
+                          ? "Prev Verse"
+                          : "Prev"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => stepLive(1)}
+                        className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#D4AF37] py-1.5 text-xs font-bold text-[#24060F] hover:bg-[#e5c14d]"
+                      >
+                        {liveSlide?.kind === "scripture" && liveSlideIndex >= liveSlides.length - 1
+                          ? "Next Verse"
+                          : "Next"}
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {kjvReady && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 mr-1">
+                          Bible ({shortcutMap.switchTranslation}):
+                        </span>
+                        {bibleStore.listInstalledTranslations().map((t) => (
+                          <button
+                            key={t.code}
+                            type="button"
+                            onClick={() => handleSwitchTranslation(t.code)}
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold transition ${
+                              translation === t.code
+                                ? "bg-[#D4AF37] text-[#24060F]"
+                                : "bg-neutral-900 text-neutral-400 border border-neutral-800 hover:text-white"
+                            }`}
+                          >
+                            {t.code}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </section>
+
+                {/* RESIZABLE HORIZONTAL SPLITTER (Remembered per operator in OperatorLayoutConfig) */}
+                <div
+                  onMouseDown={startRightVerticalResize}
+                  title="Drag to resize Live Output & Live Transcription panels"
+                  className="h-1 shrink-0 cursor-row-resize bg-neutral-800 hover:bg-[#D4AF37]/70 transition"
+                />
+
+                {/* BOTTOM PANEL: ALWAYS-VISIBLE LIVE TRANSCRIPTION CONSOLE */}
+                <section className="flex flex-1 min-h-0 flex-col gap-2 overflow-hidden p-3 bg-neutral-950/90">
+                  <div className="flex items-center justify-between gap-2 shrink-0">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#F0D78C]">
                         <span
@@ -2174,32 +2355,62 @@ export const OperatorDeck: React.FC = () => {
                           }`}
                         />
                         <span>Live Transcription</span>
+                        {isListening && (
+                          <span
+                            className={`rounded px-1 py-0.2 text-[9px] font-semibold ${
+                              telemetry.status === "clipping"
+                                ? "bg-red-950 text-red-300"
+                                : telemetry.status === "low"
+                                ? "bg-amber-950 text-amber-300"
+                                : "bg-emerald-950 text-emerald-300"
+                            }`}
+                          >
+                            {telemetry.status === "good" && telemetry.speechActive
+                              ? "SPEECH"
+                              : telemetry.status.toUpperCase()}
+                          </span>
+                        )}
                       </div>
                       <div className="truncate text-[10px] text-neutral-400">
                         {pipelineSettings.sttMode === "offline_whisper"
-                          ? `Whisper (${pipelineSettings.whisperModel}) • Offline-Ready`
+                          ? `whisper.cpp (${pipelineSettings.whisperModel}) • Offline-Ready`
                           : isOnline
                           ? `${activeEngineLabel !== "Idle" ? activeEngineLabel : pipelineSettings.sttMode === "online_deepgram" ? "Deepgram Nova-3" : "Gemini Audio"} • Online`
                           : "Offline Failover • Offline-Ready"}
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleListening()}
-                      className={`flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold transition ${
-                        isListening
-                          ? "bg-red-600 text-white hover:bg-red-500"
-                          : "bg-[#D4AF37] text-[#24060F] hover:bg-[#e5c14d]"
-                      }`}
-                    >
-                      {isListening ? <MicOff className="h-3 w-3" /> : <Mic className="h-3 w-3" />}
-                      {isListening ? "Stop" : "Listen"}
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setDockTab("pipeline")}
+                        title="Open AI Pipeline configuration tab"
+                        className="rounded-md border border-neutral-800 bg-neutral-900 px-2 py-1 text-[10px] text-neutral-300 hover:border-[#D4AF37]/50 hover:text-white"
+                      >
+                        Config
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleListening()}
+                        className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-bold transition ${
+                          isListening
+                            ? "bg-red-600 text-white hover:bg-red-500"
+                            : "bg-[#D4AF37] text-[#24060F] hover:bg-[#e5c14d]"
+                        }`}
+                      >
+                        {isListening ? (
+                          <MicOff className="h-3 w-3" />
+                        ) : (
+                          <Mic className="h-3 w-3" />
+                        )}
+                        {isListening ? "Stop" : "Listen"}
+                      </button>
+                    </div>
                   </div>
 
+                  {/* INCOMING SCRIPTURE DETECTION CARD (One-key Y Approve / N Dismiss) */}
                   {pendingDetection && (
-                    <div className="rounded-lg border-2 border-[#D4AF37] bg-[#4A0E1E]/85 p-2.5 shadow-xl space-y-1.5">
+                    <div className="shrink-0 rounded-lg border-2 border-[#D4AF37] bg-[#4A0E1E]/85 p-2.5 shadow-xl space-y-1.5">
                       <div className="flex items-center justify-between">
                         <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">
                           <Sparkles className="h-3 w-3" />
@@ -2208,7 +2419,8 @@ export const OperatorDeck: React.FC = () => {
                             : "Detected (Pass A)"}
                         </span>
                         <span className="rounded bg-black/40 px-1.5 py-0.5 text-[10px] font-mono text-[#F0D78C]">
-                          {Math.round(pendingDetection.event.confidence * 100)}% • {pendingDetection.latencyMs}ms
+                          {Math.round(pendingDetection.event.confidence * 100)}% •{" "}
+                          {pendingDetection.latencyMs}ms
                         </span>
                       </div>
                       <div className="text-xs font-bold text-[#FBF7F0]">
@@ -2247,24 +2459,54 @@ export const OperatorDeck: React.FC = () => {
                     </div>
                   )}
 
-                  <div className="max-h-24 overflow-y-auto rounded-lg border border-neutral-800/80 bg-black/60 px-2 py-1.5 text-[11px] space-y-1">
-                    {transcripts.length === 0 ? (
-                      <div className="flex items-center justify-between text-[10px] text-neutral-500">
-                        <span>
-                          {isListening
-                            ? "Listening for sermon speech..."
-                            : "Click Listen or use AI Pipeline tab to test."}
+                  {/* LYRIC FOLLOWING SUGGESTION CARD (Module 3) */}
+                  {lyricSuggestion && (
+                    <div className="shrink-0 rounded-lg border border-sky-500/60 bg-sky-950/50 p-2 shadow-lg space-y-1">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="flex items-center gap-1 font-bold uppercase tracking-wider text-sky-300">
+                          <Music className="h-3 w-3" />
+                          Lyric Follow
                         </span>
+                        <span className="font-mono text-sky-200">
+                          {Math.round(lyricSuggestion.confidence * 100)}%
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-semibold text-white">
+                        Slide {lyricSuggestion.targetSlideIndex + 1}:{" "}
+                        {lyricSuggestion.targetSlideLabel}
+                      </div>
+                      <div className="flex gap-1.5">
                         <button
                           type="button"
-                          onClick={() => setDockTab("pipeline")}
-                          className="text-[#D4AF37] hover:underline ml-2 shrink-0"
+                          onClick={() => {
+                            setLiveSlideIndex(lyricSuggestion.targetSlideIndex);
+                            setLyricSuggestion(null);
+                          }}
+                          className="flex-1 rounded bg-sky-500 py-0.5 text-[10px] font-bold text-slate-950"
                         >
-                          Configure
+                          Advance Slide
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLyricSuggestion(null)}
+                          className="rounded bg-neutral-900 px-2 py-0.5 text-[10px] text-neutral-300"
+                        >
+                          Dismiss
                         </button>
                       </div>
+                    </div>
+                  )}
+
+                  {/* SCROLLING LIVE TRANSCRIPT FEED */}
+                  <div className="flex-1 min-h-0 overflow-y-auto rounded-lg border border-neutral-800/80 bg-black/60 px-2.5 py-2 text-[11px] space-y-1.5">
+                    {transcripts.length === 0 ? (
+                      <div className="text-[11px] text-neutral-500">
+                        {isListening
+                          ? "Listening for sermon speech — live transcript & detected verses will stream here..."
+                          : `Click Listen above to start live transcription, or configure engines in the AI Pipeline tab.`}
+                      </div>
                     ) : (
-                      transcripts.slice(0, 5).map((seg, i) => (
+                      transcripts.slice(0, 30).map((seg, i) => (
                         <div
                           key={seg.id}
                           className={`leading-snug ${
@@ -2275,38 +2517,15 @@ export const OperatorDeck: React.FC = () => {
                               : "text-neutral-400"
                           }`}
                         >
+                          <span className="mr-1.5 rounded bg-neutral-900 px-1 py-0.2 text-[9px] text-neutral-500">
+                            {seg.engine}
+                          </span>
                           {seg.text}
                         </div>
                       ))
                     )}
                   </div>
-                </div>
-
-                {/* DYNAMIC BOOTH SHORTCUTS CARD */}
-                <div className="mt-auto rounded-xl border border-neutral-800/80 bg-neutral-900/40 p-2.5 text-[10px] text-neutral-400 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold uppercase tracking-wider text-neutral-300">
-                      Booth Shortcuts
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSettingsOpen(true)}
-                      className="text-[#D4AF37] hover:underline"
-                    >
-                      Edit
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
-                    <span><kbd className="text-neutral-200">{shortcutMap.nextSlide}</kbd> Next Slide</span>
-                    <span><kbd className="text-neutral-200">{shortcutMap.goLive}</kbd> Preview → Live</span>
-                    <span><kbd className="text-neutral-200">{shortcutMap.scriptureQuickFind}</kbd> Quick-Find</span>
-                    <span><kbd className="text-neutral-200">{shortcutMap.quickJump}</kbd> Quick Jump</span>
-                    <span><kbd className="text-neutral-200">{shortcutMap.blackScreen}</kbd> Black Screen</span>
-                    <span><kbd className="text-neutral-200">{shortcutMap.clearText}</kbd> Clear Text</span>
-                    <span><kbd className="text-neutral-200">{shortcutMap.logoScreen}</kbd> Church Logo</span>
-                    <span><kbd className="text-neutral-200">{shortcutMap.mainOutput}/{shortcutMap.stageOutput}</kbd> Outputs</span>
-                  </div>
-                </div>
+                </section>
               </aside>
               {splitterAfter}
             </React.Fragment>
