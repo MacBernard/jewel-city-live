@@ -164,3 +164,10 @@ Current auto-fit/resize feels disorganised. The bar is EasyWorship:
 - **Songs:** long content auto-breaks into multiple slides that fit the screen, balanced (no cut words, no widows), instead of one whole overflowing slide.
 - **Inside the theme editor, control of how text sits:** fit mode (shrink-to-fit vs fixed size), font size, line spacing, padding/margins, per-element placement (title, body, translation tag, footer) and a live preview of the fitting result.
 This is the deep version of the Item 17 auto-fit/auto-arrangement prompt Benedict is queuing for Antigravity — fold this detail into that brief rather than building it twice.
+
+### B29 — Tab restructure: Agentic Studio under Settings; new Presentation tab (P2)
+The library rail currently has: Scripture, Songs, Media, Themes, Alerts & Stage, AI Pipeline, Transcripts, Agentic Studio. Benedict's call, Dec 8 evening:
+- **Agentic Studio is not a tab.** Move it under **Settings** (it is tooling/configuration, not a service-run library), reachable from there and anywhere it is currently launched.
+- **Replace it with a Presentation tab.** The software has no presentation section today. The Presentation tab is a first-class section for slide-deck content: imported PowerPoint (`.pptx`) decks (including the EasyWorship manual-follow-up presentations), Sermon-to-Slides decks produced by the agentic layer, and advert/announcement decks — each addable to the schedule and presentable with the same slide navigation, theming and view modes as songs and scriptures.
+**Acceptance:** Agentic Studio lives under Settings and opens with no feature loss; the rail shows Presentation in its place; a `.pptx` deck lands in Presentation, adds to the schedule, and projects slide by slide.
+
