@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.8 · Live AI Pipeline + Dec 8 Field Round)
+# Jewel City Presenter — Product Requirements Document (v1.9 · Live AI Pipeline + Dec 8 Rounds)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -133,3 +133,34 @@ Media currently loads everything at once (music, images, videos, documents) behi
 ### B23 — Web / Browser items: browse and project links from inside the app (new feature, P2)
 Benedict wants to put links (e.g. a YouTube video) into the service and open them live from within the application, behaving like slides — a real browser surface, not a screenshot.
 **Placement (Fo recommendation, confirmed with Benedict):** a dedicated **WEB tab in the left library rail, beside Media** — not inside Media. Media is for local files with transport controls; web items need an address bar, saved links, and live reload, and EasyWorship does exactly this with its own Web tab. Structure: URL bar + list of saved links (name + thumbnail), each addable to the schedule; when a web item goes live it renders in the Main Output as an embedded webview. YouTube links auto-convert to embed URLs (`youtube.com/embed/...`) so they project cleanly; other sites that refuse embedding (X-Frame-Options) show a clear in-output notice instead of a blank frame. Web items are online-only: offline, the item shows a "needs internet" notice and never freezes the output. Songs with a YouTube link can also reference it via the existing song-audio feature later, but the WEB tab is the home for it now.
+
+
+---
+
+## 8. Dec 8 Evening Round — Feeds, Themes, Text Controls (v1.9)
+
+Straight from Benedict after testing the `Feeds` stub (`+ Feed`, Media tab). Feeds first, themes right behind; B28 merges into the Item 17 auto-fit brief already queued for Antigravity.
+
+### B24 — A web feed must open as a real, browsable page (P1, feeds-blocking)
+Today a feed item only stores a link and a name; clicking it as a slide opens nothing. Benedict wants to BROWSE it: clicking the feed slide opens the website live, and he can scroll within the slide and move around the page.
+**Fix:** A web feed, in Preview and when projected live, renders an embedded interactive browser — operator scroll, click and navigation inside the slide, mirrored on the Main Output. The address stays editable; page state holds while the item is live. YouTube and embeddable sites project directly; sites that refuse embedding show a clear in-output notice instead of a blank frame. Offline shows a "needs internet" notice, never a freeze. Keep feed webviews sandboxed (no page scripts reaching app state).
+
+### B25 — Device feeds: cameras and external video inputs (P1, new capability)
+Feeds are not web-only. Like EasyWorship, any video source feeding the PC becomes a feed that goes live as easily as a media item:
+- **Built-in webcam and USB cameras.**
+- **HDMI / USB-C capture devices** (HDMI-to-USB capture cards), including Thunderbolt docks.
+- **Phone-as-camera over USB** (a phone in webcam mode appears to Windows as a standard UVC camera).
+**Spec:** `+ Feed` offers a source picker listing detected video devices (name, resolution, fps); a device feed is added once and reused like any library item; going live keeps latency low and steady. A device unplugged mid-service fails safe with a clear notice (black or last frame, never a crash of the output). Enumeration in Rust (DirectShow/Media Foundation) or the webview's device APIs — pick one path and stick to it.
+
+### B26 — Right-click → Copy on scripture and song text (P2)
+Right-clicking a scripture (browser, schedule item, preview or live text) or a song offers **Copy** (text to clipboard). Scripture also gets **Copy reference** (e.g. `John 3:16 (KJV)`). Keyboard equivalents welcome (Ctrl+C with a selection).
+
+### B27 — Wider font list in the Theme Designer — Arial Black named (P2)
+The font picker is too thin. Add a proper Windows font set with **Arial Black** called out by name, plus Arial, Calibri, Cambria, Candara, Constantia, Corbel, Georgia, Impact, Segoe UI (incl. Semibold/Black), Tahoma, Times New Roman, Trebuchet MS, Verdana. Fonts must resolve safely on any booth PC (bundle where licence allows, fall back cleanly elsewhere). Custom font-file upload can follow later.
+
+### B28 — Theme auto-fit, arrangement and text-position control (P1 — merges into the Item 17 auto-fit brief)
+Current auto-fit/resize feels disorganised. The bar is EasyWorship:
+- **Scripture slides:** structured arrangement — the book and reference render as their own positioned section, separate from the verse body (which can be multi-verse and paginated).
+- **Songs:** long content auto-breaks into multiple slides that fit the screen, balanced (no cut words, no widows), instead of one whole overflowing slide.
+- **Inside the theme editor, control of how text sits:** fit mode (shrink-to-fit vs fixed size), font size, line spacing, padding/margins, per-element placement (title, body, translation tag, footer) and a live preview of the fitting result.
+This is the deep version of the Item 17 auto-fit/auto-arrangement prompt Benedict is queuing for Antigravity — fold this detail into that brief rather than building it twice.
