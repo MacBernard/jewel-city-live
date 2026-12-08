@@ -844,6 +844,33 @@ pub fn spawn_whisper_worker(
                 return;
             }
 
+            // Runtime CPU SIMD capability check (Bug 17 addendum #4):
+            // CI builds compile whisper.cpp with AVX2+FMA; fail cleanly with an explicit banner
+            // instead of risking SIGILL / crash on pre-2013 CPUs without AVX2.
+            #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+            {
+                let has_avx2 = std::is_x86_feature_detected!("avx2");
+                let has_fma = std::is_x86_feature_detected!("fma");
+                exit_guard.logger.log(&format!(
+                    "[worker={}] CPU SIMD check: avx2={} fma={}",
+                    worker_instance_id, has_avx2, has_fma
+                ));
+                if !has_avx2 {
+                    diag.worker_active = false;
+                    diag.active_worker_model_id = None;
+                    diag.load_state = "failed".to_string();
+                    emit_loud_error(
+                        &app,
+                        &exit_guard.logger,
+                        &mut diag,
+                        "cpu_unsupported",
+                        "This PC's CPU lacks AVX2 required by this Offline Whisper build — switch to Online mode (Gemini / Deepgram) or use a generic build.".to_string(),
+                    );
+                    exit_guard.set_reason("cpu_unsupported");
+                    return;
+                }
+            }
+
             // Bug 16 #2 & #4: Load WhisperContext + create_state on spawn_blocking under a 90s watchdog,
             // logging exact elapsed ms on both start and completion.
             let load_started = Instant::now();
@@ -867,21 +894,27 @@ pub fn spawn_whisper_worker(
 
             tauri::async_runtime::spawn_blocking(move || {
                 let cache = CACHED_WHISPER_CTX.get_or_init(|| Mutex::new(None));
-                let cached_ctx = cache
-                    .lock()
-                    .ok()
-                    .and_then(|guard| {
-                        guard
-                            .as_ref()
-                            .filter(|(p, _)| *p == model_path_for_loader)
-                            .map(|(_, c)| c.clone())
-                    });
+                let cached_ctx = {
+                    let guard = cache.lock().unwrap_or_else(|p| p.into_inner());
+                    guard
+                        .as_ref()
+                        .filter(|(p, _)| *p == model_path_for_loader)
+                        .map(|(_, c)| c.clone())
+                };
 
                 let res = if let Some(ctx_arc) = cached_ctx {
-                    ctx_arc
-                        .create_state()
-                        .map_err(|e| format!("Failed to create Whisper inference state: {:?}", e))
-                        .map(|state| (ctx_arc, state, true))
+                    match ctx_arc.create_state() {
+                        Ok(state) => Ok((ctx_arc, state, true)),
+                        Err(e) => {
+                            // Invalidate broken/stale cached context on state init error
+                            let mut guard = cache.lock().unwrap_or_else(|p| p.into_inner());
+                            *guard = None;
+                            Err(format!(
+                                "Failed to create Whisper inference state from cache (cache cleared): {:?}",
+                                e
+                            ))
+                        }
+                    }
                 } else {
                     let mut ctx_params = whisper_rs::WhisperContextParameters::default();
                     ctx_params.use_gpu(false);
@@ -894,12 +927,12 @@ pub fn spawn_whisper_worker(
                         })
                         .and_then(|ctx| {
                             let ctx_arc = Arc::new(ctx);
-                            if let Ok(mut guard) = cache.lock() {
-                                *guard = Some((model_path_for_loader.clone(), ctx_arc.clone()));
-                            }
+                            // Validate create_state() BEFORE caching so a half-initialized context can NEVER enter RAM cache
                             let state = ctx_arc.create_state().map_err(|e| {
                                 format!("Failed to create Whisper inference state: {:?}", e)
                             })?;
+                            let mut guard = cache.lock().unwrap_or_else(|p| p.into_inner());
+                            *guard = Some((model_path_for_loader.clone(), ctx_arc.clone()));
                             Ok((ctx_arc, state, false))
                         })
                 };
@@ -968,6 +1001,10 @@ pub fn spawn_whisper_worker(
                                 "model load hung for {} after {}s ({}ms) — restart Listen or re-download the model",
                                 model_id, MODEL_LOAD_WATCHDOG_SECS, elapsed_ms
                             );
+                            if let Some(cache) = CACHED_WHISPER_CTX.get() {
+                                let mut guard = cache.lock().unwrap_or_else(|p| p.into_inner());
+                                *guard = None;
+                            }
                             emit_loud_error(
                                 &app,
                                 &exit_guard.logger,

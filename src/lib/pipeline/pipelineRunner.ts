@@ -215,7 +215,22 @@ export class PipelineRunner {
 
       await engine.start(this.settings, engineCallbacks);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to start audio pipeline";
+      // Preserve Tauri invoke string rejections & plain objects instead of swallowing them into a generic message
+      const msg =
+        typeof err === "string" && err.trim()
+          ? err.trim()
+          : err instanceof Error && err.message
+          ? err.message
+          : err && typeof err === "object" && "message" in err && typeof (err as { message: unknown }).message === "string"
+          ? (err as { message: string }).message
+          : (() => {
+              try {
+                const s = JSON.stringify(err);
+                return s && s !== "{}" ? s : "Failed to start audio pipeline";
+              } catch {
+                return String(err || "Failed to start audio pipeline");
+              }
+            })();
       this.running = false;
       if (this.unlistenNativeTelemetry) {
         this.unlistenNativeTelemetry();

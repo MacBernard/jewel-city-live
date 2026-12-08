@@ -1,4 +1,5 @@
 import React from "react";
+import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { OperatorDeck } from "./views/OperatorDeck";
 import { OutputWindow } from "./views/OutputWindow";
 import { StageWindow } from "./views/StageWindow";
@@ -10,22 +11,22 @@ export const App: React.FC = () => {
   const params = new URLSearchParams(window.location.search);
   const view = params.get("view");
 
+  let content: React.ReactNode;
   if (view === "output") {
-    return <OutputWindow />;
+    content = <OutputWindow />;
+  } else if (view === "stage") {
+    content = <StageWindow />;
+  } else if (view === "obs") {
+    content = <ObsOverlayWindow />;
+  } else if (view === "remote") {
+    content = <RemoteDeckWindow />;
+  } else if (view === "card") {
+    content = <PrintableOperatorCard />;
+  } else {
+    content = <OperatorDeck />;
   }
-  if (view === "stage") {
-    return <StageWindow />;
-  }
-  if (view === "obs") {
-    return <ObsOverlayWindow />;
-  }
-  if (view === "remote") {
-    return <RemoteDeckWindow />;
-  }
-  if (view === "card") {
-    return <PrintableOperatorCard />;
-  }
-  return <OperatorDeck />;
+
+  return <AppErrorBoundary>{content}</AppErrorBoundary>;
 };
 
 export default App;
