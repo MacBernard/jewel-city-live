@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use tauri::{window::Color, AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{window::Color, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DisplayInfo {
@@ -64,9 +64,17 @@ pub fn open_output_window(
     monitor_index: Option<usize>,
     fullscreen: bool,
 ) -> Result<bool, String> {
+    let hide_from_taskbar = view_query == "output" || view_query == "stage";
+
     if let Some(existing) = app.get_webview_window(label) {
         let _ = existing.show();
-        let _ = existing.set_focus();
+        if !hide_from_taskbar {
+            let _ = existing.set_focus();
+        }
+        let _ = app.emit(
+            "display://state",
+            serde_json::json!({ "label": label, "open": true }),
+        );
         return Ok(true);
     }
 
@@ -75,7 +83,8 @@ pub fn open_output_window(
         .title(title)
         .decorations(!fullscreen)
         .always_on_top(fullscreen)
-        .skip_taskbar(false)
+        .skip_taskbar(hide_from_taskbar)
+        .focused(!hide_from_taskbar)
         .disable_drag_drop_handler()
         .visible(true);
 
@@ -121,25 +130,39 @@ pub fn open_output_window(
         let _ = window.set_icon(icon.clone());
     }
 
-    // Native CloseRequested -> set_fullscreen(false) + destroy() is enforced globally
-    // in lib.rs Builder::on_window_event for all secondary windows so X always responds.
     if fullscreen {
         let _ = window.set_fullscreen(true);
     }
+    if hide_from_taskbar {
+        let _ = window.set_skip_taskbar(true);
+    }
+
+    let _ = app.emit(
+        "display://state",
+        serde_json::json!({ "label": label, "open": true }),
+    );
 
     Ok(true)
 }
 
 /// Reliably closes a secondary window even if its webview is dead/unresponsive,
-/// exiting fullscreen first and using `destroy()` directly with a `close()` fallback.
+/// exiting fullscreen first and closing cleanly with a `destroy()` fallback.
 pub fn close_output_window(app: &AppHandle, label: &str) -> Result<bool, String> {
     if let Some(existing) = app.get_webview_window(label) {
         let _ = existing.set_fullscreen(false);
-        if existing.destroy().is_err() {
-            existing.close().map_err(|e| e.to_string())?;
+        if existing.close().is_err() {
+            existing.destroy().map_err(|e| e.to_string())?;
         }
+        let _ = app.emit(
+            "display://state",
+            serde_json::json!({ "label": label, "open": false }),
+        );
         return Ok(true);
     }
+    let _ = app.emit(
+        "display://state",
+        serde_json::json!({ "label": label, "open": false }),
+    );
     Ok(false)
 }
 

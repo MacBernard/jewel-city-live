@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { LivePresentationState } from "../types/domain";
 import { presentationBus } from "../lib/eventBus";
-import { tauriOpenDisplayDevtools } from "../lib/tauriBridge";
+import { tauriCloseDisplay, tauriOpenDisplayDevtools } from "../lib/tauriBridge";
 import { SlideCanvas } from "../components/SlideCanvas";
 import { WindowErrorBoundary } from "../components/WindowErrorBoundary";
 
@@ -37,6 +37,9 @@ const OutputWindowInner: React.FC = () => {
       if (e.key === "F12" || (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "i")) {
         e.preventDefault();
         void tauriOpenDisplayDevtools("output");
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        void tauriCloseDisplay("output");
       }
     };
     window.addEventListener("keydown", onKeyDown);

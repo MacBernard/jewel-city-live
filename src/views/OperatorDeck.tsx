@@ -91,9 +91,15 @@ import {
   saveCollectionItem,
 } from "../lib/storage";
 import {
+  clearActiveDragPayload,
+  getActiveDragPayload,
+  setActiveDragPayload,
+} from "../lib/dragSession";
+import {
   isTauriRuntime,
   ModelDownloadProgress,
   NativeTranscriptError,
+  tauriCloseDisplay,
   tauriGetAppApiKeys,
   tauriLibraryGetInfo,
   tauriListDisplays,
@@ -191,6 +197,8 @@ export const OperatorDeck: React.FC = () => {
   const [translation, setTranslation] = useState("KJV");
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
+  const [mainOutputOpen, setMainOutputOpen] = useState(false);
+  const [stageDisplayOpen, setStageDisplayOpen] = useState(false);
   const [libraryPath, setLibraryPath] = useState<string | null>(null);
   const [firstLaunchInfo, setFirstLaunchInfo] = useState<LibraryInfo | null>(null);
   const [showFirstLaunchModal, setShowFirstLaunchModal] = useState(false);
@@ -1350,18 +1358,48 @@ export const OperatorDeck: React.FC = () => {
   }, [pipelineSettings.whisperModel, libraryPath, refreshWhisperModelCatalog]);
 
   // Listen to live MB download progress emitted by Rust curl download (Bug 13.2)
+  // and live display open/close state emitted by Rust displays.rs (B19/B20)
   useEffect(() => {
     if (!isTauriRuntime()) return;
-    let unlisten: (() => void) | null = null;
+    let unlistenDownload: (() => void) | null = null;
+    let unlistenDisplay: (() => void) | null = null;
     void listen<ModelDownloadProgress>("pipeline://model_download_progress", (ev) => {
       setDownloadProgress(ev.payload);
     }).then((fn) => {
-      unlisten = fn;
+      unlistenDownload = fn;
+    });
+    void listen<{ label: string; open: boolean }>("display://state", (ev) => {
+      if (ev.payload.label === "main-output") setMainOutputOpen(ev.payload.open);
+      if (ev.payload.label === "stage-display") setStageDisplayOpen(ev.payload.open);
+    }).then((fn) => {
+      unlistenDisplay = fn;
     });
     return () => {
-      if (unlisten) unlisten();
+      if (unlistenDownload) unlistenDownload();
+      if (unlistenDisplay) unlistenDisplay();
     };
   }, []);
+
+  // B21: Guarantee clean drag cancellation on global dragend or Escape key
+  useEffect(() => {
+    const cancelDrag = () => {
+      clearActiveDragPayload();
+      setDragIndex(null);
+      setIsDraggingOverSchedule(false);
+      setIsDraggingOverPreview(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && (getActiveDragPayload() || dragIndex !== null)) {
+        cancelDrag();
+      }
+    };
+    window.addEventListener("dragend", cancelDrag);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("dragend", cancelDrag);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [dragIndex]);
 
   // Close EasyWorship "+ New" dropdown on outside click
   useEffect(() => {
@@ -1717,21 +1755,23 @@ export const OperatorDeck: React.FC = () => {
       const raw =
         e.dataTransfer.getData("application/x-jcl-drag") ||
         e.dataTransfer.getData("text/plain");
-      if (!raw || !raw.startsWith("{")) return null;
-      const parsed = JSON.parse(raw) as DragItemPayload;
-      if (parsed && (parsed.source === "library" || parsed.source === "schedule")) {
-        return parsed;
+      if (raw && raw.startsWith("{")) {
+        const parsed = JSON.parse(raw) as DragItemPayload;
+        if (parsed && (parsed.source === "library" || parsed.source === "schedule")) {
+          return parsed;
+        }
       }
-      return null;
     } catch {
-      return null;
+      // fall through to in-memory drag session
     }
+    return getActiveDragPayload();
   };
 
   const handleDropOnSchedule = (e: React.DragEvent, targetIndex?: number) => {
     e.preventDefault();
     setIsDraggingOverSchedule(false);
     const payload = parseDragEvent(e);
+    clearActiveDragPayload();
     if (!payload) {
       if (dragIndex !== null && targetIndex !== undefined && dragIndex !== targetIndex) {
         moveScheduleItem(dragIndex, targetIndex);
@@ -1767,6 +1807,7 @@ export const OperatorDeck: React.FC = () => {
     e.preventDefault();
     setIsDraggingOverPreview(false);
     const payload = parseDragEvent(e);
+    clearActiveDragPayload();
     if (!payload) {
       if (dragIndex !== null && activeSchedule?.items[dragIndex]) {
         setPreviewOverrideItem(null);
@@ -2079,25 +2120,59 @@ export const OperatorDeck: React.FC = () => {
 
           <button
             type="button"
-            onClick={() =>
-              void tauriOpenDisplay("output", displays.length > 1 ? 1 : 0, displays.length > 1)
+            onClick={() => {
+              if (mainOutputOpen) {
+                void tauriCloseDisplay("output").then(() => setMainOutputOpen(false));
+              } else {
+                void tauriOpenDisplay("output", displays.length > 1 ? 1 : 0, displays.length > 1).then(
+                  (ok) => {
+                    if (ok) setMainOutputOpen(true);
+                  }
+                );
+              }
+            }}
+            title={
+              mainOutputOpen
+                ? "Main Output is OPEN — click to Close Main Output (X / Alt+F4 / Esc also closes)"
+                : "Open Main Output Window (F5)"
             }
-            title="Open Fullscreen Main Output Window (F5)"
-            className="flex items-center gap-1 rounded-lg border border-blue-500/40 bg-blue-950/40 px-2.5 py-1 text-xs font-medium text-neutral-100 hover:bg-blue-600/30"
+            className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+              mainOutputOpen
+                ? "border-emerald-500/60 bg-emerald-950/50 text-emerald-200 hover:bg-red-950/60 hover:border-red-500/60 hover:text-red-200"
+                : "border-blue-500/40 bg-blue-950/40 text-neutral-100 hover:bg-blue-600/30"
+            }`}
           >
-            <Monitor className="h-3.5 w-3.5 text-blue-400" />
-            <span className="hidden lg:inline">Main Screen</span>
+            <Monitor className={`h-3.5 w-3.5 ${mainOutputOpen ? "text-emerald-400" : "text-blue-400"}`} />
+            <span className="hidden lg:inline">
+              {mainOutputOpen ? "Close Output" : "Main Screen"}
+            </span>
           </button>
           <button
             type="button"
-            onClick={() =>
-              void tauriOpenDisplay("stage", displays.length > 2 ? 2 : 0, displays.length > 2)
+            onClick={() => {
+              if (stageDisplayOpen) {
+                void tauriCloseDisplay("stage").then(() => setStageDisplayOpen(false));
+              } else {
+                void tauriOpenDisplay("stage", displays.length > 2 ? 2 : 0, displays.length > 2).then(
+                  (ok) => {
+                    if (ok) setStageDisplayOpen(true);
+                  }
+                );
+              }
+            }}
+            title={
+              stageDisplayOpen
+                ? "Stage Display is OPEN — click to Close Stage Display"
+                : "Open Stage Display Window (F6)"
             }
-            title="Open Stage Display Window (F6)"
-            className="flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1 text-xs font-medium text-neutral-200 hover:border-blue-500/40"
+            className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+              stageDisplayOpen
+                ? "border-emerald-500/60 bg-emerald-950/50 text-emerald-200 hover:bg-red-950/60 hover:border-red-500/60 hover:text-red-200"
+                : "border-neutral-700 bg-neutral-900 text-neutral-200 hover:border-blue-500/40"
+            }`}
           >
-            <Tv className="h-3.5 w-3.5 text-neutral-300" />
-            <span className="hidden lg:inline">Stage</span>
+            <Tv className={`h-3.5 w-3.5 ${stageDisplayOpen ? "text-emerald-400" : "text-neutral-300"}`} />
+            <span className="hidden lg:inline">{stageDisplayOpen ? "Close Stage" : "Stage"}</span>
           </button>
 
           <button
@@ -2314,9 +2389,13 @@ export const OperatorDeck: React.FC = () => {
                     onDragOver={(e) => {
                       e.preventDefault();
                       e.dataTransfer.dropEffect = dragIndex !== null ? "move" : "copy";
-                      setIsDraggingOverSchedule(true);
+                      if (!isDraggingOverSchedule) setIsDraggingOverSchedule(true);
                     }}
-                    onDragLeave={() => setIsDraggingOverSchedule(false)}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                        setIsDraggingOverSchedule(false);
+                      }
+                    }}
                     onDrop={(e) => handleDropOnSchedule(e)}
                     className={`flex shrink-0 flex-col overflow-hidden transition ${
                       isDraggingOverSchedule ? "ring-2 ring-inset ring-blue-500/70 bg-blue-950/20" : ""
@@ -2419,12 +2498,15 @@ export const OperatorDeck: React.FC = () => {
                           draggable
                           onDragStart={(e) => {
                             setDragIndex(idx);
-                            const payload = JSON.stringify({ source: "schedule", index: idx });
+                            const schedPayload: DragItemPayload = { source: "schedule", index: idx };
+                            setActiveDragPayload(schedPayload);
+                            const payload = JSON.stringify(schedPayload);
                             e.dataTransfer.setData("application/x-jcl-drag", payload);
                             e.dataTransfer.setData("text/plain", payload);
                             e.dataTransfer.effectAllowed = "move";
                           }}
                           onDragEnd={() => {
+                            clearActiveDragPayload();
                             setDragIndex(null);
                             setIsDraggingOverSchedule(false);
                             setIsDraggingOverPreview(false);
@@ -2602,9 +2684,13 @@ export const OperatorDeck: React.FC = () => {
                 onDragOver={(e) => {
                   e.preventDefault();
                   e.dataTransfer.dropEffect = dragIndex !== null ? "move" : "copy";
-                  setIsDraggingOverPreview(true);
+                  if (!isDraggingOverPreview) setIsDraggingOverPreview(true);
                 }}
-                onDragLeave={() => setIsDraggingOverPreview(false)}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setIsDraggingOverPreview(false);
+                  }
+                }}
                 onDrop={handleDropOnPreview}
                 className={`flex flex-col overflow-hidden bg-neutral-950/80 shrink-0 transition ${
                   isDraggingOverPreview ? "ring-2 ring-inset ring-blue-500 bg-blue-950/50/20" : ""

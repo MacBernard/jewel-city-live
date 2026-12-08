@@ -14,6 +14,7 @@ import {
 } from "../types/domain";
 import { formatDetectionTime } from "../lib/detectedVersesHistory";
 import { bibleStore } from "../lib/bibleStore";
+import { clearActiveDragPayload, setActiveDragPayload } from "../lib/dragSession";
 
 interface DetectedVersesPanelProps {
   items: DetectedVerseHistoryItem[];
@@ -44,10 +45,16 @@ export const DetectedVersesPanel: React.FC<DetectedVersesPanelProps> = ({
         translation: item.translation,
       },
     };
+    setActiveDragPayload(payload);
     const serialized = JSON.stringify(payload);
     e.dataTransfer.setData("application/x-jcl-drag", serialized);
     e.dataTransfer.setData("text/plain", serialized);
-    e.dataTransfer.effectAllowed = "copy";
+    // Use copyMove so every schedule/preview drop target accepts the verse on the first pixel (B21)
+    e.dataTransfer.effectAllowed = "copyMove";
+  };
+
+  const endVerseDrag = () => {
+    clearActiveDragPayload();
   };
 
   const passTag = (pass: DetectedVerseHistoryItem["pass"]) => {
@@ -112,6 +119,7 @@ export const DetectedVersesPanel: React.FC<DetectedVersesPanelProps> = ({
                 key={item.id}
                 draggable
                 onDragStart={(e) => startVerseDrag(e, item)}
+                onDragEnd={endVerseDrag}
                 onClick={() => onPreviewVerse(ref)}
                 onDoubleClick={() => onGoLiveVerse(ref, item.refKey)}
                 title="Click to preview • Double-click to Present • Drag into Service Schedule"

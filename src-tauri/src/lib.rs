@@ -638,10 +638,17 @@ pub fn run() {
         .on_window_event(|window, event| {
             let label = window.label();
             match event {
-                tauri::WindowEvent::CloseRequested { api, .. } if is_secondary_window(label) => {
-                    api.prevent_close();
+                tauri::WindowEvent::CloseRequested { .. } if is_secondary_window(label) => {
+                    // B19: Never call api.prevent_close() + destroy() synchronously inside
+                    // CloseRequested (deadlocks Win32 WM_CLOSE on tao/wry). Exit fullscreen and
+                    // let Tauri close the window naturally so X and Alt+F4 ALWAYS work!
                     let _ = window.set_fullscreen(false);
-                    let _ = window.destroy();
+                }
+                tauri::WindowEvent::Destroyed if is_secondary_window(label) => {
+                    let _ = window.app_handle().emit(
+                        "display://state",
+                        serde_json::json!({ "label": label, "open": false }),
+                    );
                 }
                 tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
                     if label == "main" =>
