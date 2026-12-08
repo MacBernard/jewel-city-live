@@ -448,7 +448,20 @@ export class GeminiAudioEngine implements TranscriptionEnginePlugin {
     if (this.stopped || !this.apiKey) return;
     this.chunksRawTotal += 1;
     this.chunksRawWindow += 1;
-    if (speechActive) {
+
+    // Also inspect PCM peak directly so a quiet laptop mic (-45 to -56 dBFS) ALWAYS triggers
+    // online transcription instead of getting silenced by an overly conservative gate.
+    let chunkActive = speechActive;
+    if (!chunkActive && pcm.length > 0) {
+      let peak = 0;
+      for (let i = 0; i < pcm.length; i += 4) {
+        const a = Math.abs(pcm[i]);
+        if (a > peak) peak = a;
+      }
+      if (peak >= 45) chunkActive = true; // ~-57 dBFS
+    }
+
+    if (chunkActive) {
       this.hadSpeech = true;
       this.chunksGatedTotal += 1;
       this.chunksGatedWindow += 1;

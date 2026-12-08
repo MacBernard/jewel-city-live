@@ -242,7 +242,10 @@ export class MixerAudioCapture {
       }
     }
 
-    // Disable browser echoCancellation / AGC / noiseSuppression so direct mixer feeds stay clean!
+    // Disable browser echoCancellation / noiseSuppression so sermon & mixer feeds stay natural.
+    // On failure (e.g. WASAPI releasing the mic right after switching Offline -> Online, or a
+    // device constraint mismatch), wait 300ms and retry with default audio input so Online mode
+    // never fails to start.
     const constraints: MediaStreamConstraints = {
       audio: {
         deviceId: resolvedDeviceConstraint,
@@ -254,7 +257,25 @@ export class MixerAudioCapture {
       video: false,
     };
 
-    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia(constraints);
+    } catch {
+      await new Promise((r) => setTimeout(r, 300));
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: true,
+            channelCount: 1,
+          },
+          video: false,
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      }
+    }
     this.stream = stream;
 
     const track = stream.getAudioTracks()[0];
@@ -288,28 +309,30 @@ export class MixerAudioCapture {
     const silentSink = ctx.createGain();
     silentSink.gain.value = 0;
 
-    // Adaptive noise-floor tracker for Online engines (Gemini Audio / Deepgram) so quiet laptop
-    // mics (-45 to -55 dBFS) trigger SPEECH reliably just like Rust WASAPI's AdaptiveVad.
+    // Permissive online gate (-56 dBFS) so quiet laptop mics (-45 to -55 dBFS) ALWAYS pass
+    // audio to Online engines (Gemini Audio / Deepgram) instead of getting silenced as TOO QUIET.
+    // Never let calibration lock the gate high when someone is already speaking on startup.
     const calSamples: number[] = [];
-    let adaptiveFloorDb = -56;
-    let adaptiveGateDb = -51;
+    let adaptiveFloorDb = -58;
+    let adaptiveGateDb = -55;
 
     processor.onaudioprocess = (ev) => {
       const input = ev.inputBuffer.getChannelData(0);
       const metrics = analyzeAudioFrame(input, this.gain, adaptiveGateDb, adaptiveFloorDb);
 
-      // Calibrate floor over first ~15 frames (~1.3s), then slowly track quiet background
+      // Calibrate floor gently over first ~15 frames (~1.3s), strictly capped at -52 dBFS
+      // so starting Listen mid-sermon can NEVER lock the online gate above speech!
       if (calSamples.length < 15) {
         calSamples.push(metrics.rmsDb);
         if (calSamples.length === 15) {
           const sorted = [...calSamples].sort((a, b) => a - b);
-          const p25 = sorted[Math.floor(sorted.length * 0.25)];
-          adaptiveFloorDb = Math.max(-58, Math.min(-32, p25));
-          adaptiveGateDb = Math.max(-54, Math.min(-26, adaptiveFloorDb + 5));
+          const p20 = sorted[Math.floor(sorted.length * 0.2)];
+          adaptiveFloorDb = Math.max(-59, Math.min(-52, p20));
+          adaptiveGateDb = Math.max(-56, Math.min(-49, adaptiveFloorDb + 3));
         }
       } else if (metrics.rmsDb < adaptiveGateDb) {
-        adaptiveFloorDb = Math.max(-58, Math.min(-32, adaptiveFloorDb * 0.97 + metrics.rmsDb * 0.03));
-        adaptiveGateDb = Math.max(-54, Math.min(-26, adaptiveFloorDb + 5));
+        adaptiveFloorDb = Math.max(-59, Math.min(-52, adaptiveFloorDb * 0.97 + metrics.rmsDb * 0.03));
+        adaptiveGateDb = Math.max(-56, Math.min(-49, adaptiveFloorDb + 3));
       }
 
       options.onTelemetry({
@@ -317,7 +340,7 @@ export class MixerAudioCapture {
         ...metrics,
       });
       const pcm16 = downsampleFloat32ToInt16(input, ctx.sampleRate, 16000, this.gain);
-      options.onPcm16Chunk(pcm16, 16000, metrics.speechActive);
+      options.onPcm16Chunk(pcm16, 16000, metrics.speechActive || metrics.rmsDb >= -56);
     };
 
     source.connect(processor);

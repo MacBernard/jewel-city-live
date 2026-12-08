@@ -87,7 +87,12 @@ export class PipelineRunner {
   }
 
   async start(settings: PipelineSettings): Promise<void> {
+    const wasRunning = this.running;
     await this.stop();
+    if (wasRunning) {
+      // Allow Windows WASAPI / WebView2 to release the mic cleanly when switching Online <-> Offline live
+      await new Promise((r) => setTimeout(r, 250));
+    }
     const gen = ++this.runGeneration;
     this.settings = settings;
     this.running = true;
