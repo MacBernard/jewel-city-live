@@ -1,10 +1,10 @@
-# Jewel City Live — Product Requirements Document (v1.7 · Gap Analysis Locked)
+# Jewel City Live — Product Requirements Document (v1.8 · Gap Analysis + Dec 8 Field Round)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe`)
 **App Name:** Jewel City Live
 **Desktop Shell:** Tauri 2 (Rust backend + React/TypeScript frontend)
-**Status:** Architectural decisions, 18-translation store, Quick-Find, operator experience, EasyWorship 7.4.0.7 migration (async scan fix landed), configurable Library Location, Module 1 live scripture pipeline (`whisper.cpp` + Pass A + Pass B), and Dec 7 EasyWorship/Pewbeam gap analysis locked (v1.7)
+**Status:** Architectural decisions, 18-translation store, Quick-Find, operator experience, EasyWorship 7.4.0.7 migration (async scan fix landed), configurable Library Location, Module 1 live scripture pipeline (`whisper.cpp` + Pass A + Pass B), the Dec 7 EasyWorship/Pewbeam gap analysis locked (v1.7), and Benedict's Dec 8 field round locked (v1.8)
 
 ---
 
@@ -90,9 +90,36 @@ Audited in code against EasyWorship's feature surface and Pewbeam's AI pipeline.
 
 ---
 
-## 6. Next Steps in Order (v1.7)
+## 6. Next Steps in Order (v1.8)
 
 1. **Verify packaged-build fixes in the installed `.exe`:** Confirm library selection → Preview, black logo Output window, reliable close button, HTML5 drag-and-drop, and the newly fixed async EasyWorship importer scan (commit `9ff5b9a`).
 2. **Prove EasyWorship migration on the real JCC library:** Close EasyWorship, run dry-run against `C:\Users\Public\Documents\Softouch\Easyworship\JCC`, verify song/media counts and verse breaks, execute real import, and handle manual follow-up presentations.
 3. **Work the P1 gap-analysis list one task at a time** (starting with Pass B2 offline semantic detection or whichever P1 item Benedict selects next), verifying each in a rebuilt Windows installer.
 4. **Live rehearsal:** Dual-display (`Extend` mode) dress rehearsal at Wednesday Revelation Hour, then Sunday 8:30 AM.
+5. **Fold the Dec 8 field round (section 7) into the build order:** B19-B21 with the next installer, B22-B23 right behind them.
+
+---
+
+## 7. Dec 8 Field Round — Benedict's Issues & Additions (v1.8)
+
+Straight from booth testing. Work these alongside the v1.7 gap list; items 1-3 and 5 are booth-reliability and go before anything else on the next build.
+
+### B19 — Main Output window will not close (P1, booth-blocking)
+On the primary screen the Main Screen window cannot be closed: clicking its close (X) does nothing, and there is no other visible way to dismiss it.
+**Fix:** The Output window's close button must actually close it (and Alt+F4 must too). Closing the output window stops projection and clears the output monitor cleanly (returns to desktop, no black residue, no zombie renderer process). If the intent is for the output window to be console-managed, then the console needs an explicit **Close Output** action and the X must still work; either way "X does nothing" is the bug. Tauri note: a window created with `visible`/`skip_taskbar` options or with `on_window_event` intercepting `CloseRequested` and never resolving it will show exactly this behaviour — audit `OutputWindow`'s close path.
+
+### B20 — Output window must behave like EasyWorship on the taskbar (P1)
+EasyWorship shows ONE taskbar entry even though its main output is a separate hidden window. Jewel City Live shows two taskbar entries, and the extra one is a blank tile with no clue what it is, that also refuses to close.
+**Fix:** Main Output and Stage Display windows must be **hidden from the taskbar** (`skip_taskbar: true`, `focusable: false` where supported) and must never steal focus on creation, move, or resize. Only the booth console stays in the taskbar. Kill the blank tile: a taskbar-hidden window needs no icon, but while any output window is taskbar-visible it must not render a blank unlabelled preview. Keep console-side controls (open/close/move output between displays) as the way to manage the windows.
+
+### B21 — Drag-and-drop release is sticky on Detected Verses (P1, UX-blocking)
+Dragging a scripture captured by AI from the Detected Verses panel (bottom-left of Live Transcription, projected during services) is hard to release: the item must be dragged around repeatedly before it drops, and near-misses don't feel forgiving.
+**Fix:** Make drops land first-time: a generous drop-target hit area on the schedule and Preview with visual highlight on hover, a clear drag ghost that follows the pointer exactly (no offset drift), and a low drag-start threshold so intent is registered early. A drop anywhere outside a target must CANCEL cleanly (item returns to source) rather than dangling, and Esc should end a drag. Audit the Detected Verses card's drag handler specifically: custom pointer-event drags are the usual cause of the "wiggle before it releases" feel; prefer the native HTML5 DnD API the rest of the app already uses.
+
+### B22 — Media library: load each category separately (P2, performance)
+Media currently loads everything at once (music, images, videos, documents) behind a single view with a filter button, so first load is slow and images and videos load slower than they should.
+**Fix:** Category-first loading. Opening Media shows the **Images** tab loading immediately (its items only); switching to Videos loads only videos, audio only audio, and so on. Each category loads on demand, never all at once; thumbnails lazy-load in batches within a category; remember the last category used. The existing filter control can stay on top of the active category, but must never trigger a full-library load.
+
+### B23 — Web / Browser items: browse and project links from inside the app (new feature, P2)
+Benedict wants to put links (e.g. a YouTube video) into the service and open them live from within the application, behaving like slides — a real browser surface, not a screenshot.
+**Placement (Fo recommendation, confirmed with Benedict):** a dedicated **WEB tab in the left library rail, beside Media** — not inside Media. Media is for local files with transport controls; web items need an address bar, saved links, and live reload, and EasyWorship does exactly this with its own Web tab. Structure: URL bar + list of saved links (name + thumbnail), each addable to the schedule; when a web item goes live it renders in the Main Output as an embedded webview. YouTube links auto-convert to embed URLs (`youtube.com/embed/...`) so they project cleanly; other sites that refuse embedding (X-Frame-Options) show a clear in-output notice instead of a blank frame. Web items are online-only: offline, the item shows a "needs internet" notice and never freezes the output. Songs with a YouTube link can also reference it via the existing song-audio feature later, but the WEB tab is the home for it now.
