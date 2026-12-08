@@ -42,7 +42,7 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
-          shared-key: "whisper-avx2-v2"
+          shared-key: "whisper-avx2-v3"
 
       - name: Install frontend dependencies
         run: npm ci --legacy-peer-deps --no-audit --no-fund
@@ -72,6 +72,12 @@ jobs:
           CXXFLAGS: "/O2 /arch:AVX2"
           CMAKE_C_FLAGS: "/O2 /arch:AVX2"
           CMAKE_CXX_FLAGS: "/O2 /arch:AVX2"
+          CMAKE_BUILD_TYPE: "Release"
+          GGML_AVX: "ON"
+          GGML_AVX2: "ON"
+          GGML_FMA: "ON"
+          GGML_F16C: "ON"
+          GGML_NATIVE: "OFF"
           WHISPER_NO_AVX: "0"
           WHISPER_NO_AVX2: "0"
           WHISPER_NO_FMA: "0"

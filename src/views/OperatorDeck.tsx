@@ -3335,6 +3335,51 @@ export const OperatorDeck: React.FC = () => {
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
+                      {/* Pewbeam-style unmistakable 1-click Online / Offline STT mode switch */}
+                      <div
+                        className="flex items-center rounded-md border border-neutral-800 bg-neutral-900 p-0.5 text-[9.5px] font-semibold"
+                        title="Switch between fast cloud Online transcription (Gemini / Deepgram, 0% CPU) and local Offline Whisper"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextOnlineMode = pipelineSettings.deepgramApiKey.trim()
+                              ? "online_deepgram"
+                              : "online_gemini";
+                            if (pipelineSettings.sttMode !== nextOnlineMode) {
+                              handleUpdatePipelineSettings({
+                                ...pipelineSettings,
+                                sttMode: nextOnlineMode,
+                              });
+                            }
+                          }}
+                          className={`rounded px-1.5 py-0.5 transition ${
+                            pipelineSettings.sttMode !== "offline_whisper"
+                              ? "bg-blue-600 text-white shadow-sm"
+                              : "text-neutral-400 hover:text-neutral-200"
+                          }`}
+                        >
+                          Online
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (pipelineSettings.sttMode !== "offline_whisper") {
+                              handleUpdatePipelineSettings({
+                                ...pipelineSettings,
+                                sttMode: "offline_whisper",
+                              });
+                            }
+                          }}
+                          className={`rounded px-1.5 py-0.5 transition ${
+                            pipelineSettings.sttMode === "offline_whisper"
+                              ? "bg-blue-600 text-white shadow-sm"
+                              : "text-neutral-400 hover:text-neutral-200"
+                          }`}
+                        >
+                          Offline
+                        </button>
+                      </div>
                       <button
                         type="button"
                         onClick={() => setShowTranscriptDiag((v) => !v)}
@@ -3789,9 +3834,11 @@ export const OperatorDeck: React.FC = () => {
                               }`}
                             />
                           </div>
-                          <div className="text-[11px] text-neutral-400 leading-relaxed max-w-[240px]">
+                          <div className="text-[11px] text-neutral-400 leading-relaxed max-w-[260px]">
                             {isListening
-                              ? "Listening… speak naturally and live transcription will stream here in real time."
+                              ? pipelineSettings.sttMode === "offline_whisper"
+                                ? `Offline Whisper (${pipelineSettings.whisperModel}) listening… speak clearly or click Online above for instant 0%-CPU cloud streaming.`
+                                : `${activeEngineLabel !== "Idle" ? activeEngineLabel : "Online STT"} listening… live transcription will stream here as you speak.`
                               : "Click below to start live transcription and follow along in real time."}
                           </div>
                         </div>
