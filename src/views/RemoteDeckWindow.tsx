@@ -36,7 +36,7 @@ export const RemoteDeckWindow: React.FC = () => {
   const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
-    document.title = "Jewel City Live — Phone Remote";
+    document.title = "Jewel City Presenter — Phone Remote";
     const unsub = presentationBus.subscribe((ev) => {
       if (ev.type === "STATE_SYNC") {
         setState(ev.payload);

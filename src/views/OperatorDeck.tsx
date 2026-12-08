@@ -1958,7 +1958,7 @@ export const OperatorDeck: React.FC = () => {
             <JewelDiamondLogo className="h-7 w-7 shrink-0" />
             <div className="leading-tight">
               <div className="text-xs font-bold tracking-wider text-neutral-100">
-                JEWEL CITY LIVE
+                JEWEL CITY PRESENTER
               </div>
               <div className="text-[10px] text-neutral-400">Gombe Booth Console</div>
             </div>

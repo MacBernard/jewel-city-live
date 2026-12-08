@@ -26,7 +26,7 @@ const ObsOverlayWindowInner: React.FC = () => {
   const [state, setState] = useState<LivePresentationState>(INITIAL_STATE);
 
   useEffect(() => {
-    document.title = "Jewel City Live — OBS Alpha Lower Thirds";
+    document.title = "Jewel City Presenter — OBS Alpha Lower Thirds";
     document.documentElement.style.background = "transparent";
     document.body.style.background = "transparent";
 

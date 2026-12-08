@@ -7,7 +7,7 @@ interface JewelDiamondLogoProps {
 }
 
 /**
- * Official Jewel City Live logo.
+ * Official Jewel City Presenter logo.
  * Benedict's supplied artwork (blue faceted diamond with the cross in the
  * facet lines), used exactly as provided: no recolour, no reshaping.
  */
@@ -18,17 +18,17 @@ export const JewelDiamondLogo: React.FC<JewelDiamondLogoProps> = ({
   const img = (
     <img
       src="/jewel-city-live-logo.png"
-      alt="Jewel City Live logo"
+      alt="Jewel City Presenter logo"
       className={`object-contain ${className}`}
       draggable={false}
     />
   );
   if (!withBadge) return img;
   return (
-    <span className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#6E1220] ${className}`}>
+    <span className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-transparent ${className}`}>
       <img
         src="/jewel-city-live-logo.png"
-        alt="Jewel City Live logo"
+        alt="Jewel City Presenter logo"
         className="h-full w-full object-contain"
         draggable={false}
       />

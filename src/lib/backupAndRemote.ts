@@ -11,7 +11,7 @@ const REMOTE_PIN_KEY = "jcl_v1_remote_pin";
 
 export interface ChurchBackupBundle {
   schemaVersion: 1;
-  app: "Jewel City Live";
+  app: "Jewel City Live" | "Jewel City Presenter";
   exportedAt: string;
   songs: Song[];
   schedules: Schedule[];
@@ -60,7 +60,7 @@ export function buildChurchBackup(data: {
 }): ChurchBackupBundle {
   return {
     schemaVersion: 1,
-    app: "Jewel City Live",
+    app: "Jewel City Presenter",
     exportedAt: new Date().toISOString(),
     songs: data.songs,
     schedules: data.schedules,
@@ -73,17 +73,17 @@ export function buildChurchBackup(data: {
 export function parseChurchBackup(rawJson: string): ChurchBackupBundle {
   const parsed = JSON.parse(rawJson) as Partial<ChurchBackupBundle>;
   if (
-    parsed.app !== "Jewel City Live" ||
+    (parsed.app !== "Jewel City Live" && parsed.app !== "Jewel City Presenter") ||
     parsed.schemaVersion !== 1 ||
     !Array.isArray(parsed.songs) ||
     !Array.isArray(parsed.schedules) ||
     !Array.isArray(parsed.themes)
   ) {
-    throw new Error("Invalid Jewel City Live backup file.");
+    throw new Error("Invalid Jewel City Presenter backup file.");
   }
   return {
     schemaVersion: 1,
-    app: "Jewel City Live",
+    app: parsed.app,
     exportedAt: parsed.exportedAt ?? new Date().toISOString(),
     songs: parsed.songs,
     schedules: parsed.schedules,

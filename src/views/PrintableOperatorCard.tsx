@@ -9,7 +9,7 @@ import { loadShortcutMap, SHORTCUT_META, ShortcutMap } from "../lib/shortcuts";
 export const PrintableOperatorCard: React.FC = () => {
   const [shortcuts] = useState<ShortcutMap>(() => loadShortcutMap());
   useEffect(() => {
-    document.title = "Jewel City Live — Volunteer Operator Card";
+    document.title = "Jewel City Presenter — Volunteer Operator Card";
     document.documentElement.style.overflow = "auto";
     document.body.style.overflow = "auto";
   }, []);
@@ -22,7 +22,7 @@ export const PrintableOperatorCard: React.FC = () => {
             Jewel City Church, Gombe • Media Booth Quick Reference
           </div>
           <h1 className="text-2xl font-extrabold text-[#4A0E1E]">
-            Jewel City Live — Operator Card
+            Jewel City Presenter — Operator Card
           </h1>
         </div>
         <button
@@ -42,7 +42,7 @@ export const PrintableOperatorCard: React.FC = () => {
         </h2>
         <ol className="list-decimal pl-5 text-xs space-y-1 leading-relaxed">
           <li>Confirm the <strong>direct audio cable from the hall mixing desk</strong> is plugged into the booth USB interface (never use the laptop microphone).</li>
-          <li>Open <strong>Jewel City Live</strong> and pick today's schedule template (e.g., <em>Sunday Service — 8:30 AM</em> or <em>Wednesday Revelation Hour</em>).</li>
+          <li>Open <strong>Jewel City Presenter</strong> and pick today's schedule template (e.g., <em>Sunday Service — 8:30 AM</em> or <em>Wednesday Revelation Hour</em>).</li>
           <li>Press <strong>F5</strong> (Main Screen) and <strong>F6</strong> (Stage Display). Confirm the <strong>Jewel City Logo</strong> is showing on the projector.</li>
           <li>Open <strong>AI Pipeline</strong> tab → check mixer level bar turns green (<strong>SPEECH GOOD</strong>) during mic check → click <strong>Listen</strong> right before the sermon begins.</li>
         </ol>
@@ -104,7 +104,7 @@ export const PrintableOperatorCard: React.FC = () => {
             <strong>Internet Drops:</strong> Do nothing! KJV, ASV, BBE, songs, schedules, and Pass A spoken scripture detection keep running 100% offline.
           </div>
           <div>
-            <strong>Power Flicker:</strong> Re-open Jewel City Live — your exact schedule auto-restores from SQLite. Press <strong>F5</strong> to re-launch Main Screen.
+            <strong>Power Flicker:</strong> Re-open Jewel City Presenter — your exact schedule auto-restores from SQLite. Press <strong>F5</strong> to re-launch Main Screen.
           </div>
           <div>
             <strong>Urgent Hall Alert:</strong> Open <strong>Alerts &amp; Stage</strong> tab, type the vehicle plate or nursery code, click <strong>Push</strong>. Press <strong>Esc</strong> to clear.

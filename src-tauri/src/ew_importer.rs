@@ -890,7 +890,7 @@ fn inspect_ew_library(
         tags.push("easyworship-import".to_string());
 
         let (duplicate_skipped, skip_reason) = if existing_keys.contains(&key) {
-            let reason = "Already exists in Jewel City Live song library".to_string();
+            let reason = "Already exists in Jewel City Presenter song library".to_string();
             skipped_duplicates.push(EwSkippedDuplicate {
                 title: title.clone(),
                 reason: reason.clone(),
@@ -1328,7 +1328,7 @@ fn build_report_md(
     wmv_items: &[EwMediaPreviewItem],
 ) -> String {
     let mut md = format!(
-        "# Jewel City Live — EasyWorship 7 Migration Report\n\n- **Source:** `{}`\n- **DB Version:** `{}`\n- **Songs Imported:** {}\n- **Songs Skipped (Duplicate Title):** {}\n- **Media Copied & Indexed:** {}\n- **PPTX Slides Rendered:** {}\n- **Manual Follow-Up Presentations:** {}\n- **Bible Texts:** Intentionally not extracted from EasyWorship (Jewel City Live uses its own 18-translation scripture store).\n\n## Manual Follow-Up Presentations ({})\n\n| # | Title | Format | Slides | Notes |\n| --- | --- | --- | --- | --- |\n",
+        "# Jewel City Presenter — EasyWorship 7 Migration Report\n\n- **Source:** `{}`\n- **DB Version:** `{}`\n- **Songs Imported:** {}\n- **Songs Skipped (Duplicate Title):** {}\n- **Media Copied & Indexed:** {}\n- **PPTX Slides Rendered:** {}\n- **Manual Follow-Up Presentations:** {}\n- **Bible Texts:** Intentionally not extracted from EasyWorship (Jewel City Presenter uses its own 18-translation scripture store).\n\n## Manual Follow-Up Presentations ({})\n\n| # | Title | Format | Slides | Notes |\n| --- | --- | --- | --- | --- |\n",
         source_dir,
         db_version,
         songs_imported,

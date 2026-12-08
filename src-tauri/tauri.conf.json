@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Jewel City Live",
+  "productName": "Jewel City Presenter",
   "version": "0.1.0",
   "identifier": "com.jewelcity.live",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Jewel City Live — Operator Deck",
+        "title": "Jewel City Presenter — Operator Deck",
         "width": 1440,
         "height": 900,
         "minWidth": 1100,

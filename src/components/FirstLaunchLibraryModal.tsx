@@ -103,7 +103,7 @@ export const FirstLaunchLibraryModal: React.FC<FirstLaunchLibraryModalProps> = (
         <div className="border-b border-neutral-800 bg-neutral-950 px-5 py-4">
           <div className="flex items-center gap-2 text-sm font-bold tracking-wider text-blue-300 uppercase">
             <HardDrive className="h-4 w-4 text-blue-400" />
-            Welcome to Jewel City Live — Choose Your Data Library
+            Welcome to Jewel City Presenter — Choose Your Data Library
           </div>
           <p className="mt-1 text-xs text-neutral-300">
             Your songs, media, schedules, SQLite database, and backups live in one portable folder.
@@ -156,7 +156,7 @@ export const FirstLaunchLibraryModal: React.FC<FirstLaunchLibraryModalProps> = (
               {probe.hasExistingDb ? (
                 <div className="flex items-center gap-2 font-semibold text-emerald-300">
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  Existing Jewel City Live library detected ({probe.mediaFileCount} media files,{" "}
+                  Existing Jewel City Presenter library detected ({probe.mediaFileCount} media files,{" "}
                   {probe.backupFileCount} backups) — ready to connect without overwriting.
                 </div>
               ) : (

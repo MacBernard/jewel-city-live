@@ -11,7 +11,7 @@ import { ApiBibleEntry, loadApiBibleKey } from "./apiBibleClient";
 import { isTauriRuntime, tauriDbGetCollection, tauriDbUpsert } from "./tauriBridge";
 
 /**
- * Offline-first pluggable Bible Store for Jewel City Live (PRD Section 06).
+ * Offline-first pluggable Bible Store for Jewel City Presenter (PRD Section 06).
  * - Path 1: Ships with 4 bundled public-domain offline texts (KJV, ASV, BBE, WEB).
  * - Path 2: Connects API.Bible for the remaining 14 translations (NIV, NLT, TPT, MSG, AMP,
  *   NKJV, ESV, NASB, NET, ERV, HAU, YOR, IGB, PCM), caching full text locally in SQLite

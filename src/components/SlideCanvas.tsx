@@ -66,7 +66,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     }
     if (mode === "logo") {
       return {
-        background: "radial-gradient(circle at 50% 38%, #65142B 0%, #370917 55%, #160309 100%)",
+        background: "linear-gradient(160deg, #0F172A 0%, #020617 100%)",
       };
     }
     const bg = safeBg;
@@ -296,7 +296,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               textShadow: "0 4px 24px rgba(0,0,0,0.65)",
             }}
           >
-            JEWEL CITY CHURCH
+            JEWEL CITY PRESENTER
           </div>
           <div
             className="mt-[0.8%] tracking-[0.3em] uppercase text-[#D4AF37]"

@@ -75,7 +75,7 @@ fn mobile_remote_html(ws_port: u16) -> String {
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
-<title>Jewel City Live — Phone Remote</title>
+<title>Jewel City Presenter — Phone Remote</title>
 <style>
   *{{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,sans-serif}}
   body{{margin:0;background:#0a0a0c;color:#fbf7f0;padding:16px;display:flex;flex-direction:column;gap:14px;min-height:100vh}}

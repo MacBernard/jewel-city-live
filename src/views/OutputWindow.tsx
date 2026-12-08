@@ -22,7 +22,7 @@ const OutputWindowInner: React.FC = () => {
   const [state, setState] = useState<LivePresentationState>(INITIAL_STATE);
 
   useEffect(() => {
-    document.title = "Jewel City Live — Main Output";
+    document.title = "Jewel City Presenter — Main Output";
     document.documentElement.style.background = "#000000";
     document.body.style.background = "#000000";
 

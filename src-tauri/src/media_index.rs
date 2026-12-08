@@ -752,7 +752,7 @@ pub fn pick_media_files_dialog() -> Result<Vec<String>, String> {
         let script = r#"
 Add-Type -AssemblyName System.Windows.Forms
 $dlg = New-Object System.Windows.Forms.OpenFileDialog
-$dlg.Title = 'Import Media into Jewel City Live Library'
+$dlg.Title = 'Import Media into Jewel City Presenter Library'
 $dlg.Multiselect = $true
 $dlg.Filter = 'All Supported Media|*.jpg;*.jpeg;*.png;*.webp;*.gif;*.bmp;*.mp4;*.webm;*.mov;*.wmv;*.avi;*.mkv;*.mp3;*.wav;*.m4a;*.ogg;*.flac;*.pdf;*.pptx;*.ppt;*.docx;*.txt|Images|*.jpg;*.jpeg;*.png;*.webp;*.gif;*.bmp|Videos|*.mp4;*.webm;*.mov;*.wmv;*.avi;*.mkv|Audio|*.mp3;*.wav;*.m4a;*.ogg;*.flac;*.aac|Documents|*.pdf;*.pptx;*.ppt;*.docx;*.txt|All Files|*.*'
 if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {

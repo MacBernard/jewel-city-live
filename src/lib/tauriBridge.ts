@@ -59,10 +59,10 @@ export async function tauriOpenDisplay(
   const url = `${window.location.origin}${window.location.pathname}?view=${kind}`;
   const title =
     kind === "output"
-      ? "Jewel City Live — Main Output"
+      ? "Jewel City Presenter — Main Output"
       : kind === "stage"
-      ? "Jewel City Live — Stage Display"
-      : "Jewel City Live — OBS Lower Thirds";
+      ? "Jewel City Presenter — Stage Display"
+      : "Jewel City Presenter — OBS Lower Thirds";
   const win = window.open(url, `jcl-${kind}`, "width=1280,height=720,noopener=false");
   if (win) {
     win.document.title = title;

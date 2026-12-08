@@ -24,13 +24,13 @@ describe("Phase 4 Phone Remote PIN & Church Backup", () => {
     });
 
     const restored = parseChurchBackup(JSON.stringify(bundle));
-    expect(restored.app).toBe("Jewel City Live");
+    expect(restored.app).toBe("Jewel City Presenter");
     expect(restored.songs.length).toBe(DEFAULT_SONGS.length);
     expect(restored.schedules.length).toBe(DEFAULT_SCHEDULES.length);
     expect(restored.themes.length).toBe(DEFAULT_THEMES.length);
 
     expect(() => parseChurchBackup(JSON.stringify({ app: "Other", schemaVersion: 1 }))).toThrow(
-      "Invalid Jewel City Live backup file."
+      "Invalid Jewel City Presenter backup file."
     );
   });
 });

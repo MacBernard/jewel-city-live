@@ -211,7 +211,7 @@ export const EasyWorshipImportModal: React.FC<EasyWorshipImportModalProps> = ({
       for (const s of parsed.songs) {
         const key = normalizeSongTitleKey(s.title);
         if (existingKeys.has(key)) {
-          skipped.push({ title: s.title, reason: "Already exists in Jewel City Live" });
+          skipped.push({ title: s.title, reason: "Already exists in Jewel City Presenter" });
           continue;
         }
         existingKeys.add(key);

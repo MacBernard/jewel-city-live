@@ -422,7 +422,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                 Booth Settings, About &amp; Church Backup
               </h2>
               <p className="truncate text-[11px] text-neutral-400">
-                Jewel City Live v0.1.0 • Offline-First Tauri 2 Build • Jewel City Church Gombe
+                Jewel City Presenter v0.1.0 • Offline-First Tauri 2 Build • Jewel City Church Gombe
               </p>
             </div>
           </div>
@@ -443,13 +443,13 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
             </div>
           )}
 
-          {/* About Jewel City Live (Official Diamond Logo & Build Info) */}
+          {/* About Jewel City Presenter (Official Diamond Logo & Build Info) */}
           <section className="rounded-xl border border-neutral-800 bg-neutral-950/75 p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <JewelDiamondLogo className="h-12 w-12 shrink-0" />
               <div className="min-w-0">
                 <div className="text-sm font-bold text-neutral-100">
-                  Jewel City Live <span className="font-mono text-xs font-normal text-neutral-400">v0.1.0</span>
+                  Jewel City Presenter <span className="font-mono text-xs font-normal text-neutral-400">v0.1.0</span>
                 </div>
                 <div className="text-[11px] text-neutral-400">
                   Offline-first worship presentation &amp; AI scripture detection console for Jewel City Church, Gombe.

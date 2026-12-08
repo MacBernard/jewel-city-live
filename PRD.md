@@ -1,4 +1,4 @@
-# Jewel City Live — Product Requirements Document (v1.8 · Gap Analysis + Dec 8 Field Round)
+# Jewel City Presenter — Product Requirements Document (v1.8 · Gap Analysis + Dec 8 Field Round)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe`)
@@ -13,7 +13,7 @@
 | Decision | Selection | Rationale |
 | --- | --- | --- |
 | **Desktop Shell** | **Tauri 2** (Rust core) | Smaller `.exe`, native Windows audio capture (`cpal`/WASAPI), clean Rust Whisper bindings (`whisper-rs`), embedded SQLite (`rusqlite`), native multi-monitor window management. |
-| **App Name** | **Jewel City Live** | Official working and release title. |
+| **App Name** | **Jewel City Presenter** (renamed from Jewel City Live, Dec 8, 2026, Benedict) | Official working and release title everywhere: titlebars, About, installer/exe name (`tauri.conf.json` productName), reports, operator card. The data folder (`Documents\Jewel City Live`), `jewel_city_live.db`, and backup files keep their names for continuity; backup restore accepts both names. |
 | **Bible Translations** | **Full church translation set locked (Dec 6, 2026)** | **Confirmed English:** KJV, TPT, AMP, MSG, NIV, NLT, ERV, ASV, BBE. **Confirmed Nigerian Languages:** Hausa, Yoruba, Igbo, Nigerian Pidgin. **Recommended Additions:** NKJV, ESV, NASB, WEB, NET. Public-domain texts (KJV, ASV, BBE, WEB, plus rights-verified public-domain Hausa/Yoruba/Igbo editions) bundle offline; copyrighted versions fetch & cache via church-configured licensed Bible API keys (e.g., API.Bible) or local packs. Active translation is one keystroke away (`T`). |
 | **Livestream / OBS Output** | **Fast-follow** (post-v1 core) | Verse projection and booth reliability come first; OBS alpha/lower-thirds and NDI follow on the same output engine. |
 | **Booth Topology** | **Single booth PC, multi-monitor** | Operator console on Primary display, Fullscreen Main Output on Projector/LED display, Stage Display on Foldback display. Local WebSocket event bus already supports adding a second Stage PC over LAN later. |

@@ -1,7 +1,7 @@
 [package]
 name = "jewel-city-live"
 version = "0.1.0"
-description = "Jewel City Live — Offline-first church presentation app for Jewel City Church Gombe"
+description = "Jewel City Presenter — Offline-first church presentation app for Jewel City Church Gombe"
 authors = ["Jewel City Church Gombe"]
 edition = "2021"
 

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capabilities for Jewel City Live operator, main output, and stage display windows",
+  "description": "Default capabilities for Jewel City Presenter operator, main output, and stage display windows",
   "windows": ["main", "main-output", "stage-display", "obs-overlay"],
   "permissions": [
     "core:default",

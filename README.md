@@ -1,4 +1,4 @@
-# Jewel City Live
+# Jewel City Presenter
 
 **Offline-first Windows church presentation app for Jewel City Church, Gombe** — combining EasyWorship's booth workflow, a dual-pass live audio-to-scripture pipeline, an agentic worship/sermon suite, OBS alpha lower thirds, and a LAN Phone/Tablet Remote.
 

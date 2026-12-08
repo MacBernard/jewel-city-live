@@ -291,7 +291,7 @@ async fn display_open(
         "output" => open_output_window(
             &app,
             "main-output",
-            "Jewel City Live — Main Output",
+            "Jewel City Presenter — Main Output",
             "output",
             monitor_index,
             fs,
@@ -299,7 +299,7 @@ async fn display_open(
         "stage" => open_output_window(
             &app,
             "stage-display",
-            "Jewel City Live — Stage Display",
+            "Jewel City Presenter — Stage Display",
             "stage",
             monitor_index,
             fs,
@@ -307,7 +307,7 @@ async fn display_open(
         "obs" => open_output_window(
             &app,
             "obs-overlay",
-            "Jewel City Live — OBS Alpha Lower Thirds",
+            "Jewel City Presenter — OBS Alpha Lower Thirds",
             "obs",
             monitor_index,
             false,
@@ -667,7 +667,7 @@ pub fn run() {
 
             let db_path = library_dir.join(DB_FILENAME);
             let db =
-                Database::open(db_path).expect("Failed to open Jewel City Live SQLite database");
+                Database::open(db_path).expect("Failed to open Jewel City Presenter SQLite database");
 
             let bus = EventBus::new(DEFAULT_BUS_PORT);
             // Bind LAN event bus + mobile remote HTTP server for hall Wi-Fi phone remote & Stage PC
@@ -729,5 +729,5 @@ pub fn run() {
             ew_execute_import,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Jewel City Live");
+        .expect("error while running Jewel City Presenter");
 }

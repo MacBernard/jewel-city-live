@@ -424,8 +424,8 @@ export function buildMigrationReportMarkdown(
   executed?: { songsImported: number; mediaImported: number; pptxImported: number }
 ): string {
   const header = executed
-    ? `# Jewel City Live — EasyWorship 7 Migration Report (Completed)`
-    : `# Jewel City Live — EasyWorship 7 Migration Dry-Run Report`;
+    ? `# Jewel City Presenter — EasyWorship 7 Migration Report (Completed)`
+    : `# Jewel City Presenter — EasyWorship 7 Migration Dry-Run Report`;
 
   const followUpRows =
     report.presentations.filter((p) => !p.importable).length > 0
@@ -456,7 +456,7 @@ export function buildMigrationReportMarkdown(
 - **Source EasyWorship Folder:** \`${report.sourceDir}\`
 - **Database Version:** \`${report.dbVersion}\`
 - **Generated At:** ${new Date().toISOString()}
-- **Bible Store Note:** EasyWorship Bible texts were intentionally NOT extracted; Jewel City Live uses its own 18-translation scripture store.
+- **Bible Store Note:** EasyWorship Bible texts were intentionally NOT extracted; Jewel City Presenter uses its own 18-translation scripture store.
 
 ---
 

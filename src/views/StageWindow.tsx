@@ -26,7 +26,7 @@ const StageWindowInner: React.FC = () => {
   const [now, setNow] = useState<Date>(() => new Date());
 
   useEffect(() => {
-    document.title = "Jewel City Live — Stage Display";
+    document.title = "Jewel City Presenter — Stage Display";
     document.documentElement.style.background = "#08080B";
     document.body.style.background = "#08080B";
 
