@@ -422,17 +422,6 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
       {/* Row 1: Category Filter Chips with Live Counts + Actions */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 shrink-0">
         <div className="flex flex-wrap items-center gap-1">
-          <button
-            type="button"
-            onClick={() => updateFilter({ category: "all" })}
-            className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
-              filter.category === "all"
-                ? "bg-blue-600 text-white"
-                : "border border-neutral-800 bg-neutral-900 text-neutral-300 hover:bg-neutral-800"
-            }`}
-          >
-            All ({categoryCounts.all})
-          </button>
           {MEDIA_CATEGORY_LIST.map((cat) => (
             <button
               key={cat.id}
@@ -705,7 +694,7 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
           {media.length > 0 && (
             <button
               type="button"
-              onClick={() => updateFilter({ category: "all", folder: "all", tag: "all", search: "" })}
+              onClick={() => updateFilter({ category: filter.category, folder: "all", tag: "all", search: "" })}
               className="rounded bg-neutral-800 px-2.5 py-1 text-[11px] text-neutral-200 hover:bg-neutral-700"
             >
               Clear Filters

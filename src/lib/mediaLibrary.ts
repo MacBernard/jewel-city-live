@@ -25,7 +25,9 @@ const FILTER_STORAGE_KEY = "jcl_v1_media_filter_state";
 const CUSTOM_FOLDERS_KEY = "jcl_v1_media_custom_folders";
 
 export const DEFAULT_MEDIA_FILTER: OperatorMediaFilterState = {
-  category: "all",
+  // B22 category-first loading: Media always opens on one category (Images first);
+  // a full-library "all" view no longer exists.
+  category: "image",
   folder: "all",
   tag: "all",
   search: "",
@@ -45,9 +47,10 @@ export function loadMediaFilterState(): OperatorMediaFilterState {
       "feed",
     ];
     return {
-      category: validCategories.includes(parsed.category as MediaCategoryFilter)
-        ? (parsed.category as MediaCategoryFilter)
-        : "all",
+      category:
+        parsed.category && (validCategories as string[]).includes(parsed.category) && parsed.category !== "all"
+          ? (parsed.category as MediaCategory)
+          : "image",
       folder: typeof parsed.folder === "string" && parsed.folder ? parsed.folder : "all",
       tag: typeof parsed.tag === "string" && parsed.tag ? parsed.tag : "all",
       search: typeof parsed.search === "string" ? parsed.search : "",
