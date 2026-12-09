@@ -92,7 +92,8 @@ export async function generateContentSlides(
   if (!topic) return { slides: [], engine: "offline_split" };
   const count = Math.max(1, Math.min(6, Math.round(options.slideCount ?? 3)));
   const key = options.geminiApiKey?.trim() || "";
-  const isOnline = typeof navigator === "undefined" ? true : navigator.onLine;
+  // navigator.onLine is undefined in some Node versions; only skip when we truly know we are offline.
+  const isOnline = typeof navigator === "undefined" ? true : navigator.onLine !== false;
 
   if (key && isOnline) {
     const controller = new AbortController();
