@@ -502,6 +502,10 @@ export const OperatorDeck: React.FC = () => {
     return DEFAULT_OUTPUT_RESOLUTION;
   }, [displays]);
 
+  // Latest-value ref so the theme-sync effect below can preserve the operator's position
+  const liveSlideIndexRef = useRef(liveSlideIndex);
+  liveSlideIndexRef.current = liveSlideIndex;
+
   const previewSlides = useMemo(() => {
     if (!selectedItem) return [];
     // Re-evaluate once KJV finishes loading
@@ -516,6 +520,30 @@ export const OperatorDeck: React.FC = () => {
       outputResolution
     );
   }, [selectedItem, songs, media, themes, themeAssignments, kjvReady, libraryPath, outputResolution]);
+
+  // B32: a saved theme (or default-per-type change) must restyle the live output immediately,
+  // not only after the operator re-presses Go Live. Rebuild the live item's slides in place,
+  // keeping the operator on the same slide position. One-off pushes without a schedule item
+  // (media assets) keep their snapshot.
+  useEffect(() => {
+    if (!liveItemId) return;
+    const liveItem = schedules
+      .flatMap((schedule) => schedule.items)
+      .find((candidate) => candidate.id === liveItemId);
+    if (!liveItem) return;
+    const slides = renderScheduleItemSlides(
+      liveItem,
+      songs,
+      media,
+      themes,
+      themeAssignments,
+      libraryPath,
+      outputResolution
+    );
+    if (slides.length === 0) return;
+    setLiveSlides(slides);
+    setLiveSlideIndex((prev) => Math.min(prev, slides.length - 1));
+  }, [themes, themeAssignments, songs, media, libraryPath, outputResolution, liveItemId]);
 
   const previewSlide = previewSlides[previewSlideIndex] ?? previewSlides[0] ?? null;
   const liveSlide = liveSlides[liveSlideIndex] ?? null;
