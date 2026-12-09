@@ -315,6 +315,36 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
             </label>
           </div>
 
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex flex-col gap-0.5">
+              <span className={label}>Slide Transition</span>
+              <select
+                className={inputCls}
+                value={rule.transition ?? "fade"}
+                onChange={(e) => updateRule({ transition: e.target.value as ThemeStyleRule["transition"] })}
+              >
+                <option value="fade">Fade (smooth)</option>
+                <option value="none">None (instant cut)</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-0.5">
+              <span className={label}>
+                {(rule.transition ?? "fade") === "fade"
+                  ? `Fade Duration (${rule.transitionMs ?? 220}ms)`
+                  : "Fade Duration (fade only)"}
+              </span>
+              <input
+                type="range"
+                min={80}
+                max={1200}
+                step={20}
+                disabled={(rule.transition ?? "fade") === "none"}
+                value={rule.transitionMs ?? 220}
+                onChange={(e) => updateRule({ transitionMs: Number(e.target.value) })}
+              />
+            </label>
+          </div>
+
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { AlertBanner, OutputMode, RenderedSlide, ThemeStyleRule } from "../types/domain";
 import { JEWEL_CITY_ROYAL_THEME } from "../lib/storage";
 import { parseFeedEmbed } from "../lib/mediaLibrary";
+import { resolveSlideTransition } from "../lib/slideAutoFit";
 import { renderRichSlideText, stripRichMarkup } from "../lib/richText";
 import { JewelDiamondLogo } from "./JewelDiamondLogo";
 
@@ -120,6 +121,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     ? Math.max(9, Math.min(growCeiling, Math.round(baseBodyRefPx * scaleFactor)))
     : Math.max(9, Math.round(rule.fontSizePx * scaleFactor));
   const computedHeadingSize = Math.max(10, Math.round(rule.fontSizePx * 0.62 * scaleFactor));
+  const slideTransition = resolveSlideTransition(rule);
   const computedFooterSize = Math.max(8, Math.round(rule.fontSizePx * 0.44 * scaleFactor));
 
   return (
@@ -318,6 +320,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           key={slide.id}
           className="slide-fade relative z-10 flex h-full w-full flex-col"
           style={{
+            animation: slideTransition.kind === "none" ? "none" : undefined,
+            animationDuration: slideTransition.kind === "fade" ? `${slideTransition.ms}ms` : undefined,
             justifyContent,
             textAlign,
             fontFamily: rule.fontFamily,

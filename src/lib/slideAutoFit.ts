@@ -115,6 +115,21 @@ export function getThemeRuleForKind(theme: ThemeConfig, kind: SlideKind): ThemeS
   }
 }
 
+export interface SlideTransition {
+  kind: "none" | "fade";
+  ms: number;
+}
+
+/**
+ * Roadmap: resolve the slide transition for a theme rule.
+ * Default is a 220ms fade (matches the pre-roadmap behaviour); "none" cuts instantly.
+ */
+export function resolveSlideTransition(rule?: ThemeStyleRule | null): SlideTransition {
+  if (rule?.transition === "none") return { kind: "none", ms: 0 };
+  const parsed = typeof rule?.transitionMs === "number" ? rule.transitionMs : 220;
+  return { kind: "fade", ms: Math.max(80, Math.min(2000, Math.round(parsed))) };
+}
+
 export function getAutoFitBounds(rule: ThemeStyleRule, kind: SlideKind): AutoFitBounds {
   const defaultMin = kind === "song" ? 36 : kind === "scripture" ? 32 : 30;
   const maxFontSizePx = Math.max(24, rule.maxFontSizePx ?? rule.fontSizePx);

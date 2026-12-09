@@ -79,6 +79,10 @@ export interface ThemeStyleRule {
   footerText?: string;
   /** B28: EasyWorship-style auto-resize — shrink long content to fit, grow short content to fill. Off = fixed size. */
   autoFit?: boolean;
+  /** Roadmap: slide transition — "fade" (default) cross-fades each new slide in; "none" cuts instantly. */
+  transition?: "none" | "fade";
+  /** Roadmap: fade duration in ms when transition is "fade" (default 220). */
+  transitionMs?: number;
   verticalAlign: "top" | "center" | "bottom";
   textShadow: boolean;
   uppercaseTitle?: boolean;
