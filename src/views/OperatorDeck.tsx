@@ -36,6 +36,7 @@ import {
   Tv,
   WifiOff,
   X,
+  Compass,
 } from "lucide-react";
 import {
   AlertBanner,
@@ -177,6 +178,11 @@ import {
 } from "../components/EasyWorshipEditorModal";
 import { EasyWorshipImportModal } from "../components/EasyWorshipImportModal";
 import { FirstLaunchLibraryModal } from "../components/FirstLaunchLibraryModal";
+import {
+  OnboardingTour,
+  isOnboardingDone,
+  markOnboardingDone,
+} from "../components/OnboardingTour";
 import {
   ChurchBackupBundle,
   loadRemotePin,
@@ -580,6 +586,12 @@ export const OperatorDeck: React.FC = () => {
 
   // Roadmap P1: live media transport. The output window reports playback state over
   // the bus; the console publishes play/pause/seek/loop commands back to it.
+  // Roadmap P1: first-launch guided onboarding tour, restartable from the header compass button.
+  const [tourOpen, setTourOpen] = useState(() => !isOnboardingDone());
+  const closeTour = useCallback(() => {
+    markOnboardingDone();
+    setTourOpen(false);
+  }, []);
   const [liveMediaState, setLiveMediaState] = useState<MediaTransportState | null>(null);
   const publishMediaControl = useCallback((cmd: MediaTransportCommand) => {
     presentationBus.publish({ type: "MEDIA_CONTROL", payload: cmd });
@@ -2264,6 +2276,15 @@ export const OperatorDeck: React.FC = () => {
 
         {/* Right: Live Listening + Multi-Monitor Window Launchers + Offline Badge */}
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setTourOpen(true)}
+            title="Guided tour: walk through every panel"
+            className="flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-300 hover:bg-neutral-800"
+          >
+            <Compass className="h-3.5 w-3.5" />
+          </button>
+
           <button
             type="button"
             onClick={() => void handleToggleListening()}
@@ -4381,6 +4402,7 @@ export const OperatorDeck: React.FC = () => {
       />
 
       {/* FIRST-LAUNCH DATA LIBRARY PICKER (PRD v1.5) */}
+      <OnboardingTour open={tourOpen} onClose={closeTour} />
       <FirstLaunchLibraryModal
         open={showFirstLaunchModal}
         initialInfo={firstLaunchInfo}
