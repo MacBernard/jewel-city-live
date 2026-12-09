@@ -34,10 +34,7 @@ describe("DeepgramNova3Engine word-by-word streaming", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  // WIP: expected Deepgram behaviour (one stable segment id per utterance, updated in place,
-  // new id after speech_final). The engine still emits a fresh id per message and the live
-  // transcript list appends per callback, so this spec is parked until both sides are done.
-  it.skip("updates ONE line (stable id) as words stream in, then starts a new line after a pause", async () => {
+  it("updates ONE line (stable id) as words stream in, then starts a new line after a pause", async () => {
     const segs: TranscriptSegment[] = [];
     const engine = new DeepgramNova3Engine();
     await engine.start(

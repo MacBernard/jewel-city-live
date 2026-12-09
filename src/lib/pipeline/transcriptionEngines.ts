@@ -241,9 +241,17 @@ export class DeepgramNova3Engine implements TranscriptionEnginePlugin {
   private ws: WebSocket | null = null;
   private connectTimeout: number | null = null;
   private stopped = false;
+  // Stable-id streaming (parked-test spec): ONE segment id per utterance, text updated in
+  // place as words stream in, and a fresh id only after Deepgram's speech_final pause marker.
+  private utteranceId = crypto.randomUUID();
+  private utteranceFinalText = "";
+  private utterancePartialText = "";
 
   async start(settings: PipelineSettings, callbacks: SttEngineCallbacks): Promise<void> {
     this.stopped = false;
+    this.utteranceId = crypto.randomUUID();
+    this.utteranceFinalText = "";
+    this.utterancePartialText = "";
     const apiKey = settings.deepgramApiKey.trim();
     if (!apiKey) {
       callbacks.onFailoverNeeded("Deepgram API key not configured — falling back to Offline Whisper.");
@@ -279,17 +287,36 @@ export class DeepgramNova3Engine implements TranscriptionEnginePlugin {
       try {
         const msg = JSON.parse(String(ev.data)) as {
           is_final?: boolean;
+          speech_final?: boolean;
           channel?: { alternatives?: { transcript?: string }[] };
         };
         const text = msg.channel?.alternatives?.[0]?.transcript?.trim() ?? "";
         if (!text) return;
+        if (msg.is_final) {
+          // A finalized chunk locks its words into the utterance; the next interim starts clean.
+          this.utteranceFinalText = this.utteranceFinalText
+            ? `${this.utteranceFinalText} ${text}`
+            : text;
+          this.utterancePartialText = "";
+        } else {
+          this.utterancePartialText = text;
+        }
+        const full = [this.utteranceFinalText, this.utterancePartialText]
+          .filter(Boolean)
+          .join(" ");
+        if (!full) return;
         callbacks.onTranscript({
-          id: crypto.randomUUID(),
-          text,
+          id: this.utteranceId,
+          text: full,
           isFinal: Boolean(msg.is_final),
           timestampMs: Date.now(),
           engine: "Deepgram Nova-3",
         });
+        if (msg.speech_final) {
+          this.utteranceId = crypto.randomUUID();
+          this.utteranceFinalText = "";
+          this.utterancePartialText = "";
+        }
       } catch {
         // ignore non-transcript frames
       }

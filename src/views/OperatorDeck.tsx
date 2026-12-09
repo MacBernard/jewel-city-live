@@ -298,7 +298,11 @@ export const OperatorDeck: React.FC = () => {
   const [voiceCommandLog, setVoiceCommandLog] = useState<
     { id: string; time: string; label: string; phrase: string }[]
   >([]);
-  const [sessionTranscriptLines, setSessionTranscriptLines] = useState<string[]>([]);
+  const [sessionTranscriptSegs, setSessionTranscriptSegs] = useState<TranscriptSegment[]>([]);
+  const sessionTranscriptLines = useMemo(
+    () => sessionTranscriptSegs.filter((seg) => seg.isFinal).map((seg) => seg.text.trim()),
+    [sessionTranscriptSegs]
+  );
   const [sessionProjectedRefs, setSessionProjectedRefs] = useState<string[]>([]);
   const [sermonArchives, setSermonArchives] = useState<SermonArchive[]>([]);
   const [presentations, setPresentations] = useState<SavedDeck[]>([]);
@@ -1088,8 +1092,18 @@ export const OperatorDeck: React.FC = () => {
       // Never pollute sermon archive transcripts or trigger live booth actions from Simulator tests
       if (seg.engine === "Simulator") return;
 
-      if (seg.isFinal && seg.text.trim()) {
-        setSessionTranscriptLines((prev) => [...prev, seg.text.trim()]);
+      if (seg.text.trim()) {
+        // Stable-id streaming: an utterance's segments share one id, so update in place
+        // instead of stacking a fresh line for every partial.
+        setSessionTranscriptSegs((prev) => {
+          const idx = prev.findIndex((p) => p.id === seg.id);
+          if (idx >= 0) {
+            const copy = [...prev];
+            copy[idx] = seg;
+            return copy;
+          }
+          return [...prev, seg];
+        });
       }
 
       // 1. Toggleable Voice Commands (with 2.5s safety debounce)
