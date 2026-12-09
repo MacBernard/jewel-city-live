@@ -451,10 +451,10 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           {(() => {
             // B28 per-element placement: the heading band renders above the body by default,
             // or below it when the theme's title placement is set to "bottom".
-            if (!slide.heading || (rule.headingPlacement ?? "top") !== "bottom") return null;
+            if (!slide.heading || (rule.headingPlacement ?? "top") !== "top") return null;
             return (
             <div
-              className="mt-[2.2%] font-semibold tracking-wider"
+              className="mb-[2.2%] font-semibold tracking-wider"
               style={{
                 fontSize: `${computedHeadingSize}px`,
                 color: slide.accentColorOverride || rule.accentColor,
@@ -500,6 +500,24 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           >
             {renderRichSlideText(displayBody)}
           </div>
+
+          {/* B28 per-element placement: the title below the body when headingPlacement is "bottom". */}
+          {(() => {
+            if (!slide.heading || (rule.headingPlacement ?? "top") !== "bottom") return null;
+            return (
+              <div
+                className="mt-[2.2%] font-semibold tracking-wider"
+                style={{
+                  fontSize: `${computedHeadingSize}px`,
+                  color: slide.accentColorOverride || rule.accentColor,
+                  textTransform: rule.uppercaseTitle ? "uppercase" : undefined,
+                  textShadow: rule.textShadow ? "0 2px 12px rgba(0,0,0,0.65)" : undefined,
+                }}
+              >
+                {slide.heading}
+              </div>
+            );
+          })()}
 
           {(() => {
             if ((rule.footerPlacement ?? "bottom") === "top") return null;
