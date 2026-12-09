@@ -4,6 +4,8 @@ import { JEWEL_CITY_ROYAL_THEME } from "../lib/storage";
 import { parseFeedEmbed } from "../lib/mediaLibrary";
 import { resolveSlideTransition } from "../lib/slideAutoFit";
 import { renderRichSlideText, stripRichMarkup } from "../lib/richText";
+import { MediaTransport } from "./MediaTransport";
+import { MediaTransportState } from "../types/domain";
 import { JewelDiamondLogo } from "./JewelDiamondLogo";
 
 interface SlideCanvasProps {
@@ -12,6 +14,10 @@ interface SlideCanvasProps {
   alert?: AlertBanner | null;
   scale?: "thumbnail" | "monitor" | "fullscreen";
   className?: string;
+  /** Roadmap P1: show play/pause/seek/loop transport controls over video & audio slides (preview). */
+  showTransport?: boolean;
+  /** Roadmap P1: exposes the live media element so another window (console) can drive it over the bus. */
+  mediaElementRef?: React.MutableRefObject<HTMLVideoElement | null>;
 }
 
 export const SlideCanvas: React.FC<SlideCanvasProps> = ({
@@ -20,6 +26,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   alert,
   scale = "monitor",
   className = "",
+  showTransport = false,
+  mediaElementRef,
 }) => {
   const theme = slide?.theme ?? JEWEL_CITY_ROYAL_THEME;
   const safeBg = theme?.background ?? JEWEL_CITY_ROYAL_THEME.background;
@@ -122,6 +130,44 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     : Math.max(9, Math.round(rule.fontSizePx * scaleFactor));
   const computedHeadingSize = Math.max(10, Math.round(rule.fontSizePx * 0.62 * scaleFactor));
   const slideTransition = resolveSlideTransition(rule);
+
+  // Roadmap P1: media transport. Track the mounted video/audio element so the
+  // preview overlay can offer play/pause/seek/loop, and expose the element so
+  // the Main Output window can be driven from the console over the event bus.
+  const mediaElRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
+  const [mediaState, setMediaState] = useState<MediaTransportState | null>(null);
+  const bindMediaElement = React.useCallback(
+    (el: HTMLVideoElement | HTMLAudioElement | null) => {
+      mediaElRef.current = el;
+      if (mediaElementRef) mediaElementRef.current = (el as HTMLVideoElement) ?? null;
+      if (!el) {
+        setMediaState(null);
+        return;
+      }
+      const update = () =>
+        setMediaState({
+          playing: !el.paused && !el.ended,
+          currentTimeSec: el.currentTime,
+          durationSec: el.duration || 0,
+          loop: el.loop,
+          muted: el.muted,
+        });
+      el.addEventListener("timeupdate", update);
+      el.addEventListener("play", update);
+      el.addEventListener("pause", update);
+      el.addEventListener("durationchange", update);
+      el.addEventListener("ended", update);
+      update();
+    },
+    [mediaElementRef]
+  );
+
+  const toggleMediaPlay = () => {
+    const el = mediaElRef.current;
+    if (!el) return;
+    if (el.paused) void el.play().catch(() => {});
+    else el.pause();
+  };
   const computedFooterSize = Math.max(8, Math.round(rule.fontSizePx * 0.44 * scaleFactor));
 
   return (
@@ -166,6 +212,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         if (slide.mediaKind === "video") {
           return (
             <video
+              ref={bindMediaElement}
               src={slide.mediaSrc}
               poster={slide.mediaPosterSrc}
               autoPlay
@@ -241,8 +288,14 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               >
                 Audio Playback
               </div>
-              {scale === "fullscreen" && (
-                <audio src={slide.mediaSrc} autoPlay className="hidden" />
+              {(scale === "fullscreen" || (showTransport && scale !== "thumbnail")) && (
+                <audio
+                  ref={bindMediaElement}
+                  src={slide.mediaSrc}
+                  autoPlay={scale === "fullscreen"}
+                  loop
+                  className="hidden"
+                />
               )}
             </div>
           );
@@ -283,6 +336,30 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           />
         );
       })()}
+
+      {/* Roadmap P1: media transport overlay (Preview only) */}
+      {showTransport &&
+        mediaState &&
+        (slide?.mediaKind === "video" || slide?.mediaKind === "audio") && (
+          <MediaTransport
+            state={mediaState}
+            onTogglePlay={toggleMediaPlay}
+            onSeek={(t) => {
+              if (mediaElRef.current) mediaElRef.current.currentTime = t;
+            }}
+            onToggleLoop={() => {
+              const el = mediaElRef.current;
+              if (el) el.loop = !el.loop;
+            }}
+            onRestart={() => {
+              const el = mediaElRef.current;
+              if (el) {
+                el.currentTime = 0;
+                void el.play().catch(() => {});
+              }
+            }}
+          />
+        )}
 
       {/* Logo Screen Mode (F3) */}
       {mode === "logo" && (

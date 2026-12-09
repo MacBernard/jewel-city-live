@@ -350,10 +350,28 @@ export interface RemoteServerInfo {
   obs_url: string;
 }
 
+export interface MediaTransportState {
+  playing: boolean;
+  currentTimeSec: number;
+  durationSec: number;
+  loop: boolean;
+  muted: boolean;
+}
+
+export type MediaTransportCommand =
+  | { action: "play" }
+  | { action: "pause" }
+  | { action: "toggle" }
+  | { action: "seek"; timeSec: number }
+  | { action: "setLoop"; loop: boolean }
+  | { action: "restart" };
+
 export type BusEvent =
   | { type: "STATE_SYNC"; payload: LivePresentationState }
   | { type: "REQUEST_SYNC" }
-  | { type: "REMOTE_COMMAND"; payload: RemoteCommandPayload };
+  | { type: "REMOTE_COMMAND"; payload: RemoteCommandPayload }
+  | { type: "MEDIA_CONTROL"; payload: MediaTransportCommand }
+  | { type: "MEDIA_STATE"; payload: MediaTransportState };
 
 export type TranslationGroup = "confirmed_english" | "confirmed_nigerian" | "recommended";
 

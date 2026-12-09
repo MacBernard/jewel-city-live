@@ -59,7 +59,10 @@ import {
   ThemeConfig,
   TranscriptHistorySegment,
   VerseDetectionEvent,
+  MediaTransportCommand,
+  MediaTransportState,
 } from "../types/domain";
+import { MediaTransport } from "../components/MediaTransport";
 import {
   buildTranscriptSessionRecord,
   persistTranscriptSession,
@@ -74,6 +77,20 @@ import {
 import { bibleStore } from "../lib/bibleStore";
 import { formatReferenceLabel, parseScriptureReference } from "../lib/bibleParser";
 import { presentationBus } from "../lib/eventBus";
+
+// Roadmap P1: live media transport. The output window reports playback state over
+// the bus; the console publishes play/pause/seek/loop commands back to it.
+const [liveMediaState, setLiveMediaState] = useState<MediaTransportState | null>(null);
+const publishMediaControl = useCallback((cmd: MediaTransportCommand) => {
+  presentationBus.publish({ type: "MEDIA_CONTROL", payload: cmd });
+}, []);
+useEffect(
+  () =>
+    presentationBus.subscribe((event) => {
+      if (event.type === "MEDIA_STATE") setLiveMediaState(event.payload);
+    }),
+  []
+);
 import {
   buildScriptureSlides,
   buildSongSlides,
@@ -2911,7 +2928,15 @@ export const OperatorDeck: React.FC = () => {
                         title="Double-click to Go Live"
                         className="w-full max-w-[540px] cursor-pointer overflow-hidden rounded-xl border-2 border-blue-500/60 shadow-xl"
                       >
-                        <SlideCanvas slide={previewSlide} mode="live" scale="monitor" />
+                        <SlideCanvas
+                          slide={previewSlide}
+                          mode="live"
+                          scale="monitor"
+                          showTransport={
+                            previewSlide?.kind === "media" &&
+                            (previewSlide.mediaKind === "video" || previewSlide.mediaKind === "audio")
+                          }
+                        />
                       </div>
                       {previewSlides.length > 1 && (
                         <div className="flex items-center gap-2 text-xs">
@@ -3313,13 +3338,36 @@ export const OperatorDeck: React.FC = () => {
                   {/* LIVE OUTPUT Body: Single / Grid / List */}
                   <div className="flex-1 min-h-0 overflow-y-auto">
                     {layout.liveViewMode === "single" || liveSlides.length === 0 ? (
-                      <div className="overflow-hidden rounded-xl border-2 border-emerald-500/50 shadow-lg">
-                        <SlideCanvas
-                          slide={liveSlide}
-                          mode={outputMode}
-                          alert={congregationAlert}
-                          scale="monitor"
-                        />
+                      <div>
+                        <div className="overflow-hidden rounded-xl border-2 border-emerald-500/50 shadow-lg">
+                          <SlideCanvas
+                            slide={liveSlide}
+                            mode={outputMode}
+                            alert={congregationAlert}
+                            scale="monitor"
+                          />
+                        </div>
+                        {outputMode === "live" &&
+                          (liveSlide?.mediaKind === "video" || liveSlide?.mediaKind === "audio") && (
+                            <div className="mt-1.5 flex items-center gap-2 px-1">
+                              <span className="text-[10px] font-semibold uppercase tracking-wide text-emerald-400">
+                                Output
+                              </span>
+                              <MediaTransport
+                                variant="bar"
+                                state={liveMediaState}
+                                onTogglePlay={() => publishMediaControl({ action: "toggle" })}
+                                onSeek={(t) => publishMediaControl({ action: "seek", timeSec: t })}
+                                onToggleLoop={() =>
+                                  publishMediaControl({
+                                    action: "setLoop",
+                                    loop: !(liveMediaState?.loop ?? true),
+                                  })
+                                }
+                                onRestart={() => publishMediaControl({ action: "restart" })}
+                              />
+                            </div>
+                          )}
                       </div>
                     ) : layout.liveViewMode === "grid" ? (
                       <div className="grid grid-cols-2 gap-1.5">

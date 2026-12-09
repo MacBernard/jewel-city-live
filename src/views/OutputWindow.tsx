@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { LivePresentationState } from "../types/domain";
 import { presentationBus } from "../lib/eventBus";
 import { tauriCloseDisplay, tauriOpenDisplayDevtools } from "../lib/tauriBridge";
@@ -20,6 +20,60 @@ const INITIAL_STATE: LivePresentationState = {
 
 const OutputWindowInner: React.FC = () => {
   const [state, setState] = useState<LivePresentationState>(INITIAL_STATE);
+  const mediaElRef = useRef<HTMLVideoElement | null>(null);
+
+  // Roadmap P1: the console drives output playback (play/pause/seek/loop) over the bus
+  // and receives state ticks back so its transport bar stays in sync.
+  useEffect(() => {
+    const unsubscribe = presentationBus.subscribe((event) => {
+      if (event.type === "MEDIA_CONTROL" && event.payload) {
+        const el = mediaElRef.current;
+        if (!el) return;
+        const cmd = event.payload;
+        switch (cmd.action) {
+          case "play":
+            void el.play().catch(() => {});
+            break;
+          case "pause":
+            el.pause();
+            break;
+          case "toggle":
+            if (el.paused) void el.play().catch(() => {});
+            else el.pause();
+            break;
+          case "seek":
+            el.currentTime = Math.max(0, Math.min(el.duration || 0, cmd.timeSec));
+            break;
+          case "setLoop":
+            el.loop = cmd.loop;
+            break;
+          case "restart":
+            el.currentTime = 0;
+            void el.play().catch(() => {});
+            break;
+        }
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const el = mediaElRef.current;
+      if (!el) return;
+      presentationBus.publish({
+        type: "MEDIA_STATE",
+        payload: {
+          playing: !el.paused && !el.ended,
+          currentTimeSec: el.currentTime,
+          durationSec: el.duration || 0,
+          loop: el.loop,
+          muted: el.muted,
+        },
+      });
+    }, 300);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     document.title = "Jewel City Presenter — Main Output";
@@ -57,6 +111,7 @@ const OutputWindowInner: React.FC = () => {
         mode={state.outputMode}
         alert={state.congregationAlert}
         scale="fullscreen"
+        mediaElementRef={mediaElRef}
         className="h-full w-full"
       />
     </div>
