@@ -129,17 +129,21 @@ export function computeUsableSlideArea(
   hasFooter: boolean
 ): { usableWidthPx: number; usableHeightPx: number; resScale: number } {
   const resScale = resolution.height / 1080;
-  const usableWidthPx = Math.max(160, resolution.width * (1 - MARGIN_X_PCT * 2));
+  // B33: measure against the theme's own margins (SlideCanvas pads with the same
+  // percentages; CSS resolves padding % against the box width, so mirror that here).
+  const marginX = (rule.marginXPct ?? MARGIN_X_PCT * 100) / 100;
+  const marginTop = (rule.marginTopPct ?? MARGIN_Y_PCT * 100) / 100;
+  const marginBottom = (rule.marginBottomPct ?? MARGIN_Y_PCT * 100) / 100;
+  const usableWidthPx = Math.max(160, resolution.width * (1 - marginX * 2));
   const headingPx = hasHeading
     ? Math.round(rule.fontSizePx * 0.62 * resScale * 1.45 + resolution.height * 0.025)
     : 0;
   const footerPx = hasFooter
     ? Math.round(rule.fontSizePx * 0.44 * resScale * 1.45 + resolution.height * 0.036)
     : 0;
-  const usableHeightPx = Math.max(
-    80,
-    resolution.height * (1 - MARGIN_Y_PCT * 2) - headingPx - footerPx
-  );
+  const padTopPx = resolution.width * marginTop;
+  const padBottomPx = resolution.width * marginBottom;
+  const usableHeightPx = Math.max(80, resolution.height - padTopPx - padBottomPx - headingPx - footerPx);
   return { usableWidthPx, usableHeightPx, resScale };
 }
 
@@ -352,19 +356,22 @@ export function fitTextToSlideBox(params: {
   hasHeading: boolean;
   hasFooter: boolean;
   resolution?: OutputResolution;
+  /** B33: explicit fit bounds in 1080p reference px (used by the staged theme-anchored fit). */
+  bounds?: { minRefPx: number; maxRefPx: number };
 }): AutoFitMeasurement {
   const resolution = params.resolution ?? DEFAULT_OUTPUT_RESOLUTION;
   const rule = getThemeRuleForKind(params.theme, params.kind);
-  const bounds = getAutoFitBounds(rule, params.kind);
+  const defaultBounds = getAutoFitBounds(rule, params.kind);
+  const minRef = params.bounds ? params.bounds.minRefPx : defaultBounds.minFontSizePx;
+  const maxRef = params.bounds ? params.bounds.maxRefPx : defaultBounds.maxFontSizePx;
   const { usableWidthPx, usableHeightPx, resScale } = computeUsableSlideArea(
     rule,
     resolution,
     params.hasHeading,
     params.hasFooter
   );
-
-  const minPx = Math.max(14, Math.round(bounds.minFontSizePx * resScale));
-  const maxPx = Math.max(minPx, Math.round(bounds.maxFontSizePx * resScale));
+  const minPx = Math.max(14, Math.round(minRef * resScale));
+  const maxPx = Math.max(minPx, Math.round(maxRef * resScale));
 
   // Fast path: check max size first (most short verses/stanzas fit at full theme size)
   const atMax = measureFitAtFontSize(
@@ -507,8 +514,8 @@ function buildCacheKey(params: {
   resolution: OutputResolution;
 }): string {
   const rule = getThemeRuleForKind(params.theme, params.kind);
-  const bounds = getAutoFitBounds(rule, params.kind);
   return [
+    "v2",
     params.kind,
     params.resolution.width,
     params.resolution.height,
@@ -516,8 +523,12 @@ function buildCacheKey(params: {
     params.hasFooter ? "F" : "f",
     rule.fontFamily,
     rule.fontWeight,
-    bounds.minFontSizePx,
-    bounds.maxFontSizePx,
+    rule.fontSizePx,
+    rule.maxFontSizePx ?? "-",
+    rule.minFontSizePx ?? "-",
+    rule.marginTopPct ?? "-",
+    rule.marginBottomPct ?? "-",
+    rule.marginXPct ?? "-",
     params.text,
   ].join("|");
 }
@@ -529,9 +540,10 @@ export function clearAutoFitCache(): void {
 /**
  * Shared Auto-Fit & Auto-Split Entry Point (Item 17):
  * - Caches results per `(content, resolution, theme)` key at preview time so going live never flashes.
- * - Binary-searches largest readable font size in `[min, max]` (fit down only).
- * - If content still overflows at theme minimum, splits into multiple readable slides at stanza/line
- *   (songs) or clause/sentence (scriptures/prose) boundaries instead of shrinking below minimum.
+ * - B33 staged fit anchored on the theme font size: content fitting at the theme size renders
+ *   at it exactly, shrink is capped at 20% below it, and anything deeper splits across slides
+ *   rather than shrink; unsplittable leftovers fall back to the readable minimum.
+ * - Splits at stanza/line (songs) or clause/sentence (scriptures/prose) boundaries.
  */
 export function autoFitAndSplitSlideText(params: {
   text: string;
@@ -547,42 +559,73 @@ export function autoFitAndSplitSlideText(params: {
   if (cached) return cached;
 
   const chunks: AutoFitSlideChunk[] = [];
-  const processSegment = (segText: string, depth: number) => {
-    const measurement = fitTextToSlideBox({
+
+  // B33: theme-anchored staged fit. The theme's font size is the anchor the engine
+  // fits FROM, so moving the size slider always visibly changes the output:
+  //   A. content that fits at the theme size renders exactly at the theme size
+  //   B. gentle shrink, at most 20% below the theme size, keeps a single slide
+  //   C. otherwise split into two readable slides rather than shrink deeply
+  //   D. unsplittable leftovers drop to the readable minimum as a last resort
+  const rule = getThemeRuleForKind(params.theme, params.kind);
+  const defaultMin =
+    params.kind === "song" ? 36 : params.kind === "scripture" ? 32 : 30;
+  const readableMin = Math.max(20, rule.minFontSizePx ?? defaultMin);
+  const growCeiling = Math.max(readableMin, rule.maxFontSizePx ?? rule.fontSizePx);
+  const basePx = Math.min(rule.fontSizePx, growCeiling);
+  const shrinkFloor = Math.min(basePx, Math.max(readableMin, Math.round(basePx * 0.8)));
+
+  const measureIn = (segText: string, minRefPx: number, maxRefPx: number) =>
+    fitTextToSlideBox({
       text: segText,
       kind: params.kind,
       theme: params.theme,
       hasHeading: params.hasHeading,
       hasFooter: params.hasFooter,
       resolution,
+      bounds: { minRefPx, maxRefPx },
     });
 
-    if (measurement.fits || depth >= 5) {
-      chunks.push({
-        body: segText,
-        arrangedBody: measurement.arrangedText,
-        fittedFontSizePx: measurement.fontSizePx,
-        referenceFontSizePx: measurement.referenceFontSizePx,
-        measurement,
-      });
+  const pushChunk = (segText: string, measurement: AutoFitMeasurement) => {
+    chunks.push({
+      body: segText,
+      arrangedBody: measurement.arrangedText,
+      fittedFontSizePx: measurement.fontSizePx,
+      referenceFontSizePx: measurement.referenceFontSizePx,
+      measurement,
+    });
+  };
+
+  const processSegment = (segText: string, depth: number) => {
+    // Stage A: content that fits at the theme size renders exactly at the theme size
+    let measurement = measureIn(segText, basePx, basePx);
+    if (measurement.fits) {
+      pushChunk(segText, measurement);
       return;
     }
 
-    const split =
-      params.kind === "song" ? splitSongBlockInTwo(segText) : splitProseInTwo(segText);
-    if (!split) {
-      chunks.push({
-        body: segText,
-        arrangedBody: measurement.arrangedText,
-        fittedFontSizePx: measurement.fontSizePx,
-        referenceFontSizePx: measurement.referenceFontSizePx,
-        measurement,
-      });
-      return;
+    // Stage B: gentle shrink, still one slide
+    if (shrinkFloor < basePx) {
+      measurement = measureIn(segText, shrinkFloor, basePx - 1);
+      if (measurement.fits) {
+        pushChunk(segText, measurement);
+        return;
+      }
     }
 
-    processSegment(split[0], depth + 1);
-    processSegment(split[1], depth + 1);
+    // Stage C: split rather than shrink deeply
+    if (depth < 5) {
+      const split =
+        params.kind === "song" ? splitSongBlockInTwo(segText) : splitProseInTwo(segText);
+      if (split) {
+        processSegment(split[0], depth + 1);
+        processSegment(split[1], depth + 1);
+        return;
+      }
+    }
+
+    // Stage D: last resort — readable floor
+    measurement = measureIn(segText, readableMin, Math.max(readableMin, shrinkFloor - 1));
+    pushChunk(segText, measurement);
   };
 
   processSegment(params.text, 0);

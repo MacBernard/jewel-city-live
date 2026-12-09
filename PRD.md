@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.11 · Live AI Pipeline + Dec 8–9 Rounds)
+# Jewel City Presenter — Product Requirements Document (v1.12 · Live AI Pipeline + Dec 8–9 Rounds)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -202,3 +202,13 @@ Benedict's Dec 9 ~10:26 AM WAT round (voice notes), folded into B28 as above.
 - **Auto-Resize to Fit:** `ThemeStyleRule.autoFit` (default on). Off pins the body to the theme's fixed size (ignores the fitted cache and shrink heuristic). On keeps Item 17 fit-down and adds grow-to-fill for short content, capped by `maxFontSizePx` when set, else 1.35× the theme size.
 **Acceptance:** themes unchanged by default; the three controls appear per item type with live preview; a multi-verse scripture fits without overflow and a single-verse scripture fills its space.
 **Follow-up fix (same day):** the live output kept a slide snapshot from Go Live, so saving a theme never restyled what was already projecting — Benedict's "saved but it doesn't take effect" report. `OperatorDeck` now re-renders the live item's slides in place whenever themes, theme assignments or library data change, preserving the operator's slide position (one-off media pushes keep their snapshot). Second gap found the same hour: quick-find Go Live lives are `preview-*` override items outside schedules, and the first fix missed them — that was why scriptures stayed stale while schedule-based songs updated; the rebuild now resolves the live item from schedules or the preview override, with a renderer regression test (`themeReflection.test.ts`) locking in that a saved theme edit reaches scripture slides. Also clarified: each item type follows its own DEFAULT THEME PER ITEM TYPE dropdown — song slides follow the Songs dropdown, which was still on Jewel City Royal in the field screenshot.
+
+## 11. Dec 9 Evening Round — Theme Font Size Controls Auto-Fit (v1.12)
+Field feedback: moving the theme font-size slider (up or down) appeared to do nothing on scriptures, songs and presentations. Root cause: the Auto-Fit engine capped text at the theme size and shrank long content to whatever fits, so any slider position at or above the natural fit size changed nothing. Fix (B33), anchored on the Item 17 requirement "fit-down only from the theme max, split rather than shrink":
+- Content that fits at the theme size renders exactly at the theme size (was already true).
+- Shrink is capped at 20% below the theme size; anything that would shrink deeper now splits across slides instead (was: shrink all the way to the 30/32/36 readable floor before splitting).
+- Unsplittable leftovers (single giant line/word) still fall back to the readable minimum.
+- The fit box now measures against the theme's own margins (B28 sliders) instead of hardcoded 8%/6.5%, so margin settings affect fitting the same way SlideCanvas pads (CSS resolves padding % against box width; the measurer mirrors that).
+- Fit cache key versioned to v2 and now carries font size, min/max bounds and margins, so every theme edit re-fits instead of serving stale chunks.
+- Regression tests (themeFontControl.test.ts): theme size renders exactly when content fits; raising the theme size raises fitted sizes via splitting; the 20% shrink floor; margins change the measured box. 97/97 tests.
+Still true: per-item manual font size (EasyWorship editor) and per-item Auto-Fit Off override the theme for that item by design; imported presentation/media snapshots keep their frozen look.
