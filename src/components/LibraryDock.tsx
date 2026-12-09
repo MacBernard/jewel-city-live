@@ -13,9 +13,9 @@ import {
   Music,
   Palette,
   Plus,
+  Presentation,
   Search,
   Send,
-  Sparkles,
   Timer,
   Trash2,
   Upload,
@@ -54,7 +54,9 @@ import { ApiKeyValidationResult } from "../lib/pipeline/apiKeyValidator";
 import { ModelDownloadProgress, WhisperModelStatus } from "../lib/tauriBridge";
 import { PipelinePanel } from "./PipelinePanel";
 import { MediaLibraryView } from "./MediaLibraryView";
-import { AgenticPanel, LyricFollowMode } from "./AgenticPanel";
+import { LyricFollowMode } from "./AgenticPanel";
+import { useCopyMenu } from "./CopyMenu";
+import { PresentationPanel } from "./PresentationPanel";
 import { TranscriptHistoryPanel } from "./TranscriptHistoryPanel";
 import {
   autocompleteBibleBook,
@@ -71,7 +73,7 @@ export type DockTab =
   | "alerts"
   | "pipeline"
   | "transcripts"
-  | "agentic";
+  | "presentation";
 
 interface LibraryDockProps {
   activeTab: DockTab;
@@ -204,20 +206,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   onSetCongregationAlert,
   onSetStageNote,
   onSetStageTimer,
-  activeServiceType,
-  lyricFollowMode,
-  onLyricFollowModeChange,
-  voiceCommandsEnabled,
-  onVoiceCommandsEnabledChange,
-  voiceRequireWake,
-  onVoiceRequireWakeChange,
-  voiceCommandLog,
-  sessionTranscriptText,
-  sessionProjectedRefs,
-  sessionDetectedVerses,
   sermonArchives,
-  onSaveArchive,
-  onDeleteArchive,
   onAddItemsToSchedule,
   transcriptHistoryVersion,
 }) => {
@@ -229,6 +218,8 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   const [quickFind, setQuickFind] = useState<QuickFindState>({ ...INITIAL_QUICK_FIND_STATE });
   const [searchAllTranslations, setSearchAllTranslations] = useState(false);
   const [themeEditKind, setThemeEditKind] = useState<"scripture" | "song" | "slide" | "announcement">("scripture");
+
+  const copyMenu = useCopyMenu();
 
   const startLibraryDrag = (e: React.DragEvent, payload: DragItemPayload) => {
     const serialized = JSON.stringify(payload);
@@ -533,7 +524,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
     { id: "alerts", label: "Alerts & Stage", icon: <AlertTriangle className="h-3.5 w-3.5" /> },
     { id: "pipeline", label: "AI Pipeline", icon: <Mic className="h-3.5 w-3.5" /> },
     { id: "transcripts", label: "Transcripts", icon: <FileText className="h-3.5 w-3.5" /> },
-    { id: "agentic", label: "Agentic Studio", icon: <Sparkles className="h-3.5 w-3.5" /> },
+    { id: "presentation", label: "Presentation", icon: <Presentation className="h-3.5 w-3.5" /> },
   ];
 
   return (
@@ -1257,6 +1248,13 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                               translation,
                             })
                           }
+                          onContextMenu={(e) =>
+                            copyMenu.onContextMenu(
+                              e,
+                              v.text,
+                              `${formatReferenceLabel(selectedBook, selectedChapter, v.verse, v.verse)} (${translation})`
+                            )
+                          }
                           className={`flex w-full items-start gap-2 rounded px-2 py-1.5 text-left text-xs transition ${
                             inRange
                               ? "bg-blue-950/50 text-neutral-100 border border-blue-500/40"
@@ -1372,6 +1370,12 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                       onDoubleClick={() => onGoLiveSong(song)}
                       onDragStart={(e) =>
                         startLibraryDrag(e, { source: "library", kind: "song", songId: song.id })
+                      }
+                      onContextMenu={(e) =>
+                        copyMenu.onContextMenu(
+                          e,
+                          song.sections.map((sec) => sec.lines).join("\n\n")
+                        )
                       }
                       title="Click to preview • Double-click for Live • Drag into Schedule or Preview Monitor"
                       className={`flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2 transition active:cursor-grabbing ${
@@ -1641,8 +1645,21 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                     className="rounded border border-neutral-800 bg-neutral-950 px-1.5 py-1 text-[11px] text-neutral-200"
                   >
                     <option value="'Segoe UI', Inter, system-ui, sans-serif">Modern Sans</option>
-                    <option value="Georgia, 'Times New Roman', serif">Classic Serif</option>
-                    <option value="'Trebuchet MS', Verdana, sans-serif">Clean Sanctuary</option>
+                    <option value="'Arial Black', Arial, sans-serif">Arial Black</option>
+                    <option value="Arial, Helvetica, sans-serif">Arial</option>
+                    <option value="Calibri, 'Segoe UI', sans-serif">Calibri</option>
+                    <option value="Cambria, Georgia, serif">Cambria</option>
+                    <option value="Candara, 'Segoe UI', sans-serif">Candara</option>
+                    <option value="Constantia, Georgia, serif">Constantia</option>
+                    <option value="Corbel, 'Segoe UI', sans-serif">Corbel</option>
+                    <option value="Georgia, 'Times New Roman', serif">Classic Serif (Georgia)</option>
+                    <option value="Impact, 'Arial Black', sans-serif">Impact</option>
+                    <option value="'Segoe UI Semibold', 'Segoe UI', sans-serif">Segoe UI Semibold</option>
+                    <option value="'Segoe UI Black', 'Segoe UI', sans-serif">Segoe UI Black</option>
+                    <option value="Tahoma, Verdana, sans-serif">Tahoma</option>
+                    <option value="'Times New Roman', Times, serif">Times New Roman</option>
+                    <option value="'Trebuchet MS', Verdana, sans-serif">Clean Sanctuary (Trebuchet)</option>
+                    <option value="Verdana, Geneva, sans-serif">Verdana</option>
                   </select>
                 </label>
                 <label className="flex flex-col gap-0.5">
@@ -1880,27 +1897,16 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
         )}
 
         {/* === AGENTIC STUDIO (MODULE 3: LYRICS, VOICE, SERMON-TO-SLIDES, ARCHIVE & OBS) === */}
-        {activeTab === "agentic" && (
-          <AgenticPanel
-            geminiApiKey={pipelineSettings.geminiApiKey}
-            translation={translation}
-            activeServiceType={activeServiceType}
-            lyricFollowMode={lyricFollowMode}
-            onLyricFollowModeChange={onLyricFollowModeChange}
-            voiceCommandsEnabled={voiceCommandsEnabled}
-            onVoiceCommandsEnabledChange={onVoiceCommandsEnabledChange}
-            voiceRequireWake={voiceRequireWake}
-            onVoiceRequireWakeChange={onVoiceRequireWakeChange}
-            voiceCommandLog={voiceCommandLog}
-            sessionTranscriptText={sessionTranscriptText}
-            sessionProjectedRefs={sessionProjectedRefs}
-            sessionDetectedVerses={sessionDetectedVerses}
+        {activeTab === "presentation" && (
+          <PresentationPanel
+            media={media}
             sermonArchives={sermonArchives}
-            onSaveArchive={onSaveArchive}
-            onDeleteArchive={onDeleteArchive}
+            translation={translation}
+            geminiApiKey={pipelineSettings.geminiApiKey}
             onAddItemsToSchedule={onAddItemsToSchedule}
           />
         )}
+        {copyMenu.menu}
       </div>
     </div>
   );

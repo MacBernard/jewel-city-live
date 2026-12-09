@@ -107,6 +107,8 @@ interface SettingsAndShipModalProps {
   onRemotePinChange: (pin: string) => void;
   onOpenEasyWorshipImport: () => void;
   onLibraryMoved?: () => void;
+  /** B29: Agentic Studio lives under Settings now. */
+  agenticSection?: React.ReactNode;
 }
 
 const CHECKLIST_STORAGE = "jcl_v1_sunday_checklist";
@@ -121,6 +123,7 @@ const ACCEPTANCE_ITEMS = [
 ];
 
 export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
+  agenticSection,
   open,
   onClose,
   songs,
@@ -1254,6 +1257,16 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
               ))}
             </div>
           </section>
+        {agenticSection && (
+          <section className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-amber-300" />
+              <h3 className="text-xs font-semibold text-neutral-200">Agentic Studio</h3>
+            </div>
+            {agenticSection}
+          </section>
+        )}
+
         </div>
       </div>
     </div>

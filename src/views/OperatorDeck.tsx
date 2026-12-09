@@ -156,7 +156,7 @@ import {
 import { PipelineRunner } from "../lib/pipeline/pipelineRunner";
 import { passB2SemanticIndex } from "../lib/pipeline/passB2Semantic";
 import { TranscriptSegment } from "../lib/pipeline/transcriptionEngines";
-import { LyricFollowMode } from "../components/AgenticPanel";
+import { AgenticPanel, LyricFollowMode } from "../components/AgenticPanel";
 import { matchSungLyricSlide } from "../lib/agentic/lyricFollower";
 import { parseVoiceCommand } from "../lib/agentic/voiceCommands";
 import { SettingsAndShipModal } from "../components/SettingsAndShipModal";
@@ -4073,6 +4073,56 @@ export const OperatorDeck: React.FC = () => {
         onRevalidateKeys={handleRevalidateKeys}
         uiThemePref={uiThemePref}
         onChangeUiThemePref={handleChangeUiThemePref}
+        agenticSection={
+          <AgenticPanel
+            geminiApiKey={pipelineSettings.geminiApiKey}
+            translation={translation}
+            activeServiceType={activeSchedule?.serviceType ?? "Sunday 8:30 AM"}
+            lyricFollowMode={lyricFollowMode}
+            onLyricFollowModeChange={(m) => {
+              setLyricFollowMode(m);
+              if (m === "off") setLyricSuggestion(null);
+            }}
+            voiceCommandsEnabled={voiceCommandsEnabled}
+            onVoiceCommandsEnabledChange={setVoiceCommandsEnabled}
+            voiceRequireWake={voiceRequireWake}
+            onVoiceRequireWakeChange={setVoiceRequireWake}
+            voiceCommandLog={voiceCommandLog}
+            sessionTranscriptText={sessionTranscriptLines.join("\n")}
+            sessionProjectedRefs={sessionProjectedRefs}
+            sessionDetectedVerses={activeSchedule?.detectedVerses ?? []}
+            sermonArchives={sermonArchives}
+            onSaveArchive={(archive) => {
+              setSermonArchives((prev) => {
+                const exists = prev.some((a) => a.id === archive.id);
+                const next = exists
+                  ? prev.map((a) => (a.id === archive.id ? archive : a))
+                  : [archive, ...prev];
+                void saveCollectionItem("sermon_archives", archive, next);
+                return next;
+              });
+            }}
+            onDeleteArchive={(id) => {
+              setSermonArchives((prev) => {
+                const next = prev.filter((a) => a.id !== id);
+                void deleteCollectionItem("sermon_archives", id, next);
+                return next;
+              });
+            }}
+            onAddItemsToSchedule={(newItems) => {
+              if (!activeSchedule || newItems.length === 0) return;
+              const updated: Schedule = {
+                ...activeSchedule,
+                items: [...activeSchedule.items, ...newItems],
+                updatedAt: new Date().toISOString(),
+              };
+              persistSchedule(updated);
+              setPreviewOverrideItem(null);
+              setSelectedItemIndex(activeSchedule.items.length);
+              setPreviewSlideIndex(0);
+            }}
+          />
+        }
         onRemotePinChange={setRemotePin}
         onOpenEasyWorshipImport={() => setEwImportOpen(true)}
         onLibraryMoved={() => {
