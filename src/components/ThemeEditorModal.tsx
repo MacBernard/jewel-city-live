@@ -206,6 +206,32 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
                 <option value="bottom">Bottom</option>
               </select>
             </label>
+            <label className="flex flex-col gap-0.5">
+              <span className={label}>Title placement</span>
+              <select
+                value={rule.headingPlacement ?? "top"}
+                onChange={(e) =>
+                  updateRule({ headingPlacement: e.target.value as ThemeStyleRule["headingPlacement"] })
+                }
+                className={inputCls}
+              >
+                <option value="top">Above body</option>
+                <option value="bottom">Below body</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-0.5">
+              <span className={label}>Footer placement</span>
+              <select
+                value={rule.footerPlacement ?? "bottom"}
+                onChange={(e) =>
+                  updateRule({ footerPlacement: e.target.value as ThemeStyleRule["footerPlacement"] })
+                }
+                className={inputCls}
+              >
+                <option value="bottom">Below body</option>
+                <option value="top">Above body</option>
+              </select>
+            </label>
           </div>
 
           <div className="flex flex-wrap gap-1.5">

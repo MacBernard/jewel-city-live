@@ -448,9 +448,13 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             paddingRight: `${rule.marginXPct ?? 8}%`,
           }}
         >
-          {slide.heading && (
+          {(() => {
+            // B28 per-element placement: the heading band renders above the body by default,
+            // or below it when the theme's title placement is set to "bottom".
+            if (!slide.heading || (rule.headingPlacement ?? "top") !== "bottom") return null;
+            return (
             <div
-              className="mb-[2.2%] font-semibold tracking-wider"
+              className="mt-[2.2%] font-semibold tracking-wider"
               style={{
                 fontSize: `${computedHeadingSize}px`,
                 color: slide.accentColorOverride || rule.accentColor,
@@ -460,7 +464,29 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             >
               {slide.heading}
             </div>
-          )}
+            );
+          })()}
+
+          {/* B28 per-element placement: footer above the body when the theme sets footerPlacement to "top". */}
+          {(() => {
+            if ((rule.footerPlacement ?? "bottom") !== "top") return null;
+            const footerMode = rule.footerMode ?? "default";
+            if (footerMode === "none") return null;
+            const footerText = footerMode === "custom" ? rule.footerText?.trim() : slide.footer;
+            if (!footerText) return null;
+            return (
+              <div
+                className="mb-[3.2%] font-medium tracking-wide opacity-90"
+                style={{
+                  fontSize: `${computedFooterSize}px`,
+                  color: slide.accentColorOverride || rule.accentColor,
+                  textShadow: rule.textShadow ? "0 2px 10px rgba(0,0,0,0.65)" : undefined,
+                }}
+              >
+                {footerText}
+              </div>
+            );
+          })()}
 
           <div
             className="whitespace-pre-line leading-[1.35]"
@@ -476,6 +502,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           </div>
 
           {(() => {
+            if ((rule.footerPlacement ?? "bottom") === "top") return null;
             const footerMode = rule.footerMode ?? "default";
             if (footerMode === "none") return null;
             const footerText = footerMode === "custom" ? rule.footerText?.trim() : slide.footer;

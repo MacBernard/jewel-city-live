@@ -98,6 +98,10 @@ export interface ThemeStyleRule {
   /** Roadmap: fade duration in ms when transition is "fade" (default 220). */
   transitionMs?: number;
   verticalAlign: "top" | "center" | "bottom";
+  /** B28 per-element placement: title band above the body (default) or below it. */
+  headingPlacement?: "top" | "bottom";
+  /** B28 per-element placement: footer line below the body (default) or above it. */
+  footerPlacement?: "bottom" | "top";
   textShadow: boolean;
   uppercaseTitle?: boolean;
 }
