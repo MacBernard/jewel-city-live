@@ -55,6 +55,8 @@ import { ModelDownloadProgress, WhisperModelStatus } from "../lib/tauriBridge";
 import { PipelinePanel } from "./PipelinePanel";
 import { MediaLibraryView } from "./MediaLibraryView";
 import { LyricFollowMode } from "./AgenticPanel";
+import { ThemeEditorModal } from "./ThemeEditorModal";
+import type { SavedDeck } from "../lib/agentic/sermonToSlides";
 import { useCopyMenu } from "./CopyMenu";
 import { PresentationPanel } from "./PresentationPanel";
 import { TranscriptHistoryPanel } from "./TranscriptHistoryPanel";
@@ -147,6 +149,9 @@ interface LibraryDockProps {
   onSaveArchive: (archive: SermonArchive) => void;
   onDeleteArchive: (id: string) => void;
   onAddItemsToSchedule: (items: ScheduleItem[]) => void;
+  presentations: SavedDeck[];
+  onSavePresentation: (deck: SavedDeck) => void;
+  onDeletePresentation: (id: string) => void;
   transcriptHistoryVersion?: number;
 }
 
@@ -208,6 +213,9 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   onSetStageTimer,
   sermonArchives,
   onAddItemsToSchedule,
+  presentations,
+  onSavePresentation,
+  onDeletePresentation,
   transcriptHistoryVersion,
 }) => {
   // Scripture browser state (Mouse picker + EasyWorship Quick-Find synced to one engine)
@@ -217,7 +225,16 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   const [verseEnd, setVerseEnd] = useState(16);
   const [quickFind, setQuickFind] = useState<QuickFindState>({ ...INITIAL_QUICK_FIND_STATE });
   const [searchAllTranslations, setSearchAllTranslations] = useState(false);
-  const [themeEditKind, setThemeEditKind] = useState<"scripture" | "song" | "slide" | "announcement">("scripture");
+  const [themeModalOpen, setThemeModalOpen] = useState(false);
+  const [themeDraft, setThemeDraft] = useState<ThemeConfig | null>(null);
+  const [themeDraftKind, setThemeDraftKind] = useState<"scripture" | "song" | "slide" | "announcement">("scripture");
+
+  const openThemeEditor = () => {
+    if (!activeTheme) return;
+    setThemeDraft(JSON.parse(JSON.stringify(activeTheme)) as ThemeConfig);
+    setThemeDraftKind("scripture");
+    setThemeModalOpen(true);
+  };
 
   const copyMenu = useCopyMenu();
 
@@ -1534,177 +1551,23 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
               </div>
             </div>
 
-            {/* Right: Per-Item-Type Typography, Colour, Alignment & Background Editor */}
-            <div className="lg:col-span-7 min-w-0 lg:overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/50 p-3 space-y-2.5 text-xs">
+            {/* Right: theme management — EasyWorship-style Edit Theme modal (B30) */}
+            <div className="lg:col-span-7 min-w-0 rounded-lg border border-neutral-800 bg-neutral-900/50 p-3 space-y-2.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-blue-300">
-                  Edit: {activeTheme.name}
-                </span>
-                <div className="flex items-center gap-0.5 rounded-md bg-neutral-950 p-0.5 border border-neutral-800">
-                  {(["scripture", "song", "slide", "announcement"] as const).map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setThemeEditKind(k)}
-                      className={`rounded px-2 py-0.5 text-[10px] font-bold capitalize ${
-                        themeEditKind === k
-                          ? "bg-blue-600 text-white"
-                          : "text-neutral-400 hover:text-white"
-                      }`}
-                    >
-                      {k}
-                    </button>
-                  ))}
-                </div>
+                <span className="font-semibold text-blue-300">{activeTheme.name}</span>
+                <button
+                  type="button"
+                  onClick={openThemeEditor}
+                  className="rounded-lg border border-blue-500/50 bg-blue-950/50 px-3 py-1.5 text-[11px] font-bold text-neutral-100 hover:bg-blue-600/30"
+                >
+                  Edit Theme
+                </button>
               </div>
-
-              <div className="grid grid-cols-4 gap-2">
-                <label className="flex flex-col gap-0.5">
-                  <span className="text-[10px] text-neutral-400">BG Start</span>
-                  <input
-                    type="color"
-                    value={activeTheme.background.colorStart}
-                    onChange={(e) =>
-                      onUpdateTheme({
-                        ...activeTheme,
-                        background: { ...activeTheme.background, colorStart: e.target.value },
-                        updatedAt: new Date().toISOString(),
-                      })
-                    }
-                    className="h-7 w-full cursor-pointer rounded bg-transparent"
-                  />
-                </label>
-                <label className="flex flex-col gap-0.5">
-                  <span className="text-[10px] text-neutral-400">BG End</span>
-                  <input
-                    type="color"
-                    value={activeTheme.background.colorEnd ?? "#1B050B"}
-                    onChange={(e) =>
-                      onUpdateTheme({
-                        ...activeTheme,
-                        background: { ...activeTheme.background, colorEnd: e.target.value },
-                        updatedAt: new Date().toISOString(),
-                      })
-                    }
-                    className="h-7 w-full cursor-pointer rounded bg-transparent"
-                  />
-                </label>
-                <label className="flex flex-col gap-0.5">
-                  <span className="text-[10px] text-neutral-400 capitalize">{themeEditKind} Text</span>
-                  <input
-                    type="color"
-                    value={activeTheme[themeEditKind].textColor}
-                    onChange={(e) =>
-                      onUpdateTheme({
-                        ...activeTheme,
-                        [themeEditKind]: {
-                          ...activeTheme[themeEditKind],
-                          textColor: e.target.value,
-                        },
-                        updatedAt: new Date().toISOString(),
-                      })
-                    }
-                    className="h-7 w-full cursor-pointer rounded bg-transparent"
-                  />
-                </label>
-                <label className="flex flex-col gap-0.5">
-                  <span className="text-[10px] text-neutral-400 capitalize">{themeEditKind} Accent</span>
-                  <input
-                    type="color"
-                    value={activeTheme[themeEditKind].accentColor}
-                    onChange={(e) =>
-                      onUpdateTheme({
-                        ...activeTheme,
-                        [themeEditKind]: {
-                          ...activeTheme[themeEditKind],
-                          accentColor: e.target.value,
-                        },
-                        updatedAt: new Date().toISOString(),
-                      })
-                    }
-                    className="h-7 w-full cursor-pointer rounded bg-transparent"
-                  />
-                </label>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                <label className="flex flex-col gap-0.5">
-                  <span className="text-[10px] text-neutral-400">Font Family</span>
-                  <select
-                    value={activeTheme[themeEditKind].fontFamily}
-                    onChange={(e) =>
-                      onUpdateTheme({
-                        ...activeTheme,
-                        [themeEditKind]: {
-                          ...activeTheme[themeEditKind],
-                          fontFamily: e.target.value,
-                        },
-                        updatedAt: new Date().toISOString(),
-                      })
-                    }
-                    className="rounded border border-neutral-800 bg-neutral-950 px-1.5 py-1 text-[11px] text-neutral-200"
-                  >
-                    <option value="'Segoe UI', Inter, system-ui, sans-serif">Modern Sans</option>
-                    <option value="'Arial Black', Arial, sans-serif">Arial Black</option>
-                    <option value="Arial, Helvetica, sans-serif">Arial</option>
-                    <option value="Calibri, 'Segoe UI', sans-serif">Calibri</option>
-                    <option value="Cambria, Georgia, serif">Cambria</option>
-                    <option value="Candara, 'Segoe UI', sans-serif">Candara</option>
-                    <option value="Constantia, Georgia, serif">Constantia</option>
-                    <option value="Corbel, 'Segoe UI', sans-serif">Corbel</option>
-                    <option value="Georgia, 'Times New Roman', serif">Classic Serif (Georgia)</option>
-                    <option value="Impact, 'Arial Black', sans-serif">Impact</option>
-                    <option value="'Segoe UI Semibold', 'Segoe UI', sans-serif">Segoe UI Semibold</option>
-                    <option value="'Segoe UI Black', 'Segoe UI', sans-serif">Segoe UI Black</option>
-                    <option value="Tahoma, Verdana, sans-serif">Tahoma</option>
-                    <option value="'Times New Roman', Times, serif">Times New Roman</option>
-                    <option value="'Trebuchet MS', Verdana, sans-serif">Clean Sanctuary (Trebuchet)</option>
-                    <option value="Verdana, Geneva, sans-serif">Verdana</option>
-                  </select>
-                </label>
-                <label className="flex flex-col gap-0.5">
-                  <span className="text-[10px] text-neutral-400">Align</span>
-                  <select
-                    value={activeTheme[themeEditKind].align}
-                    onChange={(e) =>
-                      onUpdateTheme({
-                        ...activeTheme,
-                        [themeEditKind]: {
-                          ...activeTheme[themeEditKind],
-                          align: e.target.value as "left" | "center" | "right",
-                        },
-                        updatedAt: new Date().toISOString(),
-                      })
-                    }
-                    className="rounded border border-neutral-800 bg-neutral-950 px-1.5 py-1 text-[11px] text-neutral-200"
-                  >
-                    <option value="center">Center</option>
-                    <option value="left">Left</option>
-                    <option value="right">Right</option>
-                  </select>
-                </label>
-                <label className="flex flex-col gap-0.5">
-                  <span className="text-[10px] text-neutral-400">
-                    Size ({activeTheme[themeEditKind].fontSizePx}px)
-                  </span>
-                  <input
-                    type="range"
-                    min={28}
-                    max={72}
-                    value={activeTheme[themeEditKind].fontSizePx}
-                    onChange={(e) =>
-                      onUpdateTheme({
-                        ...activeTheme,
-                        [themeEditKind]: {
-                          ...activeTheme[themeEditKind],
-                          fontSizePx: Number(e.target.value),
-                        },
-                        updatedAt: new Date().toISOString(),
-                      })
-                    }
-                  />
-                </label>
-              </div>
+              <p className="text-[11px] leading-relaxed text-neutral-500">
+                The full editor opens in a popup with a live preview: fonts, sizes, alignment (left,
+                center, right, justified), position, bold, italic, underline and colours, set per
+                item type.
+              </p>
             </div>
           </div>
         )}
@@ -1904,9 +1767,25 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             translation={translation}
             geminiApiKey={pipelineSettings.geminiApiKey}
             onAddItemsToSchedule={onAddItemsToSchedule}
+            presentations={presentations}
+            onSavePresentation={onSavePresentation}
+            onDeletePresentation={onDeletePresentation}
           />
         )}
         {copyMenu.menu}
+        {themeModalOpen && themeDraft && (
+          <ThemeEditorModal
+            theme={themeDraft}
+            kind={themeDraftKind}
+            onChangeTheme={setThemeDraft}
+            onChangeKind={setThemeDraftKind}
+            onClose={() => setThemeModalOpen(false)}
+            onSave={(next) => {
+              onUpdateTheme({ ...next, updatedAt: new Date().toISOString() });
+              setThemeModalOpen(false);
+            }}
+          />
+        )}
       </div>
     </div>
   );

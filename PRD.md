@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.9 · Live AI Pipeline + Dec 8 Rounds)
+# Jewel City Presenter — Product Requirements Document (v1.10 · Live AI Pipeline + Dec 8–9 Rounds)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -171,3 +171,21 @@ The library rail currently has: Scripture, Songs, Media, Themes, Alerts & Stage,
 - **Replace it with a Presentation tab.** The software has no presentation section today. The Presentation tab is a first-class section for slide-deck content: imported PowerPoint (`.pptx`) decks (including the EasyWorship manual-follow-up presentations), Sermon-to-Slides decks produced by the agentic layer, and advert/announcement decks — each addable to the schedule and presentable with the same slide navigation, theming and view modes as songs and scriptures.
 **Acceptance:** Agentic Studio lives under Settings and opens with no feature loss; the rail shows Presentation in its place; a `.pptx` deck lands in Presentation, adds to the schedule, and projects slide by slide.
 
+
+## 9. Dec 9 Morning Round — Theme Editor & Deck Archive (v1.10)
+
+Field feedback Dec 9 ~9:55 AM WAT, after the `64bb4dd` build was installed on the booth PC (screenshot-verified: Themes tab editor, Presentation tab, Scripture Manage screen).
+
+### B30 — EasyWorship-style Theme editor: full formatting + live-preview modal (P1)
+The Themes tab inline editor was cramped and thin: no bold/italic/underline, no justified alignment, colours hard to reach, and settings had to be re-edited per item after placing it in the schedule. Benedict's ask: an EasyWorship-style "Edit Theme" popup with everything in one place and a live preview of what is being set up.
+**Shipped (Dec 9):** new `ThemeEditorModal.tsx`. Per item type (Scripture / Song / Slide / Announcement): font family (full 16-font list incl. Arial Black), size slider (28–96px), alignment Left / Center / Right / **Justified**, position Top / Middle / Bottom, **Bold / Italic / Underline** toggles, Text colour + Accent colour pickers, theme-wide Background start/end colours, Text Shadow and UPPERCASE-title toggles — with a **live sample-slide preview** rendering heading/body/footer in the active rule's exact styling (background gradient, alignment, position, weight, colour, shadow). The inline editor is replaced by an "Edit Theme" launcher; Save commits via `onUpdateTheme`. Model: `ThemeStyleRule.align` widened to include `"justify"`, new optional `italic` / `underline` flags; `SlideCanvas` applies both to slide bodies.
+
+### B31 — Presentation deck archive (P1)
+The Presentation tab only offered creation surfaces; decks disappeared once added to a schedule. Benedict: "it does not have the archive of what has been created."
+**Shipped (same round):** generated Sermon-to-Slides decks save with "Save deck to archive" into a persisted `presentations` collection (`SavedDeck`: id, name, slides, timestamps; loaded on boot alongside `sermon_archives`). A "Saved decks" card on the Presentation tab lists every saved deck (name, slide count, saved date) with **Add to schedule** (rebuilds schedule items via `sermonSlidesToScheduleItems`) and delete.
+
+### Translations — how the locked translations unlock (answered, no build needed)
+Scripture › Manage shows KJV/WEB/ASV/BBE loaded (4/18); NIV, NLT, AMP, MSG, ERV show "NEEDS API KEY"; TPT "UNAVAILABLE". Both unlock routes already exist in the app:
+1. **API.Bible key (free):** api.bible (American Bible Society) carries NIV, NLT, AMP, MSG, ERV and more behind a free non-commercial tier. Register at api.bible, enable the wanted versions in the API.Bible dashboard, then paste the key in Settings — the API.Bible key field already exists there, and the Manage cards fetch live from it.
+2. **Local JSON pack:** public-domain translations import with the JSON button (format: array of books with `chapters[][]`).
+TPT is not on the API.Bible standard catalog — publisher clearance (Broadstreet Publishing) or a church JSON pack is the only route.

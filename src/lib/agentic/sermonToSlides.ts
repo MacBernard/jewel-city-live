@@ -304,3 +304,12 @@ export function sermonSlidesToScheduleItems(
   flushSlideGroup();
   return items;
 }
+
+/** B31: a deck saved to the Presentation archive (created via Sermon-to-Slides). */
+export interface SavedDeck {
+  id: string;
+  name: string;
+  slides: GeneratedSermonSlide[];
+  createdAt: string;
+  updatedAt: string;
+}

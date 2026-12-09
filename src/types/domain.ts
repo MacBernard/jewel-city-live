@@ -65,7 +65,11 @@ export interface ThemeStyleRule {
   fontWeight: number;
   textColor: string;
   accentColor: string;
-  align: "left" | "center" | "right";
+  align: "left" | "center" | "right" | "justify";
+  /** B30: italic body text. */
+  italic?: boolean;
+  /** B30: underlined body text. */
+  underline?: boolean;
   verticalAlign: "top" | "center" | "bottom";
   textShadow: boolean;
   uppercaseTitle?: boolean;

@@ -338,6 +338,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             style={{
               fontSize: `${computedBodySize}px`,
               fontWeight: rule.fontWeight,
+              fontStyle: rule.italic ? "italic" : undefined,
+              textDecoration: rule.underline ? "underline" : undefined,
               textShadow: rule.textShadow ? "0 3px 18px rgba(0,0,0,0.75)" : undefined,
             }}
           >

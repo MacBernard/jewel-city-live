@@ -157,6 +157,7 @@ import { PipelineRunner } from "../lib/pipeline/pipelineRunner";
 import { passB2SemanticIndex } from "../lib/pipeline/passB2Semantic";
 import { TranscriptSegment } from "../lib/pipeline/transcriptionEngines";
 import { AgenticPanel, LyricFollowMode } from "../components/AgenticPanel";
+import type { SavedDeck } from "../lib/agentic/sermonToSlides";
 import { matchSungLyricSlide } from "../lib/agentic/lyricFollower";
 import { parseVoiceCommand } from "../lib/agentic/voiceCommands";
 import { SettingsAndShipModal } from "../components/SettingsAndShipModal";
@@ -300,6 +301,7 @@ export const OperatorDeck: React.FC = () => {
   const [sessionTranscriptLines, setSessionTranscriptLines] = useState<string[]>([]);
   const [sessionProjectedRefs, setSessionProjectedRefs] = useState<string[]>([]);
   const [sermonArchives, setSermonArchives] = useState<SermonArchive[]>([]);
+  const [presentations, setPresentations] = useState<SavedDeck[]>([]);
   const [transcriptHistoryVersion, setTranscriptHistoryVersion] = useState(0);
   const activeTranscriptSessionRef = useRef<{
     sessionId: string;
@@ -356,6 +358,7 @@ export const OperatorDeck: React.FC = () => {
         loadedSchedules,
         loadedMedia,
         loadedArchives,
+        loadedPresentations,
         foundDisplays,
         libInfo,
         appKeys,
@@ -365,6 +368,7 @@ export const OperatorDeck: React.FC = () => {
         loadCollection<Schedule>("schedules", DEFAULT_SCHEDULES),
         loadMediaAssets(),
         loadCollection<SermonArchive>("sermon_archives", []),
+        loadCollection<SavedDeck>("presentations", []),
         tauriListDisplays(),
         tauriLibraryGetInfo().catch(() => null),
         tauriGetAppApiKeys(),
@@ -388,6 +392,7 @@ export const OperatorDeck: React.FC = () => {
       setMedia(loadedMedia.map((m) => normalizeMediaAsset(m, activeLibPath)));
       setSermonArchives(loadedArchives);
       setDisplays(foundDisplays);
+      setPresentations(loadedPresentations);
 
       // Hydrate API keys from local AppData config.json if saved there and validate on startup
       const currentSettings = loadPipelineSettings();
@@ -445,13 +450,14 @@ export const OperatorDeck: React.FC = () => {
   }, []);
 
   const hydrateCollectionsFromDb = useCallback(async () => {
-    const [loadedSongs, loadedThemes, loadedSchedules, loadedMedia, loadedArchives, libInfo] =
+    const [loadedSongs, loadedThemes, loadedSchedules, loadedMedia, loadedArchives, loadedPresentations, libInfo] =
       await Promise.all([
         loadCollection<Song>("songs", DEFAULT_SONGS),
         loadCollection<ThemeConfig>("themes", DEFAULT_THEMES),
         loadCollection<Schedule>("schedules", DEFAULT_SCHEDULES),
         loadMediaAssets(),
         loadCollection<SermonArchive>("sermon_archives", []),
+        loadCollection<SavedDeck>("presentations", []),
         tauriLibraryGetInfo().catch(() => null),
       ]);
 
@@ -473,6 +479,7 @@ export const OperatorDeck: React.FC = () => {
     }
     setMedia(loadedMedia.map((m) => normalizeMediaAsset(m, activeLibPath)));
     setSermonArchives(loadedArchives);
+    setPresentations(loadedPresentations);
   }, []);
 
   const activeSchedule = useMemo(
@@ -3057,6 +3064,23 @@ export const OperatorDeck: React.FC = () => {
                     setSermonArchives((prev) => {
                       const next = prev.filter((a) => a.id !== id);
                       void deleteCollectionItem("sermon_archives", id, next);
+                      return next;
+                    });
+                  }}
+                  presentations={presentations}
+                  onSavePresentation={(deck) => {
+                    setPresentations((prev) => {
+                      const next = prev.some((d) => d.id === deck.id)
+                        ? prev.map((d) => (d.id === deck.id ? deck : d))
+                        : [deck, ...prev];
+                      void saveCollectionItem("presentations", deck, next);
+                      return next;
+                    });
+                  }}
+                  onDeletePresentation={(id) => {
+                    setPresentations((prev) => {
+                      const next = prev.filter((d) => d.id !== id);
+                      void deleteCollectionItem("presentations", id, next);
                       return next;
                     });
                   }}
