@@ -202,6 +202,9 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
   const [songCopyright, setSongCopyright] = useState("");
   const [songSections, setSongSections] = useState<SongSection[]>([]);
   const [saveSongToLibraryFlag, setSaveSongToLibraryFlag] = useState(true);
+  // Roadmap P1: song audio & split tracks
+  const [songAudioIds, setSongAudioIds] = useState<string[]>([]);
+  const [songAudioBalance, setSongAudioBalance] = useState(0);
 
   // Scripture editor state
   const [book, setBook] = useState("John");
@@ -270,6 +273,8 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                 { id: `sec-${crypto.randomUUID()}`, label: "Verse 1", lines: "" },
               ];
         setSongSections(initialSections);
+        setSongAudioIds(master?.audio?.map((t) => t.src) ?? []);
+        setSongAudioBalance(typeof master?.audioBalance === "number" ? master.audioBalance : 0);
         setSaveSongToLibraryFlag(false); // Non-destructive by default when editing schedule item!
       } else if (editingItem.kind === "scripture" && editingItem.scriptureRef) {
         const r = editingItem.scriptureRef;
@@ -802,6 +807,15 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
           tags: existingMaster?.tags ?? [],
           themeId: themeId || undefined,
           sections: cleanedSections,
+          audio:
+            songAudioIds.length > 0
+              ? songAudioIds.slice(0, 2).map((src, i) => ({
+                  id: `song-audio-${i}`,
+                  name: src.split("/").pop() || `Track ${i + 1}`,
+                  src,
+                }))
+              : undefined,
+          audioBalance: songAudioIds.length === 2 ? songAudioBalance : undefined,
           updatedAt: new Date().toISOString(),
         };
         onSaveSongToLibrary(songObj);
@@ -1299,6 +1313,30 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                             </button>
                           </div>
                         </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] text-neutral-400">Auto-advance:</span>
+                          <input
+                            type="number"
+                            min={1}
+                            step={1}
+                            value={songSections[safePreviewIdx].autoAdvanceSec ?? ""}
+                            placeholder="off"
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              const v = raw === "" ? undefined : Math.max(1, Number(raw) || 0) || undefined;
+                              setSongSections((prev) =>
+                                prev.map((sec, idx) =>
+                                  idx === safePreviewIdx ? { ...sec, autoAdvanceSec: v } : sec
+                                )
+                              );
+                            }}
+                            title="Seconds before this section auto-advances to the next slide"
+                            className="w-14 rounded border border-neutral-700 bg-neutral-900 px-1.5 py-1 text-[11px] text-white"
+                          />
+                          <span className="text-[10px] text-neutral-500">
+                            sec, blank = off
+                          </span>
+                        </div>
                         <textarea
                           rows={5}
                           value={songSections[safePreviewIdx].lines}
@@ -1315,6 +1353,87 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                       </div>
                     )}
                   </div>
+                </div>
+              )}
+
+              {/* Roadmap P1: Song Audio & Split Tracks */}
+              {effectiveMode === "song" && (
+                <div className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-blue-300">
+                      Song Audio &amp; Split Tracks
+                    </span>
+                    <span className="text-[10px] text-neutral-500">
+                      Track 1 = instruments (left) · Track 2 = vocals (right)
+                    </span>
+                  </div>
+                  {(() => {
+                    const audioAssets = media.filter((m) => m.kind === "audio");
+                    if (audioAssets.length === 0) {
+                      return (
+                        <p className="text-[10px] text-neutral-500">
+                          No audio files in the Media library yet — import backing tracks in the
+                          Media tab to attach them here.
+                        </p>
+                      );
+                    }
+                    return (
+                      <div className="max-h-36 space-y-1 overflow-y-auto pr-1">
+                        {audioAssets.map((asset) => {
+                          const idx = songAudioIds.indexOf(asset.src);
+                          const attached = idx >= 0;
+                          return (
+                            <button
+                              key={asset.id}
+                              type="button"
+                              onClick={() =>
+                                setSongAudioIds((prev) => {
+                                  if (prev.includes(asset.src)) {
+                                    return prev.filter((src) => src !== asset.src);
+                                  }
+                                  if (prev.length >= 2) return prev;
+                                  return [...prev, asset.src];
+                                })
+                              }
+                              className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1 text-left text-[11px] transition ${
+                                attached
+                                  ? "border-blue-500/60 bg-blue-600/10 text-blue-200"
+                                  : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-neutral-600"
+                              }`}
+                            >
+                              <span className="truncate">
+                                {attached ? `Track ${idx + 1}: ` : ""}
+                                {asset.name}
+                              </span>
+                              <span className="shrink-0 text-[10px] text-neutral-500">
+                                {attached ? "attached" : songAudioIds.length >= 2 ? "full" : "attach"}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+                  {songAudioIds.length === 2 && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] text-neutral-400">Balance:</span>
+                      <span className="text-[10px] text-neutral-500">instr</span>
+                      <input
+                        type="range"
+                        min={-100}
+                        max={100}
+                        step={5}
+                        value={Math.round(songAudioBalance * 100)}
+                        onChange={(e) => setSongAudioBalance(Number(e.target.value) / 100)}
+                        title="Split-track balance: instruments vs vocals"
+                        className="h-1 min-w-[120px] flex-1 cursor-pointer appearance-none rounded-full bg-neutral-700 accent-blue-500"
+                      />
+                      <span className="text-[10px] text-neutral-500">vocals</span>
+                      <span className="w-10 text-right text-[10px] tabular-nums text-neutral-400">
+                        {Math.round(songAudioBalance * 100)}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
 

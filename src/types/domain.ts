@@ -22,6 +22,16 @@ export interface SongSection {
   lines: string;
   /** Optional per-section EasyWorship visual override (font, size, colour, alignment, background). */
   styleOverride?: SlideStyleOverride;
+  /** Roadmap P1 song audio: auto-advance to the next slide after N seconds on this section. */
+  autoAdvanceSec?: number;
+}
+
+/** Roadmap P1: an audio file attached to a song. Up to two tracks form an L/R split. */
+export interface SongAudioTrack {
+  id: string;
+  name: string;
+  /** Library-relative path of the audio file (resolved like media src). */
+  src: string;
 }
 
 export interface Song {
@@ -33,6 +43,10 @@ export interface Song {
   tags: string[];
   themeId?: string;
   sections: SongSection[];
+  /** Roadmap P1: attached audio tracks (1 = plain backing, 2 = split tracks). */
+  audio?: SongAudioTrack[];
+  /** Roadmap P1 split-track balance: -1 instruments only (left) to +1 vocals only (right); 0 centred. */
+  audioBalance?: number;
   updatedAt: string;
 }
 
@@ -196,6 +210,10 @@ export interface RenderedSlide {
   mediaPosterSrc?: string;
   theme: ThemeConfig;
   scriptureRef?: ScriptureRef;
+  /** Roadmap P1: backing audio for song slides (split-track aware). */
+  songAudio?: { srcs: string[]; balance: number };
+  /** Roadmap P1: auto-advance to the next live slide after N seconds (song sections). */
+  autoAdvanceSec?: number;
   textColorOverride?: string;
   accentColorOverride?: string;
   /** Item 17: Precomputed auto-fit font size (1080p reference px) cached at preview time. */

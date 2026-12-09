@@ -302,6 +302,14 @@ export function buildSongSlides(
   const resolution = overrides?.resolution ?? DEFAULT_OUTPUT_RESOLUTION;
   const itemManualFont = Boolean(overrides?.itemStyleOverride?.fontSizePx);
 
+  const songAudio =
+    song.audio && song.audio.length > 0
+      ? {
+          srcs: song.audio.map((t) => t.src),
+          balance: typeof song.audioBalance === "number" ? Math.max(-1, Math.min(1, song.audioBalance)) : 0,
+        }
+      : undefined;
+
   return song.sections.flatMap((section, idx): RenderedSlide[] => {
     const resolvedTheme = applyStyleOverridesToTheme(
       theme,
@@ -333,6 +341,8 @@ export function buildSongSlides(
           heading: undefined,
           body: section.lines,
           footer,
+          songAudio,
+          autoAdvanceSec: section.autoAdvanceSec,
           theme: resolvedTheme,
           textColorOverride,
           accentColorOverride,
@@ -365,6 +375,8 @@ export function buildSongSlides(
         fittedFontSizePx: chunk.referenceFontSizePx,
         autoFitApplied: true,
         footer,
+        songAudio,
+        autoAdvanceSec: section.autoAdvanceSec,
         theme: resolvedTheme,
         textColorOverride,
         accentColorOverride,

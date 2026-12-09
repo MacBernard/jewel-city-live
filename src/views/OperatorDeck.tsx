@@ -78,19 +78,6 @@ import { bibleStore } from "../lib/bibleStore";
 import { formatReferenceLabel, parseScriptureReference } from "../lib/bibleParser";
 import { presentationBus } from "../lib/eventBus";
 
-// Roadmap P1: live media transport. The output window reports playback state over
-// the bus; the console publishes play/pause/seek/loop commands back to it.
-const [liveMediaState, setLiveMediaState] = useState<MediaTransportState | null>(null);
-const publishMediaControl = useCallback((cmd: MediaTransportCommand) => {
-  presentationBus.publish({ type: "MEDIA_CONTROL", payload: cmd });
-}, []);
-useEffect(
-  () =>
-    presentationBus.subscribe((event) => {
-      if (event.type === "MEDIA_STATE") setLiveMediaState(event.payload);
-    }),
-  []
-);
 import {
   buildScriptureSlides,
   buildSongSlides,
@@ -590,6 +577,34 @@ export const OperatorDeck: React.FC = () => {
   const previewSlide = previewSlides[previewSlideIndex] ?? previewSlides[0] ?? null;
   const liveSlide = liveSlides[liveSlideIndex] ?? null;
   const nextLiveSlide = liveSlides[liveSlideIndex + 1] ?? null;
+
+  // Roadmap P1: live media transport. The output window reports playback state over
+  // the bus; the console publishes play/pause/seek/loop commands back to it.
+  const [liveMediaState, setLiveMediaState] = useState<MediaTransportState | null>(null);
+  const publishMediaControl = useCallback((cmd: MediaTransportCommand) => {
+    presentationBus.publish({ type: "MEDIA_CONTROL", payload: cmd });
+  }, []);
+  useEffect(
+    () =>
+      presentationBus.subscribe((event) => {
+        if (event.type === "MEDIA_STATE") setLiveMediaState(event.payload);
+      }),
+    []
+  );
+
+  // Roadmap P1: song section auto-advance. A song section with an auto-advance
+  // value moves to the next live slide after N seconds of being live.
+  const currentLiveSlideId = liveSlides[liveSlideIndex]?.id;
+  const currentAutoAdvanceSec = liveSlides[liveSlideIndex]?.autoAdvanceSec;
+  const liveSlidesCount = liveSlides.length;
+  useEffect(() => {
+    if (outputMode !== "live") return;
+    if (!currentAutoAdvanceSec || currentAutoAdvanceSec <= 0) return;
+    const timer = window.setTimeout(() => {
+      if (liveSlideIndex + 1 < liveSlidesCount) setLiveSlideIndex(liveSlideIndex + 1);
+    }, currentAutoAdvanceSec * 1000);
+    return () => window.clearTimeout(timer);
+  }, [outputMode, liveSlideIndex, currentLiveSlideId, currentAutoAdvanceSec, liveSlidesCount]);
 
   const livePresentationState: LivePresentationState = useMemo(
     () => ({

@@ -135,6 +135,25 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   // preview overlay can offer play/pause/seek/loop, and expose the element so
   // the Main Output window can be driven from the console over the event bus.
   const mediaElRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
+  const songAudioElsRef = useRef<(HTMLAudioElement | null)[]>([]);
+
+  // Roadmap P1 split tracks: track 0 (instruments, "L") and track 1 (vocals, "R")
+  // crossfade by volume with the song's balance (-1 instruments only … +1 vocals only).
+  React.useEffect(() => {
+    const els = songAudioElsRef.current.filter(Boolean) as HTMLAudioElement[];
+    if (els.length === 0) return;
+    const b = Math.max(-1, Math.min(1, slide?.songAudio?.balance ?? 0));
+    els.forEach((el, i) => {
+      if (!el) return;
+      el.volume = els.length === 2 ? (i === 0 ? 0.5 * (1 - b) : 0.5 * (1 + b)) : 1;
+    });
+  }, [slide?.songAudio?.balance, slide?.id, slide?.songAudio?.srcs.length]);
+
+  const eachMediaEl = (fn: (el: HTMLAudioElement | HTMLVideoElement) => void) => {
+    [mediaElRef.current, ...songAudioElsRef.current].forEach((el) => {
+      if (el) fn(el as HTMLAudioElement | HTMLVideoElement);
+    });
+  };
   const [mediaState, setMediaState] = useState<MediaTransportState | null>(null);
   const bindMediaElement = React.useCallback(
     (el: HTMLVideoElement | HTMLAudioElement | null) => {
@@ -163,10 +182,13 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   );
 
   const toggleMediaPlay = () => {
-    const el = mediaElRef.current;
-    if (!el) return;
-    if (el.paused) void el.play().catch(() => {});
-    else el.pause();
+    let acted = false;
+    eachMediaEl((el) => {
+      acted = true;
+      if (el.paused) void el.play().catch(() => {});
+      else el.pause();
+    });
+    if (!acted && mediaElRef.current) return;
   };
   const computedFooterSize = Math.max(8, Math.round(rule.fontSizePx * 0.44 * scaleFactor));
 
@@ -337,6 +359,25 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         );
       })()}
 
+      {/* Roadmap P1: song backing audio (split tracks) for live song slides */}
+      {mode === "live" &&
+        slide?.songAudio &&
+        slide.songAudio.srcs.length > 0 &&
+        (scale === "fullscreen" || showTransport) &&
+        slide.songAudio.srcs.slice(0, 2).map((src, i) => (
+          <audio
+            key={`${slide.id}-song-audio-${i}`}
+            ref={(el) => {
+              songAudioElsRef.current[i] = el;
+              if (i === 0) bindMediaElement(el);
+            }}
+            src={src}
+            autoPlay={scale === "fullscreen"}
+            loop
+            className="hidden"
+          />
+        ))}
+
       {/* Roadmap P1: media transport overlay (Preview only) */}
       {showTransport &&
         mediaState &&
@@ -344,20 +385,18 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           <MediaTransport
             state={mediaState}
             onTogglePlay={toggleMediaPlay}
-            onSeek={(t) => {
-              if (mediaElRef.current) mediaElRef.current.currentTime = t;
-            }}
-            onToggleLoop={() => {
-              const el = mediaElRef.current;
-              if (el) el.loop = !el.loop;
-            }}
-            onRestart={() => {
-              const el = mediaElRef.current;
-              if (el) {
+            onSeek={(t) => eachMediaEl((el) => (el.currentTime = t))}
+            onToggleLoop={() =>
+              eachMediaEl((el) => {
+                el.loop = !el.loop;
+              })
+            }
+            onRestart={() =>
+              eachMediaEl((el) => {
                 el.currentTime = 0;
                 void el.play().catch(() => {});
-              }
-            }}
+              })
+            }
           />
         )}
 
