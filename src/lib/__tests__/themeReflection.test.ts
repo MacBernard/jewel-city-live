@@ -5,13 +5,13 @@ import type { ScheduleItem, ThemeAssignments, ThemeConfig } from "../../types/do
 
 // Regression for Benedict's Dec 9 field report: a saved theme edit must reach
 // scripture slides immediately (songs were reported working, scriptures not).
-const sanctuaryVariant = (scriptureFontSize: number, bold: boolean): ThemeConfig => {
+const sanctuaryVariant = (scriptureFontSize: number, italic: boolean): ThemeConfig => {
   const clone = JSON.parse(JSON.stringify(JEWEL_CITY_ROYAL_THEME)) as ThemeConfig;
   return {
     ...clone,
     id: "theme-sanctuary",
     name: "Sanctuary Midnight & Gold",
-    scripture: { ...clone.scripture, fontSizePx: scriptureFontSize, bold },
+    scripture: { ...clone.scripture, fontSizePx: scriptureFontSize, italic },
   };
 };
 
@@ -41,7 +41,7 @@ describe("saved theme edits reach scripture slides", () => {
     );
     expect(before.length).toBeGreaterThan(0);
     expect(before[0].theme.scripture.fontSizePx).toBe(48);
-    expect(before[0].theme.scripture.bold).toBeFalsy();
+    expect(before[0].theme.scripture.italic).toBeFalsy();
 
     // Benedict saves the theme with a new scripture size and weight
     const after = renderScheduleItemSlides(
@@ -53,6 +53,6 @@ describe("saved theme edits reach scripture slides", () => {
       null
     );
     expect(after[0].theme.scripture.fontSizePx).toBe(84);
-    expect(after[0].theme.scripture.bold).toBe(true);
+    expect(after[0].theme.scripture.italic).toBe(true);
   });
 });
