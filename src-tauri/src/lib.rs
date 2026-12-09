@@ -628,6 +628,7 @@ pub fn run() {
     tauri::Builder::default()
         // Dec 7 hardening #1: Single-instance Windows named mutex guard.
         // Launching a second copy focuses the existing window instead of opening a duplicate mic pipeline.
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(main_win) = app.get_webview_window("main") {
                 let _ = main_win.unminimize();

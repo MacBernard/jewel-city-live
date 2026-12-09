@@ -447,6 +447,23 @@ export function renderScheduleItemSlides(
     });
   }
 
+  // B23: WEB tab items — a saved YouTube/web link projected as an embedded feed slide.
+  if (item.kind === "media" && item.webUrl && !item.mediaId) {
+    const baseTheme = pickTheme("media", item.themeId);
+    const theme = applyStyleOverridesToTheme(baseTheme, "media", item.styleOverride);
+    return [
+      {
+        id: `web-${item.id}`,
+        kind: "media",
+        label: item.title,
+        body: "",
+        mediaSrc: item.webUrl,
+        mediaKind: "feed",
+        theme,
+      },
+    ];
+  }
+
   if (item.kind === "media" && item.mediaId) {
     const asset = media.find((m) => m.id === item.mediaId);
     const baseTheme = pickTheme("media", item.themeId);

@@ -161,6 +161,8 @@ export interface ScheduleItem {
     styleOverride?: SlideStyleOverride;
   }[];
   mediaId?: string;
+  /** B23 WEB tab: a live web page / YouTube link projected as an embedded feed slide. */
+  webUrl?: string;
   themeId?: string;
   autoLoopSeconds?: number;
 }

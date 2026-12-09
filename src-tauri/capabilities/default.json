@@ -5,6 +5,7 @@
   "windows": ["main", "main-output", "stage-display", "obs-overlay"],
   "permissions": [
     "core:default",
+    "opener:default",
     "core:window:allow-create",
     "core:window:allow-close",
     "core:window:allow-destroy",

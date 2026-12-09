@@ -50,6 +50,8 @@ import { CANONICAL_BOOKS, formatReferenceLabel, parseScriptureReference } from "
 import { passB2SemanticIndex } from "../lib/pipeline/passB2Semantic";
 import { AudioSignalTelemetry } from "../lib/pipeline/audioCapture";
 import { PipelineSettings, WhisperModelId } from "../lib/pipeline/pipelineSettings";
+import { WebTabView } from "./WebTabView";
+import { WebLink } from "../lib/webLinks";
 import { ApiKeyValidationResult } from "../lib/pipeline/apiKeyValidator";
 import { ModelDownloadProgress, WhisperModelStatus } from "../lib/tauriBridge";
 import { PipelinePanel } from "./PipelinePanel";
@@ -71,6 +73,7 @@ export type DockTab =
   | "scripture"
   | "songs"
   | "media"
+  | "web"
   | "themes"
   | "alerts"
   | "pipeline"
@@ -78,6 +81,12 @@ export type DockTab =
   | "presentation";
 
 interface LibraryDockProps {
+  // B23 WEB tab
+  webLinks: WebLink[];
+  onSaveWebLink: (link: WebLink) => void;
+  onDeleteWebLink: (id: string) => void;
+  onAddWebToSchedule: (link: { name: string; url: string }) => void;
+  onOpenWebInBrowser: (url: string) => void;
   activeTab: DockTab;
   onTabChange: (tab: DockTab) => void;
   kjvReady: boolean;
@@ -157,6 +166,11 @@ interface LibraryDockProps {
 
 export const LibraryDock: React.FC<LibraryDockProps> = ({
   activeTab,
+  webLinks,
+  onSaveWebLink,
+  onDeleteWebLink,
+  onAddWebToSchedule,
+  onOpenWebInBrowser,
   onTabChange,
   kjvReady,
   translation,
@@ -537,6 +551,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
     { id: "scripture", label: "Scripture", icon: <BookOpen className="h-3.5 w-3.5" /> },
     { id: "songs", label: `Songs (${songs.length})`, icon: <Music className="h-3.5 w-3.5" /> },
     { id: "media", label: `Media (${media.length})`, icon: <ImageIcon className="h-3.5 w-3.5" /> },
+    { id: "web", label: "Web", icon: <Globe className="h-3.5 w-3.5" /> },
     { id: "themes", label: "Themes", icon: <Palette className="h-3.5 w-3.5" /> },
     { id: "alerts", label: "Alerts & Stage", icon: <AlertTriangle className="h-3.5 w-3.5" /> },
     { id: "pipeline", label: "AI Pipeline", icon: <Mic className="h-3.5 w-3.5" /> },
@@ -1463,6 +1478,15 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
         )}
 
         {/* === MEDIA TAB (Virtualized, Lazy-Loaded, Categorized + Feeds + Re-index) === */}
+        {activeTab === "web" && (
+          <WebTabView
+            links={webLinks}
+            onSaveLink={onSaveWebLink}
+            onDeleteLink={onDeleteWebLink}
+            onAddToSchedule={onAddWebToSchedule}
+            onOpenInBrowser={onOpenWebInBrowser}
+          />
+        )}
         {activeTab === "media" && (
           <MediaLibraryView
             media={media}

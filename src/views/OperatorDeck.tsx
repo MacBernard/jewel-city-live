@@ -184,6 +184,11 @@ import {
   markOnboardingDone,
 } from "../components/OnboardingTour";
 import {
+  WebLink,
+  loadWebLinks,
+  saveWebLinks,
+} from "../lib/webLinks";
+import {
   ChurchBackupBundle,
   loadRemotePin,
   verifyRemoteCommandPin,
@@ -2096,6 +2101,28 @@ export const OperatorDeck: React.FC = () => {
     setPreviewSlideIndex(0);
   };
 
+  // B23 WEB tab: saved YouTube / web links that project as embedded feeds.
+  const [webLinks, setWebLinks] = useState<WebLink[]>(() => loadWebLinks());
+  const persistWebLinks = useCallback((next: WebLink[]) => {
+    setWebLinks(next);
+    saveWebLinks(next);
+  }, []);
+  const handleSaveWebLink = useCallback(
+    (link: WebLink) => persistWebLinks([...webLinks, link]),
+    [webLinks, persistWebLinks]
+  );
+  const handleAddWebToSchedule = useCallback(
+    (link: { name: string; url: string }) => {
+      appendItemToSchedule({
+        id: `item-${crypto.randomUUID()}`,
+        kind: "media",
+        title: link.name,
+        webUrl: link.url,
+      });
+    },
+    [appendItemToSchedule]
+  );
+
   const removeScheduleItem = (index: number) => {
     if (!activeSchedule) return;
     const nextItems = activeSchedule.items.filter((_, idx) => idx !== index);
@@ -3206,6 +3233,15 @@ export const OperatorDeck: React.FC = () => {
                       mediaId: asset.id,
                     })
                   }
+                  webLinks={webLinks}
+                  onSaveWebLink={handleSaveWebLink}
+                  onDeleteWebLink={(id) => persistWebLinks(webLinks.filter((l) => l.id !== id))}
+                  onAddWebToSchedule={handleAddWebToSchedule}
+                  onOpenWebInBrowser={(url) => {
+                    void import("@tauri-apps/plugin-opener")
+                      .then(({ openUrl }) => openUrl(url))
+                      .catch(() => window.open(url, "_blank"));
+                  }}
                   onSelectDefaultTheme={(id) => {
                     const next = themes.map((t) => ({ ...t, isDefault: t.id === id }));
                     setThemes(next);
