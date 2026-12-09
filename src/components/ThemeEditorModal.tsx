@@ -246,6 +246,88 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
             </button>
           </div>
 
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex flex-col gap-0.5">
+              <span className={label}>Footer</span>
+              <select
+                value={rule.footerMode ?? "default"}
+                onChange={(e) =>
+                  updateRule({ footerMode: e.target.value as ThemeStyleRule["footerMode"] })
+                }
+                className={inputCls}
+              >
+                <option value="default">Default (each item's own line)</option>
+                <option value="none">No footer</option>
+                <option value="custom">Custom text</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-0.5">
+              <span className={label}>
+                {(rule.footerMode ?? "default") === "custom" ? "Footer Text" : "Footer Text (custom only)"}
+              </span>
+              <input
+                value={rule.footerText ?? ""}
+                onChange={(e) => updateRule({ footerText: e.target.value })}
+                placeholder={
+                  (rule.footerMode ?? "default") === "custom"
+                    ? "Shown at the bottom of every slide"
+                    : "Only used when Footer is Custom"
+                }
+                disabled={(rule.footerMode ?? "default") !== "custom"}
+                className={inputCls}
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <label className="flex flex-col gap-0.5">
+              <span className={label}>Margin Top ({rule.marginTopPct ?? 6.5}%)</span>
+              <input
+                type="range"
+                min={0}
+                max={15}
+                step={0.5}
+                value={rule.marginTopPct ?? 6.5}
+                onChange={(e) => updateRule({ marginTopPct: Number(e.target.value) })}
+              />
+            </label>
+            <label className="flex flex-col gap-0.5">
+              <span className={label}>Margin Bottom ({rule.marginBottomPct ?? 6.5}%)</span>
+              <input
+                type="range"
+                min={0}
+                max={15}
+                step={0.5}
+                value={rule.marginBottomPct ?? 6.5}
+                onChange={(e) => updateRule({ marginBottomPct: Number(e.target.value) })}
+              />
+            </label>
+            <label className="flex flex-col gap-0.5">
+              <span className={label}>Side Margins ({rule.marginXPct ?? 8}%)</span>
+              <input
+                type="range"
+                min={0}
+                max={18}
+                step={0.5}
+                value={rule.marginXPct ?? 8}
+                onChange={(e) => updateRule({ marginXPct: Number(e.target.value) })}
+              />
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => updateRule({ autoFit: rule.autoFit === false })}
+              className={toggle(rule.autoFit !== false)}
+            >
+              Auto-Resize to Fit
+            </button>
+            <span className="text-[10px] leading-tight text-neutral-500">
+              On: long slides shrink to fit, short ones grow to fill. Off: fixed font size.
+            </span>
+          </div>
+
           <div className="flex items-center justify-end gap-2 pt-1">
             <button
               type="button"
@@ -274,9 +356,13 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
             style={{ background: previewBg }}
           >
             <div
-              className="absolute inset-0 flex flex-col px-[8%] py-[7%]"
+              className="absolute inset-0 flex flex-col"
               style={{
                 justifyContent: previewJustify,
+                paddingTop: `${rule.marginTopPct ?? 6.5}%`,
+                paddingBottom: `${rule.marginBottomPct ?? 6.5}%`,
+                paddingLeft: `${rule.marginXPct ?? 8}%`,
+                paddingRight: `${rule.marginXPct ?? 8}%`,
                 textAlign: rule.align === "justify" ? "justify" : rule.align,
                 fontFamily: rule.fontFamily,
                 color: rule.textColor,
@@ -306,12 +392,24 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
                 For what shall it profit a man, if he shall gain the whole world, and lose his own
                 soul?
               </div>
-              <div
-                className="mt-1 font-medium opacity-90"
-                style={{ fontSize: Math.max(6, Math.round(22 * scale)), color: rule.accentColor }}
-              >
-                Jewel City Presenter
-              </div>
+              {(() => {
+                const fm = rule.footerMode ?? "default";
+                const ftxt =
+                  fm === "custom"
+                    ? rule.footerText?.trim() || "Custom footer"
+                    : fm === "none"
+                    ? ""
+                    : "Mark 8:36 (KJV)";
+                if (!ftxt) return null;
+                return (
+                  <div
+                    className="mt-1 font-medium opacity-90"
+                    style={{ fontSize: Math.max(6, Math.round(22 * scale)), color: rule.accentColor }}
+                  >
+                    {ftxt}
+                  </div>
+                );
+              })()}
             </div>
           </div>
           <p className="text-[10px] leading-relaxed text-neutral-500">

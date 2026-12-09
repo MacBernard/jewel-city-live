@@ -70,6 +70,15 @@ export interface ThemeStyleRule {
   italic?: boolean;
   /** B30: underlined body text. */
   underline?: boolean;
+  /** B28: slide content margins as a percentage of the slide box (defaults: 6.5 top/bottom, 8 sides). */
+  marginTopPct?: number;
+  marginBottomPct?: number;
+  marginXPct?: number;
+  /** B28: footer control — "default" keeps each item's own footer line, "none" hides it, "custom" replaces it. */
+  footerMode?: "default" | "none" | "custom";
+  footerText?: string;
+  /** B28: EasyWorship-style auto-resize — shrink long content to fit, grow short content to fill. Off = fixed size. */
+  autoFit?: boolean;
   verticalAlign: "top" | "center" | "bottom";
   textShadow: boolean;
   uppercaseTitle?: boolean;

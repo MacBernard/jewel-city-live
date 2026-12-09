@@ -311,7 +311,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                   id: `s-${crypto.randomUUID()}`,
                   heading: editingItem.title,
                   body: "",
-                  footer: "Jewel City Church Gombe",
+                  footer: "",
                 },
               ];
         setCustomSlides(slides);
@@ -370,7 +370,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
           id: `s-${crypto.randomUUID()}`,
           heading: "ANNOUNCEMENT",
           body: "Type your slide message here.\nHighlight words to apply Bold, Underline, Colour, or Size.",
-          footer: "Jewel City Church Gombe",
+          footer: "",
         },
       ]);
     } else if (mode === "presentation") {
@@ -381,7 +381,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
           id: `s-${crypto.randomUUID()}`,
           heading: "WELCOME TO JEWEL CITY CHURCH",
           body: "Slide 1 — Add slides below or import images / PowerPoint (.pptx)",
-          footer: "Jewel City Church Gombe",
+          footer: "",
         },
       ]);
     } else if (mode === "media") {
@@ -1476,7 +1476,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                             id: `s-${crypto.randomUUID()}`,
                             heading: `SLIDE ${customSlides.length + 1}`,
                             body: "",
-                            footer: "Jewel City Church Gombe",
+                            footer: "",
                           };
                           setCustomSlides((prev) => [...prev, next]);
                           setActiveSlideIdx(customSlides.length);

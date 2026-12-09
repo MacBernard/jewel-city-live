@@ -95,13 +95,13 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
 
   const textAlign = rule.align;
 
-  // Item 17: Use preview-cached Auto-Fit font size & balanced arrangement when available (zero reflow flash)
+  // Item 17 / B28: Auto-Fit. Theme toggle: OFF pins the body to the theme's fixed size;
+  // ON shrinks long content to fit AND grows short content toward filling the slide.
+  const autoFitOn = rule.autoFit !== false;
   const displayBody = slide?.arrangedBody ?? slide?.body ?? "";
   const bodyLength = displayBody ? stripRichMarkup(displayBody).length : 0;
-  const lengthAdjustment =
-    slide?.autoFitApplied && slide.fittedFontSizePx
-      ? 1
-      : slide?.kind === "scripture"
+  const shrinkFactor =
+    slide?.kind === "scripture"
       ? bodyLength > 260
         ? 0.78
         : bodyLength > 180
@@ -110,10 +110,15 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       : bodyLength > 220
       ? 0.84
       : 1;
-
+  const growFactor = bodyLength < 70 ? 1.3 : bodyLength < 130 ? 1.15 : 1;
+  const growCeiling = rule.maxFontSizePx ?? Math.round(rule.fontSizePx * 1.35);
   const baseBodyRefPx =
-    slide?.autoFitApplied && slide.fittedFontSizePx ? slide.fittedFontSizePx : rule.fontSizePx;
-  const computedBodySize = Math.max(9, Math.round(baseBodyRefPx * scaleFactor * lengthAdjustment));
+    slide?.autoFitApplied && slide.fittedFontSizePx
+      ? slide.fittedFontSizePx
+      : rule.fontSizePx * shrinkFactor * growFactor;
+  const computedBodySize = autoFitOn
+    ? Math.max(9, Math.min(growCeiling, Math.round(baseBodyRefPx * scaleFactor)))
+    : Math.max(9, Math.round(rule.fontSizePx * scaleFactor));
   const computedHeadingSize = Math.max(10, Math.round(rule.fontSizePx * 0.62 * scaleFactor));
   const computedFooterSize = Math.max(8, Math.round(rule.fontSizePx * 0.44 * scaleFactor));
 
@@ -311,12 +316,16 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       {mode === "live" && slide && slide.kind !== "media" && (
         <div
           key={slide.id}
-          className="slide-fade relative z-10 flex h-full w-full flex-col px-[8%] py-[6.5%]"
+          className="slide-fade relative z-10 flex h-full w-full flex-col"
           style={{
             justifyContent,
             textAlign,
             fontFamily: rule.fontFamily,
             color: slide.textColorOverride || rule.textColor,
+            paddingTop: `${rule.marginTopPct ?? 6.5}%`,
+            paddingBottom: `${rule.marginBottomPct ?? 6.5}%`,
+            paddingLeft: `${rule.marginXPct ?? 8}%`,
+            paddingRight: `${rule.marginXPct ?? 8}%`,
           }}
         >
           {slide.heading && (
@@ -346,18 +355,24 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             {renderRichSlideText(displayBody)}
           </div>
 
-          {slide.footer && (
-            <div
-              className="mt-[3.2%] font-medium tracking-wide opacity-90"
-              style={{
-                fontSize: `${computedFooterSize}px`,
-                color: slide.accentColorOverride || rule.accentColor,
-                textShadow: rule.textShadow ? "0 2px 10px rgba(0,0,0,0.65)" : undefined,
-              }}
-            >
-              {slide.footer}
-            </div>
-          )}
+          {(() => {
+            const footerMode = rule.footerMode ?? "default";
+            if (footerMode === "none") return null;
+            const footerText = footerMode === "custom" ? rule.footerText?.trim() : slide.footer;
+            if (!footerText) return null;
+            return (
+              <div
+                className="mt-[3.2%] font-medium tracking-wide opacity-90"
+                style={{
+                  fontSize: `${computedFooterSize}px`,
+                  color: slide.accentColorOverride || rule.accentColor,
+                  textShadow: rule.textShadow ? "0 2px 10px rgba(0,0,0,0.65)" : undefined,
+                }}
+              >
+                {footerText}
+              </div>
+            );
+          })()}
         </div>
       )}
 

@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.10 · Live AI Pipeline + Dec 8–9 Rounds)
+# Jewel City Presenter — Product Requirements Document (v1.11 · Live AI Pipeline + Dec 8–9 Rounds)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -159,6 +159,8 @@ Right-clicking a scripture (browser, schedule item, preview or live text) or a s
 The font picker is too thin. Add a proper Windows font set with **Arial Black** called out by name, plus Arial, Calibri, Cambria, Candara, Constantia, Corbel, Georgia, Impact, Segoe UI (incl. Semibold/Black), Tahoma, Times New Roman, Trebuchet MS, Verdana. Fonts must resolve safely on any booth PC (bundle where licence allows, fall back cleanly elsewhere). Custom font-file upload can follow later.
 
 ### B28 — Theme auto-fit, arrangement and text-position control (P1 — merges into the Item 17 auto-fit brief)
+**Shipped Dec 9 (~10:30 AM WAT round), Benedict's field asks:** (1) **Margins in the theme editor** — per item type, Top margin / Bottom margin / Side margins sliders (0–15/18%), applied live on `SlideCanvas` (defaults keep today's 6.5/8% spacing). (2) **Footer control** — per item type: Default (each item's own footer line, e.g. the scripture reference) / **No footer** / Custom text; new song, announcement and presentation slides no longer force a "Jewel City Church Gombe" footer. (3) **Auto-Resize to Fit toggle** — On = EasyWorship-style fitting: long slides shrink to fit (existing Item 17 heuristic + fitted cache) and short slides **grow toward filling the slide** (up to 1.35× the theme size or the rule's max font), so a lone verse reads big and a 4-verse slide still fits; Off = the theme's fixed font size, no resizing. All three live in `ThemeEditorModal` with the preview reflecting margins, footer mode and fitting.
+Still open from the deep brief: song balanced multi-slide auto-break and per-element placement beyond margins/alignment.
 Current auto-fit/resize feels disorganised. The bar is EasyWorship:
 - **Scripture slides:** structured arrangement — the book and reference render as their own positioned section, separate from the verse body (which can be multi-verse and paginated).
 - **Songs:** long content auto-breaks into multiple slides that fit the screen, balanced (no cut words, no widows), instead of one whole overflowing slide.
@@ -189,3 +191,13 @@ Scripture › Manage shows KJV/WEB/ASV/BBE loaded (4/18); NIV, NLT, AMP, MSG, ER
 1. **API.Bible key (free):** api.bible (American Bible Society) carries NIV, NLT, AMP, MSG, ERV and more behind a free non-commercial tier. Register at api.bible, enable the wanted versions in the API.Bible dashboard, then paste the key in Settings — the API.Bible key field already exists there, and the Manage cards fetch live from it.
 2. **Local JSON pack:** public-domain translations import with the JSON button (format: array of books with `chapters[][]`).
 TPT is not on the API.Bible standard catalog — publisher clearance (Broadstreet Publishing) or a church JSON pack is the only route.
+
+## 10. Dec 9 Round 2 — Theme Margins, Footer & Auto-Fit Controls (v1.11)
+
+Benedict's Dec 9 ~10:26 AM WAT round (voice notes), folded into B28 as above.
+
+### B32 — Margin, footer and auto-fit controls in the theme editor (P1)
+- **Margins:** `ThemeStyleRule` gains optional `marginTopPct` / `marginBottomPct` / `marginXPct` (defaults 6.5 / 6.5 / 8, so existing themes render unchanged until edited). `SlideCanvas` uses them for the content box; sliders in `ThemeEditorModal`.
+- **Footer:** `ThemeStyleRule.footerMode` (`default` | `none` | `custom`) + `footerText`. `SlideCanvas` hides the footer on `none`, replaces it with `footerText` on `custom`. New slides in the EasyWorship editor and Sermon-to-Slides church-name-only footers start empty.
+- **Auto-Resize to Fit:** `ThemeStyleRule.autoFit` (default on). Off pins the body to the theme's fixed size (ignores the fitted cache and shrink heuristic). On keeps Item 17 fit-down and adds grow-to-fill for short content, capped by `maxFontSizePx` when set, else 1.35× the theme size.
+**Acceptance:** themes unchanged by default; the three controls appear per item type with live preview; a multi-verse scripture fits without overflow and a single-verse scripture fills its space.

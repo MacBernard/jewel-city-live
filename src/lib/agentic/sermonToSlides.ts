@@ -44,7 +44,7 @@ export function parseSermonOutlineOffline(
       kind: "slide",
       heading: "SERMON MESSAGE",
       body: sermonTitle.trim(),
-      footer: preacher.trim() ? `${preacher.trim()} • Jewel City Church Gombe` : "Jewel City Church Gombe",
+      footer: preacher.trim() ? `${preacher.trim()} • Jewel City Church Gombe` : "",
     });
   }
 
