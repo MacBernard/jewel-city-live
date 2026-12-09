@@ -527,9 +527,13 @@ export const OperatorDeck: React.FC = () => {
   // (media assets) keep their snapshot.
   useEffect(() => {
     if (!liveItemId) return;
-    const liveItem = schedules
-      .flatMap((schedule) => schedule.items)
-      .find((candidate) => candidate.id === liveItemId);
+    // Cover both live sources: a schedule item and a quick-find / preview-override go-live
+    // (scripture and song Go Live buttons create `preview-*` items that live outside schedules).
+    const liveItem =
+      schedules
+        .flatMap((schedule) => schedule.items)
+        .find((candidate) => candidate.id === liveItemId) ??
+      (previewOverrideItem && previewOverrideItem.id === liveItemId ? previewOverrideItem : null);
     if (!liveItem) return;
     const slides = renderScheduleItemSlides(
       liveItem,
@@ -543,7 +547,17 @@ export const OperatorDeck: React.FC = () => {
     if (slides.length === 0) return;
     setLiveSlides(slides);
     setLiveSlideIndex((prev) => Math.min(prev, slides.length - 1));
-  }, [themes, themeAssignments, songs, media, libraryPath, outputResolution, liveItemId]);
+  }, [
+    themes,
+    themeAssignments,
+    songs,
+    media,
+    libraryPath,
+    outputResolution,
+    liveItemId,
+    schedules,
+    previewOverrideItem,
+  ]);
 
   const previewSlide = previewSlides[previewSlideIndex] ?? previewSlides[0] ?? null;
   const liveSlide = liveSlides[liveSlideIndex] ?? null;
