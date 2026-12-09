@@ -27,6 +27,7 @@ import {
   sermonSlidesToScheduleItems,
 } from "../lib/agentic/sermonToSlides";
 import { generateSermonArtifact, SermonArtifactKind } from "../lib/agentic/sermonArchive";
+import { generateContentSlides } from "../lib/agentic/contentSlides";
 import { tauriOpenDisplay } from "../lib/tauriBridge";
 
 export type LyricFollowMode = "off" | "confirm" | "auto";
@@ -51,7 +52,7 @@ interface AgenticPanelProps {
   onAddItemsToSchedule: (items: ScheduleItem[]) => void;
 }
 
-type AgenticSubTab = "assist" | "slides" | "archive";
+type AgenticSubTab = "assist" | "slides" | "content" | "archive";
 
 export const AgenticPanel: React.FC<AgenticPanelProps> = ({
   geminiApiKey,
@@ -84,6 +85,13 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
   const [generatedSlides, setGeneratedSlides] = useState<GeneratedSermonSlide[]>([]);
   const [slidesBusy, setSlidesBusy] = useState(false);
   const [slidesStatus, setSlidesStatus] = useState<string | null>(null);
+
+  // Quick Content Slides state (AI content slides: announcements, welcome, programs)
+  const [contentTopic, setContentTopic] = useState("");
+  const [contentCount, setContentCount] = useState(3);
+  const [contentBusy, setContentBusy] = useState(false);
+  const [contentStatus, setContentStatus] = useState<string | null>(null);
+  const [contentSlides, setContentSlides] = useState<GeneratedSermonSlide[]>([]);
 
   // Sermon Archive & Devotionals state
   const [selectedArchiveId, setSelectedArchiveId] = useState<string>(sermonArchives[0]?.id ?? "");
@@ -135,6 +143,32 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
     const items = sermonSlidesToScheduleItems(generatedSlides, sermonTitle || "Sermon Slides");
     onAddItemsToSchedule(items);
     setSlidesStatus(`Added ${items.length} schedule item(s) to the active service.`);
+  };
+
+  const handleGenerateContent = async () => {
+    if (!contentTopic.trim()) return;
+    setContentBusy(true);
+    setContentStatus("Writing content slides...");
+    try {
+      const res = await generateContentSlides({
+        topic: contentTopic,
+        slideCount: contentCount,
+        geminiApiKey,
+      });
+      setContentSlides(res.slides);
+      setContentStatus(
+        `Generated ${res.slides.length} slides via ${res.engine === "gemini" ? "Gemini AI" : "offline brief split"}. Review and add to schedule.`
+      );
+    } finally {
+      setContentBusy(false);
+    }
+  };
+
+  const handlePushContentSlides = () => {
+    if (contentSlides.length === 0) return;
+    const items = sermonSlidesToScheduleItems(contentSlides, contentTopic.trim() || "Content Slides");
+    onAddItemsToSchedule(items);
+    setContentStatus(`Added ${items.length} schedule item(s) to the active service.`);
   };
 
   const handleSaveCurrentService = () => {
@@ -244,6 +278,18 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
           >
             <Wand2 className="h-3.5 w-3.5" />
             Sermon → Slides
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab("content")}
+            className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap ${
+              subTab === "content"
+                ? "bg-blue-950/50 text-blue-300 border border-blue-500/50"
+                : "bg-neutral-900 text-neutral-400 hover:text-white"
+            }`}
+          >
+            <ListChecks className="h-3.5 w-3.5" />
+            Quick Content
           </button>
           <button
             type="button"
@@ -476,6 +522,84 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* === SUBTAB 2b: QUICK CONTENT SLIDES (AI ANNOUNCEMENTS / PROGRAMS) === */}
+      {subTab === "content" && (
+        <div className="grid flex-1 grid-cols-12 gap-2.5 overflow-hidden">
+          <div className="col-span-12 md:col-span-6 flex flex-col gap-1.5 overflow-hidden">
+            <textarea
+              value={contentTopic}
+              onChange={(e) => setContentTopic(e.target.value)}
+              placeholder={'What should the slides announce? e.g. "Sunday Thanksgivings: Harvest band, building project update, first-time visitors welcome"'}
+              className="flex-1 rounded border border-neutral-800 bg-neutral-900 p-2 text-xs text-neutral-200 focus:border-blue-500 focus:outline-none"
+            />
+            <div className="flex items-center justify-between gap-2">
+              <select
+                value={contentCount}
+                onChange={(e) => setContentCount(Number(e.target.value))}
+                aria-label="Number of slides"
+                className="shrink-0 rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-neutral-200"
+              >
+                {[2, 3, 4, 5, 6].map((n) => (
+                  <option key={n} value={n}>
+                    {n} slides
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={contentBusy}
+                onClick={() => void handleGenerateContent()}
+                className="flex shrink-0 items-center gap-1 rounded bg-blue-600 px-3 py-1 text-xs font-bold text-white disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {contentBusy ? "Writing..." : "Generate Content Slides"}
+              </button>
+            </div>
+            {contentStatus && (
+              <div className="text-[10px] text-neutral-400">{contentStatus}</div>
+            )}
+          </div>
+
+          <div className="col-span-12 md:col-span-6 flex flex-col overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900/60 p-2">
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-xs font-semibold text-neutral-200">
+                Content Preview ({contentSlides.length})
+              </span>
+              {contentSlides.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handlePushContentSlides}
+                  className="flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-500"
+                >
+                  <PlusCircle className="h-3.5 w-3.5" />
+                  Add All to Schedule
+                </button>
+              )}
+            </div>
+            <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
+              {contentSlides.length === 0 ? (
+                <div className="flex h-full items-center justify-center text-xs text-neutral-500">
+                  Write a short brief on the left and click "Generate Content Slides".
+                </div>
+              ) : (
+                contentSlides.map((sl, idx) => (
+                  <div
+                    key={sl.id}
+                    className="rounded border border-neutral-800 bg-neutral-950/80 p-2 text-xs"
+                  >
+                    <span className="rounded bg-blue-950/50 px-1.5 py-0.2 text-[9px] font-bold uppercase text-blue-300">
+                      {idx + 1}
+                    </span>
+                    <span className="ml-1.5 font-semibold text-neutral-100">{sl.heading}</span>
+                    <div className="mt-0.5 line-clamp-2 text-[11px] text-neutral-400">{sl.body}</div>
                   </div>
                 ))
               )}
