@@ -322,7 +322,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
               className="rounded border border-neutral-800 bg-neutral-950 px-1.5 py-1 text-[11px] text-neutral-200"
             >
               <option value="offline_whisper">Offline Whisper</option>
-              <option value="online_deepgram">Deepgram Nova-3</option>
+              <option value="online_deepgram">Deepgram Nova-3 (Primary)</option>
               <option value="online_gemini">Gemini Audio</option>
             </select>
           </label>

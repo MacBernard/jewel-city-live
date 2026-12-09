@@ -231,7 +231,10 @@ export class OfflineWhisperEngine implements TranscriptionEnginePlugin {
 
 /**
  * Engine 2: Online Deepgram Nova-3 real-time WebSocket streaming (<300ms latency).
- * Automatically signals failover if offline or connection drops (>2.5s timeout).
+ * PRIMARY transcription engine (Benedict, Dec 9 2026): when Deepgram is selected it is
+ * the ONLY engine - no silent drop to Offline Whisper. Connection trouble triggers an
+ * automatic Deepgram reconnect loop (1s, 2s, 4s, 8s, then a 15s cap) so a mid-service
+ * internet hiccup heals itself instead of switching engines.
  */
 export class DeepgramNova3Engine implements TranscriptionEnginePlugin {
   readonly id: SttEngineId = "online_deepgram";
@@ -241,6 +244,13 @@ export class DeepgramNova3Engine implements TranscriptionEnginePlugin {
   private ws: WebSocket | null = null;
   private connectTimeout: number | null = null;
   private stopped = false;
+  // Connection epoch: bumped on every (re)connect and on every failure, so stale
+  // WebSocket handlers from a previous connection can never double-fire.
+  private connectEpoch = 0;
+  private reconnectAttempt = 0;
+  private reconnectTimer: number | null = null;
+  private lastSettings: PipelineSettings | null = null;
+  private lastCallbacks: SttEngineCallbacks | null = null;
   // Stable-id streaming (parked-test spec): ONE segment id per utterance, text updated in
   // place as words stream in, and a fresh id only after Deepgram's speech_final pause marker.
   private utteranceId = crypto.randomUUID();
@@ -249,18 +259,39 @@ export class DeepgramNova3Engine implements TranscriptionEnginePlugin {
 
   async start(settings: PipelineSettings, callbacks: SttEngineCallbacks): Promise<void> {
     this.stopped = false;
+    this.reconnectAttempt = 0;
     this.utteranceId = crypto.randomUUID();
     this.utteranceFinalText = "";
     this.utterancePartialText = "";
+    this.lastSettings = settings;
+    this.lastCallbacks = callbacks;
+
     const apiKey = settings.deepgramApiKey.trim();
     if (!apiKey) {
-      callbacks.onFailoverNeeded("Deepgram API key not configured — falling back to Offline Whisper.");
+      callbacks.onStatus(
+        "Deepgram is the transcription engine, but no API key is configured - add it in AI Pipeline settings."
+      );
       return;
     }
     if (!navigator.onLine) {
-      callbacks.onFailoverNeeded("Network offline — falling back to Offline Whisper.");
+      this.scheduleReconnect("No internet yet - Deepgram will connect automatically once the network is back");
       return;
     }
+    this.connect();
+  }
+
+  private connect(): void {
+    if (this.stopped || !this.lastSettings || !this.lastCallbacks) return;
+    const settings = this.lastSettings;
+    const callbacks = this.lastCallbacks;
+    const apiKey = settings.deepgramApiKey.trim();
+    if (!apiKey) {
+      callbacks.onStatus(
+        "Deepgram is the transcription engine, but no API key is configured - add it in AI Pipeline settings."
+      );
+      return;
+    }
+    const epoch = ++this.connectEpoch;
 
     const url =
       "wss://api.deepgram.com/v1/listen?model=nova-3&language=en&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&smart_format=true&endpointing=300";
@@ -268,22 +299,36 @@ export class DeepgramNova3Engine implements TranscriptionEnginePlugin {
     const ws = new WebSocket(url, ["token", apiKey]);
     this.ws = ws;
 
+    // Generous handshake window for slower church-hall connections (was 2.5s, which
+    // tripped failover on healthy-but-slow networks).
     this.connectTimeout = window.setTimeout(() => {
-      if (ws.readyState !== WebSocket.OPEN && !this.stopped) {
-        this.stopped = true;
-        ws.close();
-        callbacks.onFailoverNeeded("Deepgram timed out (>2.5s) — failing over to Offline Whisper.");
+      if (epoch !== this.connectEpoch || this.stopped) return;
+      if (ws.readyState !== WebSocket.OPEN) {
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+        this.scheduleReconnect("Deepgram took too long to connect");
       }
-    }, 2500);
+    }, 8000);
 
     ws.onopen = () => {
-      if (this.stopped) return;
-      if (this.connectTimeout) window.clearTimeout(this.connectTimeout);
+      if (epoch !== this.connectEpoch || this.stopped) return;
+      if (this.connectTimeout) {
+        window.clearTimeout(this.connectTimeout);
+        this.connectTimeout = null;
+      }
+      this.reconnectAttempt = 0;
+      // A fresh connection starts a fresh utterance.
+      this.utteranceId = crypto.randomUUID();
+      this.utteranceFinalText = "";
+      this.utterancePartialText = "";
       callbacks.onStatus("Deepgram Nova-3 streaming live (16 kHz PCM)");
     };
 
     ws.onmessage = (ev) => {
-      if (this.stopped) return;
+      if (this.stopped || epoch !== this.connectEpoch) return;
       try {
         const msg = JSON.parse(String(ev.data)) as {
           is_final?: boolean;
@@ -323,18 +368,41 @@ export class DeepgramNova3Engine implements TranscriptionEnginePlugin {
     };
 
     ws.onerror = () => {
-      if (!this.stopped) {
-        this.stopped = true;
-        callbacks.onFailoverNeeded("Deepgram WebSocket error — failing over to Offline Whisper.");
+      if (epoch !== this.connectEpoch || this.stopped) return;
+      try {
+        ws.close();
+      } catch {
+        // ignore
       }
+      this.scheduleReconnect("Deepgram connection error");
     };
 
     ws.onclose = () => {
-      if (!this.stopped) {
-        this.stopped = true;
-        callbacks.onFailoverNeeded("Deepgram connection closed — failing over to Offline Whisper.");
-      }
+      if (epoch !== this.connectEpoch || this.stopped) return;
+      this.scheduleReconnect("Deepgram connection closed");
     };
+  }
+
+  /**
+   * Primary-only resilience: Deepgram retries itself instead of silently dropping to
+   * Offline Whisper. Backoff 1s, 2s, 4s, 8s, then a 15s cap, retrying until Listen is
+   * stopped, so a dropped church-hall connection heals when the internet returns.
+   */
+  private scheduleReconnect(reason: string): void {
+    if (this.stopped || !this.lastCallbacks) return;
+    this.connectEpoch++; // invalidate every handler from the failed connection
+    if (this.connectTimeout) {
+      window.clearTimeout(this.connectTimeout);
+      this.connectTimeout = null;
+    }
+    this.ws = null;
+    this.reconnectAttempt++;
+    const delayMs = Math.min(15000, 1000 * Math.pow(2, this.reconnectAttempt - 1));
+    this.lastCallbacks.onStatus(`${reason} - reconnecting (attempt ${this.reconnectAttempt})...`);
+    this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connect();
+    }, delayMs);
   }
 
   pushAudioPcm16(pcm: Int16Array): void {
@@ -348,6 +416,10 @@ export class DeepgramNova3Engine implements TranscriptionEnginePlugin {
     if (this.connectTimeout) {
       window.clearTimeout(this.connectTimeout);
       this.connectTimeout = null;
+    }
+    if (this.reconnectTimer) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
     }
     if (this.ws) {
       try {

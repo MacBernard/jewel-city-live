@@ -49,7 +49,7 @@ export async function validateGeminiApiKey(
   if (isNavigatorOffline()) {
     return {
       status: "offline",
-      message: "No network — saved locally, unverified",
+      message: "No internet connection right now — key saved locally and will verify once you are online",
       checkedKey: trimmed,
       checkedAt: now,
     };
@@ -91,7 +91,7 @@ export async function validateGeminiApiKey(
   } catch {
     return {
       status: "offline",
-      message: "No network — saved locally, unverified",
+      message: "No internet connection right now — key saved locally and will verify once you are online",
       checkedKey: trimmed,
       checkedAt: now,
     };
@@ -114,7 +114,7 @@ export async function validateDeepgramApiKey(
   if (isNavigatorOffline()) {
     return {
       status: "offline",
-      message: "No network — saved locally, unverified",
+      message: "No internet connection right now — key saved locally and will verify once you are online",
       checkedKey: trimmed,
       checkedAt: now,
     };
@@ -159,7 +159,7 @@ export async function validateDeepgramApiKey(
   } catch {
     return {
       status: "offline",
-      message: "No network — saved locally, unverified",
+      message: "No internet connection right now — key saved locally and will verify once you are online",
       checkedKey: trimmed,
       checkedAt: now,
     };

@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.12 · Live AI Pipeline + Dec 8–9 Rounds)
+# Jewel City Presenter — Product Requirements Document (v1.13 · Live AI Pipeline + Dec 8–9 Rounds)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -212,3 +212,17 @@ Field feedback: moving the theme font-size slider (up or down) appeared to do no
 - Fit cache key versioned to v2 and now carries font size, min/max bounds and margins, so every theme edit re-fits instead of serving stale chunks.
 - Regression tests (themeFontControl.test.ts): theme size renders exactly when content fits; raising the theme size raises fitted sizes via splitting; the 20% shrink floor; margins change the measured box. 97/97 tests.
 Still true: per-item manual font size (EasyWorship editor) and per-item Auto-Fit Off override the theme for that item by design; imported presentation/media snapshots keep their frozen look.
+
+## 12. Dec 9 Night Round — Deepgram as the Primary (Only) Transcription Engine (v1.13)
+
+Decision (Benedict, Dec 9 evening): Deepgram Nova-3 is the primary and only engine for live transcription. Whisper stays available only as an explicit offline choice in settings; it is never switched to automatically.
+
+- Default engine: `sttMode` now defaults to `online_deepgram` (was `offline_whisper`), with a one-time settings migration (`jcl_deepgram_primary_migrated`) that lifts a saved Offline Whisper choice to Deepgram exactly once. After migration, an operator who explicitly picks Offline Whisper keeps that choice.
+- Primary-only resilience: the Deepgram engine no longer fires failover to Offline Whisper. Every failure path (missing key, no internet, slow handshake, WebSocket error, connection closed) stays on Deepgram.
+- Self-healing reconnect: on any connection failure the engine retries Deepgram with backoff 1s, 2s, 4s, 8s, then a 15s cap, indefinitely until Listen is stopped, so a mid-service internet hiccup heals itself when the network returns. Status line reports "reconnecting (attempt N)".
+- Handshake window widened from 2.5s to 8s; 2.5s tripped failover on healthy-but-slow church-hall networks.
+- A reconnect starts a fresh utterance (new stable id, clean interim/final buffers); stable-id streaming behaviour is unchanged (one line per utterance, fresh id only after `speech_final`).
+- Missing key: clear status ("Deepgram is the transcription engine, but no API key is configured") instead of a silent engine swap.
+- Key validation offline message softened: "No internet connection right now — key saved locally and will verify once you are online" (the old "no network" wording is what Benedict saw on Dec 8).
+- Pipeline panel labels the engine "Deepgram Nova-3 (Primary)".
+- Regression tests (deepgramStreaming.test.ts, now 4): default engine is Deepgram; a connection error produces no failover and a reconnecting status; a missing key produces a key-asking status, not failover.

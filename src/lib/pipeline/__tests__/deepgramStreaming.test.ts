@@ -64,4 +64,49 @@ describe("DeepgramNova3Engine word-by-word streaming", () => {
     expect(segs[5].id).not.toBe(firstId);
     expect(segs[5].text).toBe("for god so");
   });
+
+  it("Deepgram is the primary (default) transcription engine", () => {
+    expect(DEFAULT_PIPELINE_SETTINGS.sttMode).toBe("online_deepgram");
+  });
+
+  it("stays Deepgram-only on connection error: no failover, it reconnects itself", async () => {
+    const statuses: string[] = [];
+    let failoverCalls = 0;
+    const engine = new DeepgramNova3Engine();
+    await engine.start(
+      { ...DEFAULT_PIPELINE_SETTINGS, deepgramApiKey: "k" },
+      {
+        onTranscript: () => {},
+        onStatus: (m) => statuses.push(m),
+        onFailoverNeeded: () => {
+          failoverCalls++;
+        },
+      }
+    );
+    const ws = FakeWebSocket.last!;
+    ws.onerror?.();
+
+    expect(failoverCalls).toBe(0);
+    expect(statuses.some((m) => m.includes("reconnecting"))).toBe(true);
+    engine.stop();
+  });
+
+  it("asks for the key in the status line instead of failing over to Whisper", async () => {
+    const statuses: string[] = [];
+    let failoverCalls = 0;
+    const engine = new DeepgramNova3Engine();
+    await engine.start(
+      { ...DEFAULT_PIPELINE_SETTINGS, deepgramApiKey: "" },
+      {
+        onTranscript: () => {},
+        onStatus: (m) => statuses.push(m),
+        onFailoverNeeded: () => {
+          failoverCalls++;
+        },
+      }
+    );
+    expect(failoverCalls).toBe(0);
+    expect(statuses.some((m) => m.toLowerCase().includes("api key"))).toBe(true);
+    engine.stop();
+  });
 });
