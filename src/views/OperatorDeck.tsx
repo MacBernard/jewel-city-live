@@ -3865,10 +3865,9 @@ export const OperatorDeck: React.FC = () => {
                   )}
 
                   {/* COLLAPSIBLE TECHNICAL DIAGNOSTICS STRIP (hidden by default for clean Pewbeam-style transcript view; click Diag or auto-shows on error) */}
-                  {(pipelineSettings.sttMode === "offline_whisper" &&
-                    (showTranscriptDiag ||
-                      workerDiagnostics?.loadState === "stuck" ||
-                      workerDiagnostics?.loadState === "failed")) && (
+                  {(showTranscriptDiag ||
+                    workerDiagnostics?.loadState === "stuck" ||
+                    workerDiagnostics?.loadState === "failed") && (
                   <div
                     title={
                       workerDiagnostics
@@ -3981,31 +3980,6 @@ export const OperatorDeck: React.FC = () => {
                     )}
                   </div>
                   )}
-
-                  {/* Online-engine diagnostics strip: the whisper worker stats above are
-                      meaningless for Deepgram/Gemini, so show the active engine and its
-                      live status line instead. Auto-shows on connection trouble. */}
-                  {pipelineSettings.sttMode !== "offline_whisper" &&
-                    (showTranscriptDiag ||
-                      pipelineStatusMsg.includes("reconnecting") ||
-                      pipelineStatusMsg.includes("unreachable") ||
-                      pipelineStatusMsg.includes("switching")) && (
-                      <div
-                        title={pipelineStatusMsg}
-                        className="shrink-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border border-neutral-800 bg-neutral-900/90 px-2 py-1 font-mono text-[9.5px] text-neutral-300"
-                      >
-                        <span className="text-neutral-400">
-                          Engine:{" "}
-                          <strong className="text-emerald-400">
-                            {pipelineSettings.sttMode === "online_deepgram"
-                              ? "Deepgram Nova-3"
-                              : "Gemini Audio"}
-                          </strong>
-                        </span>
-                        <span className="text-neutral-600">•</span>
-                        <span className="max-w-full truncate">{pipelineStatusMsg}</span>
-                      </div>
-                    )}
 
                   {/* PEWBEAM-STYLE BOTTOM-ANCHORED LIVE TRANSCRIPT FEED */}
                   <div className="relative flex-1 min-h-0 overflow-hidden rounded-lg border border-neutral-800/80 bg-black/70">

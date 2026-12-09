@@ -1,10 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import {
-  DeepgramNova3Engine,
-  TranscriptSegment,
-  deepgramFailoverTarget,
-  DEEPGRAM_MAX_RECONNECT_ATTEMPTS,
-} from "../transcriptionEngines";
+import { DeepgramNova3Engine, TranscriptSegment } from "../transcriptionEngines";
 import { DEFAULT_PIPELINE_SETTINGS } from "../pipelineSettings";
 
 class FakeWebSocket {
@@ -68,71 +63,5 @@ describe("DeepgramNova3Engine word-by-word streaming", () => {
     // next utterance gets a fresh id and does not repeat earlier words
     expect(segs[5].id).not.toBe(firstId);
     expect(segs[5].text).toBe("for god so");
-  });
-
-  it("Deepgram is the primary (default) transcription engine", () => {
-    expect(DEFAULT_PIPELINE_SETTINGS.sttMode).toBe("online_deepgram");
-  });
-
-  it("failover chain: online with a Gemini key goes to Gemini, offline goes to Whisper", () => {
-    expect(deepgramFailoverTarget({ ...DEFAULT_PIPELINE_SETTINGS, geminiApiKey: "g" })).toBe(
-      "online_gemini"
-    );
-    expect(deepgramFailoverTarget({ ...DEFAULT_PIPELINE_SETTINGS })).toBe("offline_whisper");
-    vi.stubGlobal("navigator", { onLine: false });
-    expect(deepgramFailoverTarget({ ...DEFAULT_PIPELINE_SETTINGS, geminiApiKey: "g" })).toBe(
-      "offline_whisper"
-    );
-  });
-
-  it("retries Deepgram 5 times on connection errors, then fails over along the chain", async () => {
-    vi.useFakeTimers();
-    try {
-      const statuses: string[] = [];
-      const failovers: (string | undefined)[] = [];
-      const engine = new DeepgramNova3Engine();
-      await engine.start(
-        { ...DEFAULT_PIPELINE_SETTINGS, deepgramApiKey: "k" },
-        {
-          onTranscript: () => {},
-          onStatus: (m) => statuses.push(m),
-          onFailoverNeeded: (_reason, target) => {
-            failovers.push(target);
-          },
-        }
-      );
-
-      let ws = FakeWebSocket.last!;
-      for (let attempt = 1; attempt <= DEEPGRAM_MAX_RECONNECT_ATTEMPTS; attempt++) {
-        ws.onerror?.();
-        vi.advanceTimersByTime(Math.min(15000, 1000 * Math.pow(2, attempt - 1)));
-        ws = FakeWebSocket.last!;
-      }
-      // one failure past the retry budget hands off
-      ws.onerror?.();
-
-      expect(failovers).toEqual(["offline_whisper"]);
-      expect(statuses.some((m) => m.includes("reconnecting (attempt 1/5)"))).toBe(true);
-      engine.stop();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("a missing Deepgram key switches straight to the alternative (Gemini when keyed)", async () => {
-    const failovers: (string | undefined)[] = [];
-    const engine = new DeepgramNova3Engine();
-    await engine.start(
-      { ...DEFAULT_PIPELINE_SETTINGS, deepgramApiKey: "", geminiApiKey: "g" },
-      {
-        onTranscript: () => {},
-        onStatus: () => {},
-        onFailoverNeeded: (_reason, target) => {
-          failovers.push(target);
-        },
-      }
-    );
-    expect(failovers).toEqual(["online_gemini"]);
-    engine.stop();
   });
 });

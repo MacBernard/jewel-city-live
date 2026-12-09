@@ -20,7 +20,7 @@ export interface PipelineSettings {
 const STORAGE_KEY = "jcl_v1_pipeline_settings";
 
 export const DEFAULT_PIPELINE_SETTINGS: PipelineSettings = {
-  sttMode: "online_deepgram", // Deepgram Nova-3 is the primary transcription engine (Benedict, Dec 9 2026)
+  sttMode: "offline_whisper",
   confirmMode: "operator_confirm",
   whisperModel: "base.en",
   passB2Enabled: true,
@@ -37,28 +37,8 @@ export const DEFAULT_PIPELINE_SETTINGS: PipelineSettings = {
 export function loadPipelineSettings(): PipelineSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    const parsed: Partial<PipelineSettings> = raw
-      ? (JSON.parse(raw) as Partial<PipelineSettings>)
-      : {};
-    // One-time migration (Dec 9 2026): Deepgram Nova-3 became the primary transcription
-    // engine. Lift a saved Offline Whisper engine choice to Deepgram exactly once; after
-    // this, an operator who explicitly picks Offline Whisper keeps that choice.
-    const migrationKey = "jcl_deepgram_primary_migrated";
-    if (!localStorage.getItem(migrationKey)) {
-      localStorage.setItem(migrationKey, "1");
-      if (parsed.sttMode === "offline_whisper") {
-        parsed.sttMode = "online_deepgram";
-        try {
-          localStorage.setItem(
-            STORAGE_KEY,
-            JSON.stringify({ ...DEFAULT_PIPELINE_SETTINGS, ...parsed })
-          );
-        } catch {
-          // ignore quota issues
-        }
-      }
-    }
-    return { ...DEFAULT_PIPELINE_SETTINGS, ...parsed };
+    if (!raw) return { ...DEFAULT_PIPELINE_SETTINGS };
+    return { ...DEFAULT_PIPELINE_SETTINGS, ...(JSON.parse(raw) as Partial<PipelineSettings>) };
   } catch {
     return { ...DEFAULT_PIPELINE_SETTINGS };
   }

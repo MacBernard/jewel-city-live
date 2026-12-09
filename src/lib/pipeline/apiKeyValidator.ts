@@ -49,7 +49,7 @@ export async function validateGeminiApiKey(
   if (isNavigatorOffline()) {
     return {
       status: "offline",
-      message: "No internet connection right now — key saved locally and will verify once you are online",
+      message: "No network — saved locally, unverified",
       checkedKey: trimmed,
       checkedAt: now,
     };
@@ -89,23 +89,9 @@ export async function validateGeminiApiKey(
       checkedAt: now,
     };
   } catch {
-    // navigator.onLine is authoritative here: Gemini validation over the same network
-    // succeeds, while Deepgram's REST endpoint refuses CORS preflights from desktop-app
-    // origins (HTTP 400 "Origin is not allowed to make this request"), so an online PC
-    // can never complete this HTTP check. Live streaming uses a WebSocket, which CORS
-    // does not gate, so the badge must not read as "streaming is broken".
-    if (!isNavigatorOffline()) {
-      return {
-        status: "offline",
-        message:
-          "Deepgram refuses key checks from inside desktop apps — this does not block live streaming. Start Listen to test.",
-        checkedKey: trimmed,
-        checkedAt: now,
-      };
-    }
     return {
       status: "offline",
-      message: "No internet connection right now — key saved locally and will verify once you are online",
+      message: "No network — saved locally, unverified",
       checkedKey: trimmed,
       checkedAt: now,
     };
@@ -128,7 +114,7 @@ export async function validateDeepgramApiKey(
   if (isNavigatorOffline()) {
     return {
       status: "offline",
-      message: "No internet connection right now — key saved locally and will verify once you are online",
+      message: "No network — saved locally, unverified",
       checkedKey: trimmed,
       checkedAt: now,
     };
@@ -171,23 +157,9 @@ export async function validateDeepgramApiKey(
       checkedAt: now,
     };
   } catch {
-    // navigator.onLine is authoritative here: Gemini validation over the same network
-    // succeeds, while Deepgram's REST endpoint refuses CORS preflights from desktop-app
-    // origins (HTTP 400 "Origin is not allowed to make this request"), so an online PC
-    // can never complete this HTTP check. Live streaming uses a WebSocket, which CORS
-    // does not gate, so the badge must not read as "streaming is broken".
-    if (!isNavigatorOffline()) {
-      return {
-        status: "offline",
-        message:
-          "Deepgram refuses key checks from inside desktop apps — this does not block live streaming. Start Listen to test.",
-        checkedKey: trimmed,
-        checkedAt: now,
-      };
-    }
     return {
       status: "offline",
-      message: "No internet connection right now — key saved locally and will verify once you are online",
+      message: "No network — saved locally, unverified",
       checkedKey: trimmed,
       checkedAt: now,
     };

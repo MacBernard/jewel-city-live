@@ -321,9 +321,9 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
               }
               className="rounded border border-neutral-800 bg-neutral-950 px-1.5 py-1 text-[11px] text-neutral-200"
             >
-              <option value="offline_whisper">Offline Whisper (No Connection)</option>
-              <option value="online_deepgram">Deepgram Nova-3 (Primary)</option>
-              <option value="online_gemini">Gemini Audio (Alternative)</option>
+              <option value="offline_whisper">Offline Whisper</option>
+              <option value="online_deepgram">Deepgram Nova-3</option>
+              <option value="online_gemini">Gemini Audio</option>
             </select>
           </label>
 
@@ -567,12 +567,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
                   <span className="rounded bg-red-950 px-1 text-[9px] font-bold text-red-300">Invalid</span>
                 )}
                 {geminiValidation.status === "offline" && (
-                  <span
-                    title={geminiValidation.message}
-                    className="rounded bg-amber-950 px-1 text-[9px] font-bold text-amber-300"
-                  >
-                    Not verified
-                  </span>
+                  <span className="rounded bg-amber-950 px-1 text-[9px] font-bold text-amber-300">No network</span>
                 )}
               </span>
             </div>
@@ -633,12 +628,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
                   <span className="rounded bg-red-950 px-1 text-[9px] font-bold text-red-300">Invalid</span>
                 )}
                 {deepgramValidation.status === "offline" && (
-                  <span
-                    title={deepgramValidation.message}
-                    className="rounded bg-amber-950 px-1 text-[9px] font-bold text-amber-300"
-                  >
-                    Not verified
-                  </span>
+                  <span className="rounded bg-amber-950 px-1 text-[9px] font-bold text-amber-300">No network</span>
                 )}
               </span>
             </div>

@@ -10,10 +10,10 @@ import {
 import { AudioSignalTelemetry, IDLE_TELEMETRY, MixerAudioCapture } from "./audioCapture";
 import { detectScripturePassB2, PassB2Options } from "./passB2Semantic";
 import { detectScripturePassBGemini, PassBOptions } from "./passBGemini";
-import { SttEngineId } from "./pipelineSettings";
 import { PipelineSettings } from "./pipelineSettings";
 import {
   createSttEngine,
+  OfflineWhisperEngine,
   TranscriptionEnginePlugin,
   TranscriptSegment,
 } from "./transcriptionEngines";
@@ -141,7 +141,7 @@ export class PipelineRunner {
         if (gen !== this.runGeneration) return;
         this.callbacks.onTranscriptError?.(err);
       },
-      onFailoverNeeded: (reason: string, target?: SttEngineId) => {
+      onFailoverNeeded: (reason: string) => {
         if (
           !this.running ||
           gen !== this.runGeneration ||
@@ -151,15 +151,8 @@ export class PipelineRunner {
         ) {
           return;
         }
-        const resolved = target ?? "offline_whisper";
-        const targetLabel =
-          resolved === "online_gemini"
-            ? "Gemini Audio (Failover)"
-            : resolved === "online_deepgram"
-            ? "Deepgram Nova-3 (Failover)"
-            : "Offline Whisper (Failover)";
-        this.callbacks.onStatus(reason, true, targetLabel);
-        void this.failoverToEngine(gen, resolved);
+        this.callbacks.onStatus(reason, true, "Offline Whisper (Failover)");
+        void this.failoverToOffline(gen);
       },
     };
 
@@ -258,23 +251,18 @@ export class PipelineRunner {
     }
   }
 
-  private async failoverToEngine(gen: number, target: SttEngineId): Promise<void> {
+  private async failoverToOffline(gen: number): Promise<void> {
     if (this.failoverInFlight || !this.running || gen !== this.runGeneration) return;
-    if (this.engine && this.engine.id === target) return; // already on the target engine
     this.failoverInFlight = true;
     try {
       if (this.engine) {
         await this.engine.stop().catch(() => {});
         this.engine = null;
       }
-      // Only stop Web Audio capture when Rust WASAPI takes over (Offline Whisper in
-      // Tauri) so Windows audio devices never contend. Online-to-online switches
-      // (Deepgram -> Gemini) must keep the same capture feeding the new engine.
-      if (target === "offline_whisper") {
-        await this.capture.stop().catch(() => {});
-      }
+      // Stop Web Audio capture before starting Rust WASAPI so Windows audio devices never contend
+      await this.capture.stop().catch(() => {});
       if (!this.running || gen !== this.runGeneration) return;
-      await this.startWithEngine(createSttEngine(target), gen);
+      await this.startWithEngine(new OfflineWhisperEngine(), gen);
     } finally {
       this.failoverInFlight = false;
     }

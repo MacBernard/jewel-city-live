@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.13 · Live AI Pipeline + Dec 8–9 Rounds)
+# Jewel City Presenter — Product Requirements Document (v1.12 · Live AI Pipeline + Dec 8–9 Rounds)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -212,18 +212,3 @@ Field feedback: moving the theme font-size slider (up or down) appeared to do no
 - Fit cache key versioned to v2 and now carries font size, min/max bounds and margins, so every theme edit re-fits instead of serving stale chunks.
 - Regression tests (themeFontControl.test.ts): theme size renders exactly when content fits; raising the theme size raises fitted sizes via splitting; the 20% shrink floor; margins change the measured box. 97/97 tests.
 Still true: per-item manual font size (EasyWorship editor) and per-item Auto-Fit Off override the theme for that item by design; imported presentation/media snapshots keep their frozen look.
-
-## 12. Dec 9 Night Round — Deepgram as the Primary (Only) Transcription Engine (v1.13)
-
-Decision (Benedict, Dec 9 evening): Deepgram Nova-3 is the primary and only engine for live transcription. Whisper stays available only as an explicit offline choice in settings; it is never switched to automatically.
-
-- Default engine: `sttMode` now defaults to `online_deepgram` (was `offline_whisper`), with a one-time settings migration (`jcl_deepgram_primary_migrated`) that lifts a saved Offline Whisper choice to Deepgram exactly once. After migration, an operator who explicitly picks Offline Whisper keeps that choice.
-- Failover chain (revised same evening per Benedict): Deepgram Nova-3 is the PRIMARY engine; Gemini Audio is the ALTERNATIVE while the internet is up; Offline Whisper takes over only when there is no connection. All three stay in the settings dropdown.
-- Self-healing reconnect: on any connection failure the engine retries Deepgram with backoff 1s, 2s, 4s, 8s, 15s (5 attempts, about 30s), so a brief church-hall hiccup heals on its own. Only after the 5th failed attempt does it hand off: to Gemini Audio when online and a Gemini key exists, otherwise to Offline Whisper. Status line reports "reconnecting (attempt N/5)".
-- A missing Deepgram key switches straight to the alternative (Gemini Audio when a Gemini key is saved, else Offline Whisper). The runner honours the failover target; online-to-online switches keep the same Web Audio capture feeding the new engine, and only a hand-off to Offline Whisper stops Web Audio capture before Rust WASAPI starts.
-- Handshake window widened from 2.5s to 8s; 2.5s tripped failover on healthy-but-slow church-hall networks.
-- A reconnect starts a fresh utterance (new stable id, clean interim/final buffers); stable-id streaming behaviour is unchanged (one line per utterance, fresh id only after `speech_final`).
-- Missing key: clear status ("Deepgram is the transcription engine, but no API key is configured") instead of a silent engine swap.
-- Key validation offline message softened: "No internet connection right now — key saved locally and will verify once you are online" (the old "no network" wording is what Benedict saw on Dec 8).
-- Pipeline panel labels the engine "Deepgram Nova-3 (Primary)".
-- Regression tests (deepgramStreaming.test.ts, now 5): default engine is Deepgram; the chain resolver sends online+Gemini-key to Gemini, everything offline to Whisper; 5 connection retries then a single chain hand-off; a missing Deepgram key switches straight to Gemini when keyed.
