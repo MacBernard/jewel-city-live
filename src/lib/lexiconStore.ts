@@ -38,29 +38,45 @@ const STRONGS_URL = "/lexicon/strongs.json.gz";
 const REF_RE = /\[([HG]\d+)\]/g;
 const TOKEN_RE = /^(.*?)(\[[HG]\d+\](?:\[[HG]\d+\])*)$/;
 
+
+/** True when the bytes start with the gzip magic number (0x1f 0x8b). */
+export function isGzipBytes(bytes: Uint8Array): boolean {
+  return bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+}
+
+/** Inflate gzip bytes with the runtime's native DecompressionStream. */
+export async function gunzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
+  if (typeof DecompressionStream === "undefined") {
+    throw new Error("gzip decompression unavailable in this runtime");
+  }
+  const stream = new Blob([bytes as unknown as BlobPart])
+    .stream()
+    .pipeThrough(new DecompressionStream("gzip"));
+  const buffer = await new Response(stream).arrayBuffer();
+  return new Uint8Array(buffer);
+}
+
 class LexiconStore {
   private tagsPromise: Promise<TaggedVerseFile> | null = null;
   private strongsPromise: Promise<Record<string, { w: string; t: string; p: string; d: string; o: string }>> | null = null;
   private verseIndex: Map<string, string> | null = null;
   private searchIndex: { num: string; t: string; w: string; d: string }[] | null = null;
 
-  private async gunzip(url: string): Promise<Uint8Array> {
+  private async loadJsonBytes(url: string): Promise<Uint8Array> {
     const resp = await fetch(url);
     if (!resp.ok) throw new Error(`lexicon asset unavailable: ${url} (${resp.status})`);
-    const bytes = new Uint8Array(await resp.arrayBuffer());
-    if (bytes[0] === 0x1f && bytes[1] === 0x8b && typeof DecompressionStream !== "undefined") {
-      const stream = new Blob([bytes as unknown as BlobPart])
-        .stream()
-        .pipeThrough(new DecompressionStream("gzip"));
-      const buffer = await new Response(stream).arrayBuffer();
-      return new Uint8Array(buffer);
+    let bytes = new Uint8Array(await resp.arrayBuffer());
+    if (isGzipBytes(bytes)) {
+      bytes = new Uint8Array(await gunzipBytes(bytes));
     }
-    throw new Error("gzip decompression unavailable in this runtime");
+    // Else: a transparently-decompressing server (or a dev proxy) already
+    // handed us plain JSON, so use the bytes as they are.
+    return bytes;
   }
 
   private loadTags(): Promise<TaggedVerseFile> {
     if (!this.tagsPromise) {
-      this.tagsPromise = this.gunzip(TAGS_URL).then((bytes) => {
+      this.tagsPromise = this.loadJsonBytes(TAGS_URL).then((bytes) => {
         const file = JSON.parse(new TextDecoder().decode(bytes)) as TaggedVerseFile;
         const index = new Map<string, string>();
         for (const [bi, c, v, text] of file.verses) index.set(`${bi}|${c}|${v}`, text);
@@ -77,7 +93,7 @@ class LexiconStore {
 
   private loadStrongs() {
     if (!this.strongsPromise) {
-      this.strongsPromise = this.gunzip(STRONGS_URL).then((bytes) => {
+      this.strongsPromise = this.loadJsonBytes(STRONGS_URL).then((bytes) => {
         const raw = JSON.parse(new TextDecoder().decode(bytes)) as Record<
           string,
           { w: string; t: string; p: string; d: string; o: string }

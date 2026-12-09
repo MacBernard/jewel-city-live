@@ -3,6 +3,8 @@ import {
   normalizeStrongNumber,
   parseTaggedText,
   lexiconStore,
+  isGzipBytes,
+  gunzipBytes,
 } from "../lexiconStore";
 
 describe("normalizeStrongNumber", () => {
@@ -96,5 +98,24 @@ describe("shipped lexicon datasets (public/lexicon)", () => {
     expect(normalizeStrongNumber("g5485")).toBe("G5485");
     expect(strongs[normalizeStrongNumber("g5485")!].t).toBe("charis");
     void lexiconStore;
+  });
+});
+
+describe("lexicon loader byte handling", () => {
+  it("detects gzip by magic number", () => {
+    expect(isGzipBytes(new Uint8Array([0x1f, 0x8b, 8, 0]))).toBe(true);
+    expect(isGzipBytes(new Uint8Array([0x7b, 0x22, 0x61]))).toBe(false);
+    expect(isGzipBytes(new Uint8Array([0x1f]))).toBe(false);
+  });
+
+  it("inflates real gzip bytes through the native decompressor", async () => {
+    // Build a real gzip payload with node's zlib to exercise the same path
+    // the app uses (native DecompressionStream).
+    const zlibMod = (await import(/* @vite-ignore */ "node:" + "zlib")) as {
+      gzipSync: (s: string) => Uint8Array;
+    };
+    const payload = zlibMod.gzipSync(JSON.stringify({ ok: true, n: 42 }));
+    const text = new TextDecoder().decode(await gunzipBytes(new Uint8Array(payload)));
+    expect(JSON.parse(text)).toEqual({ ok: true, n: 42 });
   });
 });
