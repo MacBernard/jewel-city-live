@@ -1,10 +1,10 @@
-# Jewel City Presenter — Product Requirements Document (v1.12 · Live AI Pipeline + Dec 8–9 Rounds)
+# Jewel City Presenter — Product Requirements Document (v1.14 · Live AI Pipeline + Dec 8–9 Rounds + Word Study)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
 **App Name:** Jewel City Presenter (renamed from Jewel City Live, Dec 8, 2026)
 **Desktop Shell:** Tauri 2 (Rust backend + React 19 / TypeScript / Tailwind CSS v4 frontend)
-**Status:** v1.8 (Dec 8, 2026) — Core presentation console, EasyWorship 7.4.0.7 migration, 18-translation Bible store, Pass A + **Pass B2 offline semantic/paraphrase detection** + Pass B Gemini, **Pewbeam-style Live Transcript** with 1-click `Online` / `Offline` switching, Book+Chapter auto-queueing, Daily Transcript History & exports, Slide Auto-Fit, full-stack Audit (`docs/AUDIT.md`) + Wave 1 & Bug 17 live-Sunday hardening, Jewel City Presenter brand rename (`a66c718`), and Benedict's Dec 8 field round (`B19`–`B23`) locked.
+**Status:** v1.14 (Dec 9, 2026) — Core presentation console, EasyWorship 7.4.0.7 migration, 18-translation Bible store, Pass A + **Pass B2 offline semantic/paraphrase detection** + Pass B Gemini, **Pewbeam-style Live Transcript** with 1-click `Online` / `Offline` switching, Book+Chapter auto-queueing, Daily Transcript History & exports, Slide Auto-Fit, full-stack Audit (`docs/AUDIT.md`) + Wave 1 & Bug 17 live-Sunday hardening, Jewel City Presenter brand rename (`a66c718`), Benedict's Dec 8 field round (`B19`–`B23`) locked, and the **offline Strong's Word Study lexicon** (§12, `df00470`+).
 
 ---
 
@@ -212,3 +212,14 @@ Field feedback: moving the theme font-size slider (up or down) appeared to do no
 - Fit cache key versioned to v2 and now carries font size, min/max bounds and margins, so every theme edit re-fits instead of serving stale chunks.
 - Regression tests (themeFontControl.test.ts): theme size renders exactly when content fits; raising the theme size raises fitted sizes via splitting; the 20% shrink floor; margins change the measured box. 97/97 tests.
 Still true: per-item manual font size (EasyWorship editor) and per-item Auto-Fit Off override the theme for that item by design; imported presentation/media snapshots keep their frozen look.
+
+---
+
+## 12. Dec 9 Night Round — Offline Strong's Word Study (v1.14)
+
+**Shipped ✅** A complete offline Greek & Hebrew lexicon (word study) with zero network dependence and zero API keys:
+
+- **Data (public-domain, ships with the app):** `scripts/build_lexicon.py` compiles the KJV with inline Strong's tags (all **31,102 verses**, **326,681** `[H####]/[G####]` references) and the Strong's Hebrew/Greek dictionary (**12,040 entries**: original word, transliteration, part of speech, definition, KJV renderings) into two gzipped bundles in `public/lexicon/` (~2.6 MB total). The regex-based extractor survives the source repo's JSON escaping defects, and a data-integrity test pins the verse count, spot verses (Gen 1:1, John 3:16), and famous entries (H430, G26, G5485).
+- **Store (`src/lib/lexiconStore.ts`):** on-demand `fetch` + `DecompressionStream` loading with in-memory verse index and a sorted search index; Strong's-number canonicalization (`h0430` → `H430`), word-tap token parsing (multi-ref words like `created[H1254][H853]` keep both references), and transliteration/definition/full-text search.
+- **UI (new `Lexicon` dock tab, `src/components/LexiconView.tsx`):** browse any verse book/chapter/verse with tagged words underlined (amber = Hebrew OT, blue = Greek NT); tap a word for its full entry (original script with correct right-to-left Hebrew rendering, transliteration, part of speech, definition, KJV renderings); or search the dictionary directly (`H430`, `G26`, `agape`, `grace`). First open unpacks the bundles once, then everything is instant and offline.
+- Tests: `116/116` green including the new lexicon suite; production build clean.

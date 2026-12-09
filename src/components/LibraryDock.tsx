@@ -9,6 +9,7 @@ import {
   Globe,
   Image as ImageIcon,
   KeyRound,
+  Languages,
   Mic,
   Music,
   Palette,
@@ -51,6 +52,7 @@ import { passB2SemanticIndex } from "../lib/pipeline/passB2Semantic";
 import { AudioSignalTelemetry } from "../lib/pipeline/audioCapture";
 import { PipelineSettings, WhisperModelId } from "../lib/pipeline/pipelineSettings";
 import { WebTabView } from "./WebTabView";
+import { LexiconView } from "./LexiconView";
 import { WebLink } from "../lib/webLinks";
 import { ApiKeyValidationResult } from "../lib/pipeline/apiKeyValidator";
 import { ModelDownloadProgress, WhisperModelStatus } from "../lib/tauriBridge";
@@ -74,6 +76,7 @@ export type DockTab =
   | "songs"
   | "media"
   | "web"
+  | "lexicon"
   | "themes"
   | "alerts"
   | "pipeline"
@@ -552,6 +555,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
     { id: "songs", label: `Songs (${songs.length})`, icon: <Music className="h-3.5 w-3.5" /> },
     { id: "media", label: `Media (${media.length})`, icon: <ImageIcon className="h-3.5 w-3.5" /> },
     { id: "web", label: "Web", icon: <Globe className="h-3.5 w-3.5" /> },
+    { id: "lexicon", label: "Lexicon", icon: <Languages className="h-3.5 w-3.5" /> },
     { id: "themes", label: "Themes", icon: <Palette className="h-3.5 w-3.5" /> },
     { id: "alerts", label: "Alerts & Stage", icon: <AlertTriangle className="h-3.5 w-3.5" /> },
     { id: "pipeline", label: "AI Pipeline", icon: <Mic className="h-3.5 w-3.5" /> },
@@ -1487,6 +1491,8 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             onOpenInBrowser={onOpenWebInBrowser}
           />
         )}
+        {activeTab === "lexicon" && <LexiconView />}
+
         {activeTab === "media" && (
           <MediaLibraryView
             media={media}
