@@ -34,10 +34,12 @@ import {
   ServiceType,
   Song,
   StageNote,
+  CountdownDisplay,
   StageTimer,
   ThemeAssignments,
   ThemeConfig,
 } from "../types/domain";
+import { countdownReadout } from "../lib/countdown";
 import { bibleStore } from "../lib/bibleStore";
 import {
   ApiBibleDownloadProgress,
@@ -106,6 +108,7 @@ interface LibraryDockProps {
   congregationAlert: AlertBanner | null;
   stageNote: StageNote | null;
   stageTimer: StageTimer | null;
+  countdownDisplay: CountdownDisplay;
   auditLog: AuditLogEntry[];
   pipelineSettings: PipelineSettings;
   onUpdatePipelineSettings: (next: PipelineSettings) => void;
@@ -145,6 +148,7 @@ interface LibraryDockProps {
   onSetCongregationAlert: (alert: AlertBanner | null) => void;
   onSetStageNote: (note: StageNote | null) => void;
   onSetStageTimer: (timer: StageTimer | null) => void;
+  onSetCountdownDisplay: (display: CountdownDisplay) => void;
   // Phase 3 Agentic Studio props
   activeServiceType: ServiceType;
   lyricFollowMode: LyricFollowMode;
@@ -189,6 +193,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   congregationAlert,
   stageNote,
   stageTimer,
+  countdownDisplay,
   auditLog,
   pipelineSettings,
   onUpdatePipelineSettings,
@@ -228,6 +233,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   onSetCongregationAlert,
   onSetStageNote,
   onSetStageTimer,
+  onSetCountdownDisplay,
   sermonArchives,
   onAddItemsToSchedule,
   presentations,
@@ -324,6 +330,13 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   const [stageNoteInput, setStageNoteInput] = useState("");
   const [timerMinutes, setTimerMinutes] = useState(35);
   const [timerLabel, setTimerLabel] = useState("Sermon Time");
+  const [tickNow, setTickNow] = useState(() => Date.now());
+  useEffect(() => {
+    const interval = window.setInterval(() => setTickNow(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+  const stageTimerReadout =
+    stageTimer && stageTimer.running ? countdownReadout(stageTimer.targetEpochMs, tickNow) : null;
 
   const translations = useMemo(() => {
     void kjvReady;
@@ -1719,12 +1732,48 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   <button
                     type="button"
                     onClick={() => onSetStageTimer(null)}
-                    className="shrink-0 rounded bg-neutral-800 px-2 py-0.5 text-[11px] text-neutral-300"
+                    className="shrink-0 rounded bg-neutral-800 px-2 py-0.5 text-[11px] text-neutral-300 hover:bg-neutral-700"
                   >
                     Stop
                   </button>
                 )}
               </div>
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                <span className="text-[10px] uppercase tracking-wider text-neutral-500">Main screen</span>
+                {(["hidden", "corner", "full"] as CountdownDisplay[]).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => onSetCountdownDisplay(mode)}
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                      countdownDisplay === mode
+                        ? "bg-blue-600 text-white"
+                        : "bg-neutral-800 text-neutral-400 hover:bg-neutral-700"
+                    }`}
+                  >
+                    {mode === "hidden" ? "Off" : mode === "corner" ? "Corner" : "Full"}
+                  </button>
+                ))}
+              </div>
+              {stageTimerReadout && (
+                <div className="flex items-baseline gap-2">
+                  <span
+                    className={`font-mono text-2xl font-bold ${
+                      stageTimerReadout.expired ? "animate-pulse text-red-400" : "text-[#D4AF37]"
+                    }`}
+                  >
+                    {stageTimerReadout.text}
+                  </span>
+                  {stageTimerReadout.expired && (
+                    <span className="rounded bg-red-900/70 px-1.5 py-0.5 text-[10px] font-bold uppercase text-red-200">
+                      Time expired
+                    </span>
+                  )}
+                  {countdownDisplay === "hidden" && (
+                    <span className="text-[10px] uppercase tracking-wider text-neutral-500">stage only</span>
+                  )}
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                 <input
                   value={timerLabel}

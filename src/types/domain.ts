@@ -287,6 +287,9 @@ export interface StageTimer {
   running: boolean;
 }
 
+/** Where the stage countdown timer projects on the main output (EasyWorship-style pre-service countdown). */
+export type CountdownDisplay = "hidden" | "full" | "corner";
+
 export interface VerseDetectionEvent {
   id: string;
   book: string;
@@ -354,6 +357,8 @@ export interface LivePresentationState {
   congregationAlert: AlertBanner | null;
   stageNote: StageNote | null;
   timer: StageTimer | null;
+  /** Countdown projection mode for the stage timer on the main output. */
+  countdownDisplay: CountdownDisplay;
   /** Currently projected lower third / text overlay strap (null = hidden). */
   textOverlay: TextOverlay | null;
   updatedAt: string;

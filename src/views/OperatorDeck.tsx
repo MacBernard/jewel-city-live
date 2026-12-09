@@ -52,6 +52,7 @@ import {
   OutputMode,
   RenderedSlide,
   Schedule,
+  CountdownDisplay,
   ScheduleItem,
   ScriptureRef,
   SermonArchive,
@@ -288,6 +289,22 @@ export const OperatorDeck: React.FC = () => {
   const [congregationAlert, setCongregationAlert] = useState<AlertBanner | null>(null);
   const [stageNote, setStageNote] = useState<StageNote | null>(null);
   const [stageTimer, setStageTimer] = useState<StageTimer | null>(null);
+  const [countdownDisplay, setCountdownDisplay] = useState<CountdownDisplay>(() => {
+    try {
+      const raw = localStorage.getItem("jcl_v1_countdown_display");
+      return raw === "full" || raw === "corner" ? raw : "hidden";
+    } catch {
+      return "hidden";
+    }
+  });
+  const handleSetCountdownDisplay = (mode: CountdownDisplay) => {
+    setCountdownDisplay(mode);
+    try {
+      localStorage.setItem("jcl_v1_countdown_display", mode);
+    } catch {
+      // storage unavailable
+    }
+  };
 
   // Module 1 Phase 2 Live Scripture Pipeline state
   const [pipelineSettings, setPipelineSettings] = useState<PipelineSettings>(() =>
@@ -663,6 +680,7 @@ export const OperatorDeck: React.FC = () => {
       congregationAlert,
       stageNote,
       timer: stageTimer,
+      countdownDisplay,
       textOverlay: activeTextOverlay,
       updatedAt: new Date().toISOString(),
     }),
@@ -676,6 +694,7 @@ export const OperatorDeck: React.FC = () => {
       congregationAlert,
       stageNote,
       stageTimer,
+      countdownDisplay,
       activeTextOverlay,
     ]
   );
@@ -3279,6 +3298,7 @@ export const OperatorDeck: React.FC = () => {
                   congregationAlert={congregationAlert}
                   stageNote={stageNote}
                   stageTimer={stageTimer}
+                  countdownDisplay={countdownDisplay}
                   auditLog={auditLog}
                   pipelineSettings={pipelineSettings}
                   onUpdatePipelineSettings={handleUpdatePipelineSettings}
@@ -3392,6 +3412,7 @@ export const OperatorDeck: React.FC = () => {
                   onSetCongregationAlert={setCongregationAlert}
                   onSetStageNote={setStageNote}
                   onSetStageTimer={setStageTimer}
+                  onSetCountdownDisplay={handleSetCountdownDisplay}
                   activeServiceType={activeSchedule?.serviceType ?? "Sunday 8:30 AM"}
                   lyricFollowMode={lyricFollowMode}
                   onLyricFollowModeChange={(m) => {

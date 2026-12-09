@@ -15,6 +15,7 @@ const INITIAL_STATE: LivePresentationState = {
   stageNote: null,
   timer: null,
   textOverlay: null,
+  countdownDisplay: "hidden",
   updatedAt: new Date().toISOString(),
 };
 

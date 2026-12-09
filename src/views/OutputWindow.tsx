@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { LivePresentationState } from "../types/domain";
 import { presentationBus } from "../lib/eventBus";
+import { countdownReadout } from "../lib/countdown";
 import { tauriCloseDisplay, tauriOpenDisplayDevtools } from "../lib/tauriBridge";
 import { SlideCanvas } from "../components/SlideCanvas";
 import { WindowErrorBoundary } from "../components/WindowErrorBoundary";
@@ -16,12 +17,28 @@ const INITIAL_STATE: LivePresentationState = {
   stageNote: null,
   timer: null,
   textOverlay: null,
+  countdownDisplay: "hidden",
   updatedAt: new Date().toISOString(),
 };
 
 const OutputWindowInner: React.FC = () => {
   const [state, setState] = useState<LivePresentationState>(INITIAL_STATE);
   const mediaElRef = useRef<HTMLVideoElement | null>(null);
+
+  // Countdown / timer alerts (EasyWorship-style): the projected readout ticks locally so
+  // the display stays smooth without flooding the event bus.
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = window.setInterval(() => setNowTick(Date.now()), 250);
+    return () => window.clearInterval(tick);
+  }, []);
+
+  const countdown =
+    state.timer && state.timer.running && state.countdownDisplay !== "hidden"
+      ? countdownReadout(state.timer.targetEpochMs, nowTick)
+      : null;
+  const showFullCountdown = countdown !== null && state.countdownDisplay === "full";
+  const showCornerCountdown = countdown !== null && state.countdownDisplay === "corner";
 
   // Roadmap P1: the console drives output playback (play/pause/seek/loop) over the bus
   // and receives state ticks back so its transport bar stays in sync.
@@ -151,6 +168,61 @@ const OutputWindowInner: React.FC = () => {
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Stage Timer projected full-screen (EasyWorship-style pre-service countdown) */}
+      {showFullCountdown && countdown && (
+        <div
+          className="absolute inset-0 z-20 flex select-none flex-col items-center justify-center"
+          style={{ background: "radial-gradient(120% 120% at 50% 0%, #1A0509 0%, #050506 60%, #000000 100%)" }}
+        >
+          <div
+            className="font-serif uppercase text-[#C9A227]"
+            style={{ fontSize: "clamp(16px, 2.4vw, 44px)", letterSpacing: "0.35em" }}
+          >
+            {state.timer?.label || "Countdown"}
+          </div>
+          <div
+            className={`font-mono font-bold ${
+              countdown.expired ? "animate-pulse text-red-500" : "text-[#F7F4EB]"
+            }`}
+            style={{
+              fontSize: "clamp(72px, 17vw, 340px)",
+              lineHeight: 1.05,
+              textShadow: countdown.expired
+                ? "0 0 4vh rgba(239, 68, 68, 0.35)"
+                : "0 0 5vh rgba(201, 162, 39, 0.25)",
+            }}
+          >
+            {countdown.expired ? "TIME UP" : countdown.text}
+          </div>
+          <div
+            className="rounded-full"
+            style={{
+              height: 3,
+              width: "14vw",
+              background: countdown.expired ? "rgba(239, 68, 68, 0.5)" : "#C9A227",
+            }}
+          />
+        </div>
+      )}
+
+      {/* Stage Timer corner overlay over live content */}
+      {showCornerCountdown && countdown && (
+        <div className="absolute bottom-[4%] right-[4%] z-20 flex items-center gap-[0.8vw] rounded-xl border border-[#C9A227]/40 bg-black/70 px-[1.2vw] py-[0.6vw] shadow-2xl backdrop-blur-sm">
+          <span
+            className="uppercase text-[#C9A227]"
+            style={{ fontSize: "clamp(10px, 1vw, 20px)", letterSpacing: "0.2em" }}
+          >
+            {state.timer?.label || "Countdown"}
+          </span>
+          <span
+            className={`font-mono font-bold ${countdown.expired ? "animate-pulse text-red-400" : "text-[#F7F4EB]"}`}
+            style={{ fontSize: "clamp(16px, 2.2vw, 44px)" }}
+          >
+            {countdown.text}
+          </span>
         </div>
       )}
     </div>
