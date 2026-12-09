@@ -567,7 +567,12 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
                   <span className="rounded bg-red-950 px-1 text-[9px] font-bold text-red-300">Invalid</span>
                 )}
                 {geminiValidation.status === "offline" && (
-                  <span className="rounded bg-amber-950 px-1 text-[9px] font-bold text-amber-300">No network</span>
+                  <span
+                    title={geminiValidation.message}
+                    className="rounded bg-amber-950 px-1 text-[9px] font-bold text-amber-300"
+                  >
+                    Not verified
+                  </span>
                 )}
               </span>
             </div>
@@ -628,7 +633,12 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
                   <span className="rounded bg-red-950 px-1 text-[9px] font-bold text-red-300">Invalid</span>
                 )}
                 {deepgramValidation.status === "offline" && (
-                  <span className="rounded bg-amber-950 px-1 text-[9px] font-bold text-amber-300">No network</span>
+                  <span
+                    title={deepgramValidation.message}
+                    className="rounded bg-amber-950 px-1 text-[9px] font-bold text-amber-300"
+                  >
+                    Not verified
+                  </span>
                 )}
               </span>
             </div>
