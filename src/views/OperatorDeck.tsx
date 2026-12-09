@@ -65,6 +65,12 @@ import {
   persistTranscriptSession,
 } from "../lib/transcriptHistory";
 import { DEFAULT_OUTPUT_RESOLUTION, OutputResolution } from "../lib/slideAutoFit";
+import {
+  classifyConnection,
+  connectionStatusLabel,
+  shouldAutoStopListening,
+  ConnectionHealthStatus,
+} from "../lib/connectionHealth";
 import { bibleStore } from "../lib/bibleStore";
 import { formatReferenceLabel, parseScriptureReference } from "../lib/bibleParser";
 import { presentationBus } from "../lib/eventBus";
@@ -197,6 +203,11 @@ export const OperatorDeck: React.FC = () => {
   const [kjvReady, setKjvReady] = useState(false);
   const [translation, setTranslation] = useState("KJV");
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
+  // Connection health & idle-timeout protection (PRD P1 roadmap)
+  const [healthTick, setHealthTick] = useState(0);
+  const lastPipelineActivityAtRef = useRef<number | null>(null);
+  const listenStartedAtRef = useRef<number>(Date.now());
+  const idleStopInProgressRef = useRef(false);
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
   const [mainOutputOpen, setMainOutputOpen] = useState(false);
   const [stageDisplayOpen, setStageDisplayOpen] = useState(false);
@@ -1299,6 +1310,54 @@ export const OperatorDeck: React.FC = () => {
     recordTranscriptHistoryRef.current = recordTranscriptHistorySegment;
   }, [recordTranscriptHistorySegment]);
 
+  // Idle-timeout protection (PRD P1): auto-stop Listen after 30 minutes of zero
+  // pipeline signal so a silently hung worker can never tie up the hall PC.
+  const autoStopIdleListen = useCallback(async () => {
+    if (idleStopInProgressRef.current) return;
+    const runner = runnerRef.current;
+    if (!runner || !runner.isRunning()) return;
+    idleStopInProgressRef.current = true;
+    try {
+      await runner.stop();
+      await flushActiveTranscriptSession(true);
+      lastPipelineActivityAtRef.current = null;
+      setIsListening(false);
+      setActiveEngineLabel("Idle");
+      setPipelineStatusMsg(
+        "Listen auto-stopped after 30 minutes of no audio signal (hall-PC protection). Click Listen to resume."
+      );
+    } finally {
+      idleStopInProgressRef.current = false;
+    }
+  }, [flushActiveTranscriptSession]);
+
+  useEffect(() => {
+    if (!isListening) return;
+    const timer = window.setInterval(() => {
+      setHealthTick((t) => t + 1);
+      if (
+        shouldAutoStopListening(
+          lastPipelineActivityAtRef.current,
+          listenStartedAtRef.current,
+          Date.now()
+        )
+      ) {
+        void autoStopIdleListen();
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isListening, autoStopIdleListen]);
+
+  const connectionStatus: ConnectionHealthStatus = useMemo(() => {
+    void healthTick;
+    return classifyConnection({
+      browserOnline: isOnline,
+      onlineEngineActive: isListening && pipelineSettings.sttMode !== "offline_whisper",
+      lastOnlineEngineEventAtMs: lastPipelineActivityAtRef.current,
+      now: Date.now(),
+    });
+  }, [isOnline, isListening, pipelineSettings.sttMode, healthTick]);
+
   const lastTelemetryEmitAtRef = useRef<number>(0);
   const quietSinceAtRef = useRef<number | null>(null);
   const clipHoldUntilRef = useRef<number>(0);
@@ -1340,8 +1399,10 @@ export const OperatorDeck: React.FC = () => {
           stabilizedStatus = "good";
         }
         setTelemetry(stabilizedStatus === t.status ? t : { ...t, status: stabilizedStatus });
+        lastPipelineActivityAtRef.current = Date.now();
       },
       onTranscript: (seg) => {
+        lastPipelineActivityAtRef.current = Date.now();
         setTranscripts((prev) => {
           const existingIdx = prev.findIndex((p) => p.id === seg.id);
           if (existingIdx >= 0) {
@@ -1355,6 +1416,7 @@ export const OperatorDeck: React.FC = () => {
         module3TranscriptRef.current(seg);
       },
       onDetection: ({ detection, latencyMs }) => {
+        lastPipelineActivityAtRef.current = Date.now();
         detectionHandlerRef.current(detection, latencyMs);
       },
       onStatus: (msg, running, label) => {
@@ -1363,6 +1425,7 @@ export const OperatorDeck: React.FC = () => {
         setActiveEngineLabel(label);
       },
       onDiagnostics: (diag) => {
+        lastPipelineActivityAtRef.current = Date.now();
         // Dec 7 hardening #3: Reject stale diagnostics from an older worker instance ID
         // so two workers can NEVER mix their counters into one readout.
         const seqMatch = diag.workerInstanceId?.match(/^w(\d+)-/);
@@ -1598,6 +1661,8 @@ export const OperatorDeck: React.FC = () => {
         engine: engineLabel,
         segments: [],
       };
+      listenStartedAtRef.current = Date.now();
+      lastPipelineActivityAtRef.current = null;
       await runner.start(pipelineSettings);
     }
   }, [pipelineSettings, flushActiveTranscriptSession]);
@@ -2277,18 +2342,22 @@ export const OperatorDeck: React.FC = () => {
 
           <div
             title={
-              isOnline
-                ? "Online (Offline-First KJV & SQLite active)"
-                : "Offline Mode — Core presentation & Pass A Scripture Detection fully operational"
+              connectionStatus === "online"
+                ? "Connected (Offline-First KJV & SQLite active)"
+                : connectionStatus === "offline"
+                ? "Offline Mode — Core presentation & Pass A Scripture Detection fully operational"
+                : "Online, but the active online engine has not responded for over a minute — check the uplink or switch to Offline Whisper"
             }
             className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-              isOnline
+              connectionStatus === "online"
                 ? "bg-emerald-950/80 text-emerald-300 border border-emerald-800/50"
+                : connectionStatus === "degraded"
+                ? "bg-red-950/90 text-red-300 border border-red-700/60"
                 : "bg-amber-950/90 text-amber-300 border border-amber-700/60"
             }`}
           >
-            {!isOnline && <WifiOff className="h-3 w-3" />}
-            {isOnline ? "READY" : "OFFLINE"}
+            {connectionStatus !== "online" && <WifiOff className="h-3 w-3" />}
+            {connectionStatusLabel(connectionStatus)}
           </div>
         </div>
       </header>
