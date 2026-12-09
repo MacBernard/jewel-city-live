@@ -25,7 +25,7 @@ export interface TranscriptSegment {
 export interface SttEngineCallbacks {
   onTranscript: (segment: TranscriptSegment) => void;
   onStatus: (message: string) => void;
-  onFailoverNeeded: (reason: string) => void;
+  onFailoverNeeded: (reason: string, target?: SttEngineId) => void;
   onDiagnostics?: (diag: WorkerDiagnostics) => void;
   onError?: (err: NativeTranscriptError) => void;
 }
@@ -230,6 +230,18 @@ export class OfflineWhisperEngine implements TranscriptionEnginePlugin {
 }
 
 /**
+ * Deepgram failover chain (Benedict, Dec 9 2026): Deepgram Nova-3 is the PRIMARY
+ * transcription engine; Gemini Audio is its alternative while the internet is up;
+ * Offline Whisper takes over only when there is no connection.
+ */
+export const DEEPGRAM_MAX_RECONNECT_ATTEMPTS = 5;
+
+export function deepgramFailoverTarget(settings: PipelineSettings): SttEngineId {
+  if (!navigator.onLine) return "offline_whisper";
+  return settings.geminiApiKey.trim() ? "online_gemini" : "offline_whisper";
+}
+
+/**
  * Engine 2: Online Deepgram Nova-3 real-time WebSocket streaming (<300ms latency).
  * PRIMARY transcription engine (Benedict, Dec 9 2026): when Deepgram is selected it is
  * the ONLY engine - no silent drop to Offline Whisper. Connection trouble triggers an
@@ -268,8 +280,12 @@ export class DeepgramNova3Engine implements TranscriptionEnginePlugin {
 
     const apiKey = settings.deepgramApiKey.trim();
     if (!apiKey) {
-      callbacks.onStatus(
-        "Deepgram is the transcription engine, but no API key is configured - add it in AI Pipeline settings."
+      const target = deepgramFailoverTarget(settings);
+      callbacks.onFailoverNeeded(
+        target === "online_gemini"
+          ? "Deepgram API key not configured - switching to the Gemini Audio alternative."
+          : "Deepgram API key not configured and no Gemini key either - switching to Offline Whisper.",
+        target
       );
       return;
     }
@@ -384,12 +400,13 @@ export class DeepgramNova3Engine implements TranscriptionEnginePlugin {
   }
 
   /**
-   * Primary-only resilience: Deepgram retries itself instead of silently dropping to
-   * Offline Whisper. Backoff 1s, 2s, 4s, 8s, then a 15s cap, retrying until Listen is
-   * stopped, so a dropped church-hall connection heals when the internet returns.
+   * Failover-chain resilience: Deepgram retries itself first (backoff 1s, 2s, 4s, 8s,
+   * 15s) so a brief church-hall hiccup heals on its own. Only after
+   * DEEPGRAM_MAX_RECONNECT_ATTEMPTS failed attempts does it hand off: to Gemini Audio
+   * when the internet is up, or to Offline Whisper when there is no connection.
    */
   private scheduleReconnect(reason: string): void {
-    if (this.stopped || !this.lastCallbacks) return;
+    if (this.stopped || !this.lastSettings || !this.lastCallbacks) return;
     this.connectEpoch++; // invalidate every handler from the failed connection
     if (this.connectTimeout) {
       window.clearTimeout(this.connectTimeout);
@@ -397,8 +414,21 @@ export class DeepgramNova3Engine implements TranscriptionEnginePlugin {
     }
     this.ws = null;
     this.reconnectAttempt++;
+    const callbacks = this.lastCallbacks;
+    if (this.reconnectAttempt > DEEPGRAM_MAX_RECONNECT_ATTEMPTS) {
+      const target = deepgramFailoverTarget(this.lastSettings);
+      callbacks.onFailoverNeeded(
+        target === "online_gemini"
+          ? "Deepgram unreachable after 5 reconnect attempts - switching to the Gemini Audio alternative."
+          : "Deepgram unreachable and no internet for Gemini - switching to Offline Whisper.",
+        target
+      );
+      return;
+    }
     const delayMs = Math.min(15000, 1000 * Math.pow(2, this.reconnectAttempt - 1));
-    this.lastCallbacks.onStatus(`${reason} - reconnecting (attempt ${this.reconnectAttempt})...`);
+    callbacks.onStatus(
+      `${reason} - reconnecting (attempt ${this.reconnectAttempt}/${DEEPGRAM_MAX_RECONNECT_ATTEMPTS})...`
+    );
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
       this.connect();
