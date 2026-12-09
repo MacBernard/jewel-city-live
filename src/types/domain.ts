@@ -332,6 +332,14 @@ export interface AuditLogEntry {
   latencyMs: number;
 }
 
+/** Lower thirds & text overlays (PRD §presentation-core): name/title or topic straps projectable over any live content, independent of the slide flow. */
+export interface TextOverlay {
+  id: string;
+  name: string;
+  title?: string;
+  topic?: string;
+}
+
 export interface LivePresentationState {
   outputMode: OutputMode;
   liveItemTitle: string;
@@ -342,6 +350,8 @@ export interface LivePresentationState {
   congregationAlert: AlertBanner | null;
   stageNote: StageNote | null;
   timer: StageTimer | null;
+  /** Currently projected lower third / text overlay strap (null = hidden). */
+  textOverlay: TextOverlay | null;
   updatedAt: string;
 }
 

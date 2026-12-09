@@ -30,6 +30,7 @@ import {
   Search,
   Settings,
   Sparkles,
+  Tag,
   Square,
   Sun,
   Trash2,
@@ -40,6 +41,7 @@ import {
 } from "lucide-react";
 import {
   AlertBanner,
+  TextOverlay,
   AuditLogEntry,
   DetectedVerseHistoryItem,
   DisplayInfo,
@@ -597,6 +599,33 @@ export const OperatorDeck: React.FC = () => {
     markOnboardingDone();
     setTourOpen(false);
   }, []);
+  // Lower thirds & text overlays: name/title straps projectable over any live content.
+  const [textOverlays, setTextOverlays] = useState<TextOverlay[]>(() => {
+    try {
+      const raw = localStorage.getItem("jcl_v1_text_overlays");
+      return raw ? (JSON.parse(raw) as TextOverlay[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [activeTextOverlay, setActiveTextOverlay] = useState<TextOverlay | null>(null);
+  const persistTextOverlays = useCallback((next: TextOverlay[]) => {
+    setTextOverlays(next);
+    try {
+      localStorage.setItem("jcl_v1_text_overlays", JSON.stringify(next));
+    } catch {
+      // storage unavailable: straps stay in memory for this session
+    }
+  }, []);
+
+  const [lowerThirdOpen, setLowerThirdOpen] = useState(false);
+  const [strapDraft, setStrapDraft] = useState<{ name: string; title: string; topic: string }>({
+    name: "",
+    title: "",
+    topic: "",
+  });
+
+
   const [liveMediaState, setLiveMediaState] = useState<MediaTransportState | null>(null);
   const publishMediaControl = useCallback((cmd: MediaTransportCommand) => {
     presentationBus.publish({ type: "MEDIA_CONTROL", payload: cmd });
@@ -634,6 +663,7 @@ export const OperatorDeck: React.FC = () => {
       congregationAlert,
       stageNote,
       timer: stageTimer,
+      textOverlay: activeTextOverlay,
       updatedAt: new Date().toISOString(),
     }),
     [
@@ -646,6 +676,7 @@ export const OperatorDeck: React.FC = () => {
       congregationAlert,
       stageNote,
       stageTimer,
+      activeTextOverlay,
     ]
   );
 
@@ -2311,6 +2342,110 @@ export const OperatorDeck: React.FC = () => {
           >
             <Compass className="h-3.5 w-3.5" />
           </button>
+
+<div className="relative">
+                    <button
+            type="button"
+            onClick={() => setLowerThirdOpen((v) => !v)}
+            title="Lower Thirds: project a name/title or topic strap over any live content"
+            className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-xs ${lowerThirdOpen ? "border-amber-500/60 bg-amber-900/30 text-amber-200" : "border-neutral-700 bg-neutral-900 text-neutral-300 hover:bg-neutral-800"}`}
+          >
+            <Tag className="h-3.5 w-3.5" />
+          </button>
+          {lowerThirdOpen && (
+            <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-xl border border-neutral-700 bg-neutral-950 shadow-2xl shadow-black/60 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-amber-200">Lower Thirds & Text Overlays</span>
+                {activeTextOverlay && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTextOverlay(null)}
+                    className="rounded bg-red-900/60 px-2 py-0.5 text-[10px] font-semibold text-red-200 hover:bg-red-800"
+                  >
+                    Hide strap
+                  </button>
+                )}
+              </div>
+              {activeTextOverlay && (
+                <p className="rounded-lg bg-amber-950/40 px-2 py-1 text-[10px] text-amber-200/90">
+                  Live over output: <strong>{activeTextOverlay.name}</strong>
+                  {activeTextOverlay.title ? ` — ${activeTextOverlay.title}` : ""}
+                </p>
+              )}
+              <div className="space-y-1.5">
+                <input
+                  value={strapDraft.name}
+                  onChange={(e) => setStrapDraft((d) => ({ ...d, name: e.target.value }))}
+                  placeholder="Name (e.g. Pastor Shehu Makama)"
+                  className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-[11px] text-white placeholder:text-neutral-600 focus:border-amber-500 focus:outline-none"
+                />
+                <input
+                  value={strapDraft.title}
+                  onChange={(e) => setStrapDraft((d) => ({ ...d, title: e.target.value }))}
+                  placeholder="Title (e.g. Lead Pastor) — optional"
+                  className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-[11px] text-white placeholder:text-neutral-600 focus:border-amber-500 focus:outline-none"
+                />
+                <input
+                  value={strapDraft.topic}
+                  onChange={(e) => setStrapDraft((d) => ({ ...d, topic: e.target.value }))}
+                  placeholder="Topic strap (e.g. The Substance of Reality) — optional"
+                  className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-[11px] text-white placeholder:text-neutral-600 focus:border-amber-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!strapDraft.name.trim()) return;
+                    const strap: TextOverlay = {
+                      id: `strap-${crypto.randomUUID()}`,
+                      name: strapDraft.name.trim(),
+                      title: strapDraft.title.trim() || undefined,
+                      topic: strapDraft.topic.trim() || undefined,
+                    };
+                    persistTextOverlays([...textOverlays, strap]);
+                    setStrapDraft({ name: "", title: "", topic: "" });
+                  }}
+                  className="w-full rounded-lg bg-amber-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-amber-500"
+                >
+                  Save strap
+                </button>
+              </div>
+              <div className="max-h-56 space-y-1 overflow-y-auto">
+                {textOverlays.length === 0 && (
+                  <p className="text-[10px] text-neutral-500">Saved straps appear here for one-click projection.</p>
+                )}
+                {textOverlays.map((strap) => (
+                  <div
+                    key={strap.id}
+                    className="flex items-center gap-1.5 rounded-lg border border-neutral-800 bg-neutral-900/70 px-2 py-1.5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[11px] font-medium text-neutral-200">{strap.name}</p>
+                      {(strap.title || strap.topic) && (
+                        <p className="truncate text-[10px] text-neutral-500">{[strap.title, strap.topic].filter(Boolean).join(" · ")}</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTextOverlay(strap)}
+                      className="shrink-0 rounded bg-amber-600/90 px-2 py-1 text-[10px] font-semibold text-white hover:bg-amber-500"
+                    >
+                      Show
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => persistTextOverlays(textOverlays.filter((t) => t.id !== strap.id))}
+                      title="Delete strap"
+                      className="shrink-0 rounded p-1 text-neutral-400 hover:bg-neutral-800 hover:text-red-400"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[10px] text-neutral-500">Straps project over whatever is live — slides, media or web — without touching the schedule flow.</p>
+            </div>
+          )}
+        </div>
 
           <button
             type="button"

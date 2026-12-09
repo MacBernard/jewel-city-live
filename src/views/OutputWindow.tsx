@@ -15,6 +15,7 @@ const INITIAL_STATE: LivePresentationState = {
   congregationAlert: null,
   stageNote: null,
   timer: null,
+  textOverlay: null,
   updatedAt: new Date().toISOString(),
 };
 
@@ -106,6 +107,7 @@ const OutputWindowInner: React.FC = () => {
 
   return (
     <div className="flex h-screen w-screen items-center justify-center bg-black overflow-hidden">
+      <style>{`@keyframes jclStrapIn { from { opacity: 0; transform: translateY(18%); } to { opacity: 1; transform: translateY(0); } }`}</style>
       <SlideCanvas
         slide={state.liveSlide}
         mode={state.outputMode}
@@ -114,6 +116,43 @@ const OutputWindowInner: React.FC = () => {
         mediaElementRef={mediaElRef}
         className="h-full w-full"
       />
+      {state.textOverlay && (
+        <div
+          key={state.textOverlay.id}
+          className="pointer-events-none absolute bottom-[6%] left-[5%] max-w-[90%] jcl-lower-third"
+          style={{ animation: "jclStrapIn 420ms cubic-bezier(0.16, 1, 0.3, 1) both" }}
+        >
+          <div className="flex items-stretch overflow-hidden rounded-r-xl shadow-2xl">
+            <div className="w-[0.55%] min-w-[6px] bg-[#C9A227]" />
+            <div className="bg-gradient-to-r from-[#4A0A18] via-[#6E1220] to-[#4A0A18] px-[2.2%] py-[1.1%]">
+              <div className="flex items-baseline gap-[0.9vw]">
+                <span
+                  className="font-serif text-[#F7F4EB] leading-tight"
+                  style={{ fontSize: "clamp(20px, 2.6vw, 54px)", letterSpacing: "0.02em" }}
+                >
+                  {state.textOverlay.name}
+                </span>
+                {state.textOverlay.title && (
+                  <span
+                    className="text-[#C9A227] leading-tight"
+                    style={{ fontSize: "clamp(12px, 1.4vw, 28px)", letterSpacing: "0.08em", textTransform: "uppercase" }}
+                  >
+                    {state.textOverlay.title}
+                  </span>
+                )}
+              </div>
+              {state.textOverlay.topic && (
+                <p
+                  className="mt-[0.3vh] text-[#EAD9A0]/90 leading-snug"
+                  style={{ fontSize: "clamp(11px, 1.15vw, 24px)" }}
+                >
+                  {state.textOverlay.topic}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

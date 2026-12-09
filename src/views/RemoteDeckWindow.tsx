@@ -22,6 +22,7 @@ const INITIAL_STATE: LivePresentationState = {
   congregationAlert: null,
   stageNote: null,
   timer: null,
+  textOverlay: null,
   updatedAt: new Date().toISOString(),
 };
 
