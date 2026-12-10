@@ -43,6 +43,13 @@ import { CANONICAL_BOOKS, formatReferenceLabel } from "../lib/bibleParser";
 import { bibleStore } from "../lib/bibleStore";
 import { renderScheduleItemSlides } from "../lib/slideRenderer";
 import { wrapSelectionWithMarkup } from "../lib/richText";
+import { loadApiBibleKey } from "../lib/apiBibleClient";
+import {
+  ensureTranslationInstalled,
+  getBibleSelectOptions,
+  getStatusFor,
+} from "../lib/bibleActivation";
+import { InlineFormatBar } from "./InlineFormatBar";
 import {
   classifyMediaKind,
   resolveMediaAssetUrl,
@@ -222,6 +229,10 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
   const [translation, setTranslation] = useState(defaultTranslation || "KJV");
   const [customScriptureText, setCustomScriptureText] = useState("");
   const [useCustomScriptureText, setUseCustomScriptureText] = useState(false);
+  const [bibleDlMsg, setBibleDlMsg] = useState<string | null>(null);
+  const [, setBibleTick] = useState(0);
+  const wordingAreaRef = useRef<HTMLTextAreaElement | null>(null);
+  const songLyricsAreaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Slide & Presentation editor state
   const [customSlides, setCustomSlides] = useState<EditableCustomSlide[]>([]);
@@ -619,12 +630,24 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
     customSlides[0].body.trim() === presetBody &&
     !customSlides[0].mediaSrc &&
     !customSlides[0].objectMediaSrc;
+  const onlyPresetSongSections =
+    songSections.length > 0 &&
+    songSections.every((s) => {
+      const t = s.lines.trim();
+      return (
+        t.length === 0 ||
+        t === "Enter verse lyrics here...\nLine two of verse" ||
+        t === "Enter chorus lyrics here..."
+      );
+    });
   const hasUnsavedEditorContent =
-    (effectiveMode === "presentation" || effectiveMode === "slide") &&
-    (isEditingExisting ||
-      !onlyPresetSlide ||
-      (bareTitle.length > 0 && bareTitle !== presetTitle) ||
-      (bareSubtitle.length > 0 && bareSubtitle !== "Presentation Deck"));
+    effectiveMode === "song"
+      ? isEditingExisting || bareTitle.length > 0 || !onlyPresetSongSections
+      : (effectiveMode === "presentation" || effectiveMode === "slide") &&
+        (isEditingExisting ||
+          !onlyPresetSlide ||
+          (bareTitle.length > 0 && bareTitle !== presetTitle) ||
+          (bareSubtitle.length > 0 && bareSubtitle !== "Presentation Deck"));
   const requestClose = () => {
     if (hasUnsavedEditorContent) {
       setConfirmClose(true);
@@ -691,6 +714,76 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
       }
     }
     setItemStyleOverride({});
+  };
+
+  // B39: Bible picker activation. Installed translations switch instantly; ones the saved
+  // API.Bible key carries download & cache offline first, then switch.
+  const hasBibleApiKey = Boolean(loadApiBibleKey().trim());
+
+  const handleScriptureBibleSelect = async (code: string) => {
+    const upper = code.toUpperCase();
+    if (bibleStore.isInstalled(upper)) {
+      setTranslation(upper);
+      reloadMasterVerseText(book, chapter, verseStart, verseEnd, upper);
+      return;
+    }
+    const status = getStatusFor(upper, hasBibleApiKey);
+    if (status !== "ready_to_download") {
+      setBibleDlMsg(
+        status === "needs_api_key"
+          ? `${upper} needs an API.Bible key — save one in Settings first.`
+          : `${upper} is not available on your key.`
+      );
+      return;
+    }
+    setBibleDlMsg(`Downloading ${upper} from API.Bible...`);
+    try {
+      await ensureTranslationInstalled(upper, (p) => {
+        const pct = Math.round((p.completedChapters / Math.max(1, p.totalChapters)) * 100);
+        setBibleDlMsg(`Downloading ${upper}... ${p.currentBook} (${pct}%)`);
+      });
+      setBibleTick((t) => t + 1);
+      setTranslation(upper);
+      reloadMasterVerseText(book, chapter, verseStart, verseEnd, upper);
+      setBibleDlMsg(null);
+    } catch (err) {
+      setBibleDlMsg(err instanceof Error ? err.message : `Could not download ${upper}.`);
+    }
+  };
+
+  // B40: selection formatting for the scripture wording box.
+  const applyScriptureWordingFormat = (prefix: string, suffix: string) => {
+    const el = wordingAreaRef.current;
+    const start = el ? el.selectionStart : customScriptureText.length;
+    const end = el ? el.selectionEnd : customScriptureText.length;
+    const res = wrapSelectionWithMarkup(customScriptureText, start, end, prefix, suffix);
+    setCustomScriptureText(res.nextText);
+    setUseCustomScriptureText(true);
+    requestAnimationFrame(() => {
+      if (wordingAreaRef.current) {
+        wordingAreaRef.current.focus();
+        wordingAreaRef.current.setSelectionRange(res.nextCursorStart, res.nextCursorEnd);
+      }
+    });
+  };
+
+  // B40: selection formatting for the active song section's lyrics.
+  const applyLyricsFormat = (prefix: string, suffix: string) => {
+    const el = songLyricsAreaRef.current;
+    const sec = songSections[safePreviewIdx];
+    if (!el || !sec) return;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const res = wrapSelectionWithMarkup(sec.lines, start, end, prefix, suffix);
+    setSongSections((prev) =>
+      prev.map((s, idx) => (idx === safePreviewIdx ? { ...s, lines: res.nextText } : s))
+    );
+    requestAnimationFrame(() => {
+      if (songLyricsAreaRef.current) {
+        songLyricsAreaRef.current.focus();
+        songLyricsAreaRef.current.setSelectionRange(res.nextCursorStart, res.nextCursorEnd);
+      }
+    });
   };
 
   // Rich text selection formatter for Slide body
@@ -846,6 +939,30 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
 
       const songTitle = title.trim() || "Untitled Song";
       let linkedSongId = editingItem?.songId;
+
+      if (libraryOnly && !isEditingExisting) {
+        onSaveSongToLibrary({
+          id: `song-${crypto.randomUUID()}`,
+          title: songTitle,
+          author: songAuthor.trim(),
+          copyright: songCopyright.trim(),
+          tags: [],
+          themeId: themeId || undefined,
+          sections: cleanedSections,
+          audio:
+            songAudioIds.length > 0
+              ? songAudioIds.slice(0, 2).map((src, i) => ({
+                  id: `song-audio-${i}`,
+                  name: src.split("/").pop() || `Track ${i + 1}`,
+                  src,
+                }))
+              : undefined,
+          audioBalance: songAudioIds.length === 2 ? songAudioBalance : undefined,
+          updatedAt: new Date().toISOString(),
+        });
+        onClose();
+        return;
+      }
 
       if (saveSongToLibraryFlag) {
         const existingMaster = linkedSongId ? songs.find((s) => s.id === linkedSongId) : undefined;
@@ -1404,7 +1521,9 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                             sec, blank = off
                           </span>
                         </div>
+                        <InlineFormatBar onFormat={applyLyricsFormat} />
                         <textarea
+                          ref={songLyricsAreaRef}
                           rows={5}
                           value={songSections[safePreviewIdx].lines}
                           onChange={(e) =>
@@ -1577,18 +1696,24 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                       <select
                         value={translation}
                         onChange={(e) => {
-                          setTranslation(e.target.value);
-                          reloadMasterVerseText(book, chapter, verseStart, verseEnd, e.target.value);
+                          void handleScriptureBibleSelect(e.target.value);
                         }}
                         className="rounded border border-neutral-700 bg-neutral-900 px-1.5 py-1 text-white"
                       >
-                        {bibleStore.listInstalledTranslations().map((t) => (
-                          <option key={t.code} value={t.code}>
-                            {t.code}
+                        {getBibleSelectOptions(hasBibleApiKey).map((opt) => (
+                          <option
+                            key={opt.code}
+                            value={opt.code}
+                            disabled={opt.status === "needs_api_key" || opt.status === "unavailable"}
+                          >
+                            {opt.label}
                           </option>
                         ))}
                       </select>
                     </label>
+                    {bibleDlMsg && (
+                      <span className="text-[10px] text-amber-300">{bibleDlMsg}</span>
+                    )}
                   </div>
 
                   <div className="space-y-1">
@@ -1607,7 +1732,9 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                         Reset to Master
                       </button>
                     </div>
+                    <InlineFormatBar onFormat={applyScriptureWordingFormat} />
                     <textarea
+                      ref={wordingAreaRef}
                       rows={4}
                       value={customScriptureText}
                       onChange={(e) => {
@@ -2608,6 +2735,8 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
               ? "Creates and activates the new service schedule immediately."
               : effectiveMode === "presentation" && !isEditingExisting
               ? "Save keeps the deck in the Presentation Library only. Save to Schedule also adds it to the active schedule."
+              : effectiveMode === "song" && !isEditingExisting
+              ? "Save keeps the song in the Song Library only. Save to Schedule also adds it to the active schedule."
               : "Adds this item straight to the active Service Schedule and loads it in Preview."}
           </div>
           <div className="flex items-center gap-2">
@@ -2628,6 +2757,16 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                 Save
               </button>
             )}
+            {effectiveMode === "song" && !isEditingExisting && (
+              <button
+                type="button"
+                onClick={() => handleCommit(true)}
+                title="Save to the Song Library only (nothing added to the schedule)"
+                className="rounded-lg border border-blue-500/60 bg-blue-950/40 px-4 py-1.5 text-xs font-bold text-blue-200 hover:bg-blue-600 hover:text-white"
+              >
+                Save
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handleCommit()}
@@ -2639,7 +2778,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                 ? "Save to Library"
                 : isEditingExisting
                 ? "Save Schedule Item"
-                : effectiveMode === "presentation"
+                : effectiveMode === "presentation" || effectiveMode === "song"
                 ? "Save to Schedule"
                 : "Add to Schedule"}
             </button>
@@ -2683,8 +2822,14 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                 type="button"
                 onClick={() => {
                   setConfirmClose(false);
-                  if (effectiveMode === "presentation" && !isEditingExisting) handleCommit(true);
-                  else handleCommit();
+                  if (
+                    (effectiveMode === "presentation" || effectiveMode === "song") &&
+                    !isEditingExisting
+                  ) {
+                    handleCommit(true);
+                  } else {
+                    handleCommit();
+                  }
                 }}
                 className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-500"
               >

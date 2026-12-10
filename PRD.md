@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.19 · + Dec 10 Field Round)
+# Jewel City Presenter — Product Requirements Document (v1.20 · + Dec 10 Final Round)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -265,6 +265,19 @@ Benedict's field round 3 (Thu Dec 10, ~6:20 PM WAT), all UI-verified in headless
 1. Verse now jumps into view: whenever the selection lands on a different verse start (schedule trace, typed reference like "Genesis 1:10", search hits), the selected verse auto-scrolls into view so it is never hidden below the fold. Verified with Romans 8:28-30 (verse 28 lands visible).
 2. Song trace from schedule: clicking a song item on the schedule (single or double click) switches to the Songs tab, selects + scrolls to that song in the library list (same blue highlight as previewed), and clears the songs filter so the song is visible.
 3. Delete confirmation: the trash button on every song row and media card is now a two-step confirm. First click arms it (turns into a red "Confirm?" button, 4-second auto-reset), the second click actually deletes. A mistaken click can no longer wipe a song or media asset silently.
+
+### 13.6 Dec 10 final round: Bible picker fix + per-word colour (v1.20)
+
+**Feedback (Benedict, Thu Dec 10, ~9:35 PM WAT):** after regenerating the API.Bible key, the editors still list only 4 translations though the account grants more; and he wants (a) the B38 Save-button pattern extended to the other "new item" editors, starting with songs, and (b) per-word/phrase colouring — highlight a word or phrase inside a song body, presentation body or scripture wording and change only that piece's colour, like his screenshot.
+
+**Root cause of the 4-translation picker:** the key was never the problem. With a valid key, `matchApiBiblesToCatalog` matches the account's bibles and `applyApiBibleCatalog` (bibleStore.ts:270) marks matched entries `ready_to_download`, but every Bible select in the app rendered only `listInstalledTranslations()` — the matched-but-not-installed translations never appeared anywhere.
+
+**Shipped (B39 + B40):**
+1. **Bible picker shows all 18 with a key:** the new-scripture editor's translation dropdown now renders `getBibleSelectOptions(hasBibleApiKey)` — installed first (ready), then matched API.Bible translations marked "enter key / download", then needs-key, then unavailable. `bibleActivation.ts` (new) shares key-state detection + a re-render tick; the Settings API.Bible save now refreshes every open picker. The editor's badge also states the real store status (`N installed · catalog ready with your key` / `Offline only — 4 bundled`).
+2. **Save button on the New Song editor:** same B38 pattern — centered **Save** stores a new song in the Songs Library only; **Save to Schedule** stays the primary action for schedule use; library edits read **Save to Library**. Clicking outside/X with real song content (non-preset lyrics or a typed title) opens the same Save / Discard / Keep editing prompt; untouched preset songs still close directly.
+3. **Per-word/phrase colour (InlineFormatBar):** in the presentation editor body, the song section lyrics box and the scripture wording box, selecting a word or phrase pops a floating toolbar (Selection: B U Colour). **Colour** wraps the selection in `[color=#HEX]…[/color]` rich markup and the on-canvas preview renders the styled span immediately (`renderRichSlideText`); **B/U** wrap bold/underline. The markup strips cleanly to plain text everywhere plain text is shown (search, storage, slide bodies on the operator deck honour it in live output).
+
+**Verified live (puppeteer, 1366×768):** New Song opens (a hooks-order crash on open was found and fixed — refs moved above the early return); Save stores library-only and closes; guard triggers on the title input; lyrics toolbar wraps `Amazing [color=#F5C542]grace[/color] how sweet the sound` and the preview renders the styled span; scripture wording toolbar wraps identically; the editor's translation dropdown lists all 18 (installed first, TPT last); presentation Save/toolbar/guard regression intact. Tests: 141 passed. Build clean.
 
 ### 13.5 Dec 10 late night: Save button + click-outside guard (v1.19)
 

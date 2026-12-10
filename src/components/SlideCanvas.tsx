@@ -395,7 +395,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                     textShadow: "0 2px 12px rgba(0,0,0,0.8)",
                   }}
                 >
-                  {slide.body}
+                  {renderRichSlideText(slide.body)}
                 </div>
               )}
               {slide.footer && (

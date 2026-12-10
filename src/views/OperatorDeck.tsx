@@ -80,6 +80,7 @@ import {
   ConnectionHealthStatus,
 } from "../lib/connectionHealth";
 import { bibleStore } from "../lib/bibleStore";
+import { ensureTranslationInstalled, getBibleSelectOptions } from "../lib/bibleActivation";
 import { formatReferenceLabel, parseScriptureReference } from "../lib/bibleParser";
 import { presentationBus } from "../lib/eventBus";
 
@@ -986,6 +987,25 @@ export const OperatorDeck: React.FC = () => {
       }
     },
     [translation, handleSwitchTranslation]
+  );
+
+  // B39: download & switch to a translation the saved API.Bible key carries, straight from the toolbar.
+  const [bibleDlCode, setBibleDlCode] = useState<string | null>(null);
+
+  const handleActivateBible = useCallback(
+    async (code: string) => {
+      if (bibleDlCode) return;
+      setBibleDlCode(code);
+      try {
+        await ensureTranslationInstalled(code);
+        handleSwitchTranslation(code);
+      } catch (err) {
+        console.warn(`Could not activate ${code}:`, err);
+      } finally {
+        setBibleDlCode(null);
+      }
+    },
+    [bibleDlCode, handleSwitchTranslation]
   );
 
   const handleGoLiveSong = useCallback(
@@ -3820,6 +3840,23 @@ export const OperatorDeck: React.FC = () => {
                             {t.code}
                           </button>
                         ))}
+                        {getBibleSelectOptions(Boolean(loadApiBibleKey().trim()))
+                          .filter((o) => o.status === "ready_to_download")
+                          .map((o) => (
+                            <button
+                              key={o.code}
+                              type="button"
+                              title={`Download & cache ${o.name} offline, then switch`}
+                              onClick={() => void handleActivateBible(o.code)}
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold transition ${
+                                bibleDlCode === o.code
+                                  ? "bg-amber-600 text-white"
+                                  : "bg-neutral-900 text-amber-300 border border-amber-700/60 hover:text-white"
+                              }`}
+                            >
+                              {bibleDlCode === o.code ? "…" : `${o.code} ↓`}
+                            </button>
+                          ))}
                       </div>
                     )}
                   </div>

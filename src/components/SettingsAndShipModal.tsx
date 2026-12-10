@@ -935,8 +935,9 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                         const matches = matchApiBiblesToCatalog(entries);
                         bibleStore.applyApiBibleCatalog(matches, true);
                         const matchCount = Object.keys(matches).length;
+                        const matchedCodes = Object.keys(matches).join(", ") || "none";
                         setStatusMsg(
-                          `API.Bible connected (${entries.length} Bibles on key; ${matchCount} matched to Jewel City's 18-translation catalog). Select any ready translation in Scripture to download & cache offline.`
+                          `API.Bible connected: ${entries.length} Bibles on your key, ${matchCount} matched (${matchedCodes}). Pick a matched translation in Scripture to download & cache it offline.`
                         );
                       })
                       .catch((err) => {

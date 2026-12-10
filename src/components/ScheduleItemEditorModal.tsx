@@ -1,8 +1,10 @@
-﻿import React, { useEffect, useState } from "react";
+﻿import React, { useEffect, useRef, useState } from "react";
 import { Palette, RotateCcw, X } from "lucide-react";
 import { ScheduleItem, ThemeConfig } from "../types/domain";
 import { CANONICAL_BOOKS, formatReferenceLabel } from "../lib/bibleParser";
 import { bibleStore } from "../lib/bibleStore";
+import { wrapSelectionWithMarkup } from "../lib/richText";
+import { InlineFormatBar } from "./InlineFormatBar";
 
 interface ScheduleItemEditorModalProps {
   item: ScheduleItem | null;
@@ -41,6 +43,22 @@ export const ScheduleItemEditorModal: React.FC<ScheduleItemEditorModalProps> = (
   const [translation, setTranslation] = useState("KJV");
   const [customScriptureText, setCustomScriptureText] = useState("");
   const [useCustomText, setUseCustomText] = useState(false);
+  const wordingAreaRef = useRef<HTMLTextAreaElement>(null);
+
+  const applyWordingFormat = (prefix: string, suffix: string) => {
+    const el = wordingAreaRef.current;
+    const start = el ? el.selectionStart : customScriptureText.length;
+    const end = el ? el.selectionEnd : customScriptureText.length;
+    const res = wrapSelectionWithMarkup(customScriptureText, start, end, prefix, suffix);
+    setCustomScriptureText(res.nextText);
+    setUseCustomText(true);
+    requestAnimationFrame(() => {
+      if (wordingAreaRef.current) {
+        wordingAreaRef.current.focus();
+        wordingAreaRef.current.setSelectionRange(res.nextCursorStart, res.nextCursorEnd);
+      }
+    });
+  };
   const [textColorOverride, setTextColorOverride] = useState<string>("");
   const [accentColorOverride, setAccentColorOverride] = useState<string>("");
   const [themeId, setThemeId] = useState<string>("");
@@ -285,7 +303,9 @@ export const ScheduleItemEditorModal: React.FC<ScheduleItemEditorModalProps> = (
                     Reset to Master Bible
                   </button>
                 </div>
+                <InlineFormatBar onFormat={applyWordingFormat} />
                 <textarea
+                  ref={wordingAreaRef}
                   rows={4}
                   value={customScriptureText}
                   onChange={(e) => {
