@@ -4558,7 +4558,7 @@ export const OperatorDeck: React.FC = () => {
           setEditingScheduleIndex(null);
           setEditingDeck(null);
         }}
-        onSaveScheduleItem={(savedItem, isEditingExisting) => {
+        onSaveScheduleItem={(savedItem, isEditingExisting, libraryOnly) => {
           // B37 two-edit rule: an edit launched from the Presentation Library saves the MASTER
           // and syncs linked schedule copies; an edit launched on the schedule stays local.
           if (editingDeck) {
@@ -4591,6 +4591,11 @@ export const OperatorDeck: React.FC = () => {
           if (isEditingExisting && savedItem.deckId) {
             // Temporary schedule edit: detach this copy so master edits never overwrite it
             savedItem = { ...savedItem, deckEdited: true };
+          }
+          // B38: libraryOnly saves the deck to the Presentation Library without touching the schedule
+          if (libraryOnly) {
+            setPreviewOverrideItem(null);
+            return;
           }
           if (isEditingExisting && activeSchedule && editingScheduleIndex !== null) {
             const nextItems = activeSchedule.items.map((it, idx) =>

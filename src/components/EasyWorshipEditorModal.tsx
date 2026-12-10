@@ -75,7 +75,7 @@ export interface EasyWorshipEditorModalProps {
   defaultTranslation: string;
   activeSchedule: Schedule | null;
   onClose: () => void;
-  onSaveScheduleItem: (item: ScheduleItem, isEditingExisting: boolean) => void;
+  onSaveScheduleItem: (item: ScheduleItem, isEditingExisting: boolean, libraryOnly?: boolean) => void;
   onSaveSongToLibrary: (song: Song) => void;
   /** B37: where this edit lands. "schedule" = this schedule copy only (library master untouched); "library" = the Presentation Library master. */
   editScope?: "schedule" | "library";
@@ -234,6 +234,8 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
   const [mediaSearch, setMediaSearch] = useState("");
   // B37: when true, clicking a library asset assigns it as the active slide's object media (beside text)
   const [objectPickMode, setObjectPickMode] = useState(false);
+  // B38: set when the operator tries to leave the editor (backdrop/X) with unsaved content; shows Save/Discard instead of losing work
+  const [confirmClose, setConfirmClose] = useState(false);
   const [feedName, setFeedName] = useState("");
   const [feedUrl, setFeedUrl] = useState("");
   const [feedFolder, setFeedFolder] = useState("Live Feeds");
@@ -597,6 +599,40 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
 
   if (!open) return null;
 
+  // B38: never lose a prepared presentation to a stray click. Any attempt to leave the
+  // editor (backdrop click, X) with slide content on hand asks Save / Discard first.
+  // Presentation/slide modes prefill a default title AND one starter slide; neither is
+  // unsaved work on its own. The guard only fires once the operator adds real content
+  // (extra slides, edited text, media, or a renamed deck). Edit modes always guard.
+  const bareTitle = title.trim();
+  const bareSubtitle = subtitle.trim();
+  const presetTitle = effectiveMode === "presentation" ? "Sunday Presentation" : "Custom Slide";
+  const presetHeading =
+    effectiveMode === "presentation" ? "WELCOME TO JEWEL CITY CHURCH" : "ANNOUNCEMENT";
+  const presetBody =
+    effectiveMode === "presentation"
+      ? "Slide 1 — Add slides below or import images / PowerPoint (.pptx)"
+      : "Type your slide message here.\nHighlight words to apply Bold, Underline, Colour, or Size.";
+  const onlyPresetSlide =
+    customSlides.length === 1 &&
+    customSlides[0].heading.trim() === presetHeading &&
+    customSlides[0].body.trim() === presetBody &&
+    !customSlides[0].mediaSrc &&
+    !customSlides[0].objectMediaSrc;
+  const hasUnsavedEditorContent =
+    (effectiveMode === "presentation" || effectiveMode === "slide") &&
+    (isEditingExisting ||
+      !onlyPresetSlide ||
+      (bareTitle.length > 0 && bareTitle !== presetTitle) ||
+      (bareSubtitle.length > 0 && bareSubtitle !== "Presentation Deck"));
+  const requestClose = () => {
+    if (hasUnsavedEditorContent) {
+      setConfirmClose(true);
+      return;
+    }
+    onClose();
+  };
+
   // Read/write active style override (Item-wide vs Current Section/Slide)
   const supportsSectionScope =
     effectiveMode === "song" || effectiveMode === "slide" || effectiveMode === "presentation";
@@ -773,7 +809,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
     e.target.value = "";
   };
 
-  const handleCommit = () => {
+  const handleCommit = (libraryOnly = false) => {
     if (effectiveMode === "schedule") {
       const cleanName = scheduleName.trim() || "New Service Schedule";
       const created: Schedule = {
@@ -962,7 +998,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
       accentColorOverride: cleanedItemStyle?.accentColor,
       customSlides: validSlides,
     };
-    onSaveScheduleItem(nextItem, isEditingExisting);
+    onSaveScheduleItem(nextItem, isEditingExisting, libraryOnly);
     onClose();
   };
 
@@ -1013,7 +1049,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-xs"
-      onClick={onClose}
+      onClick={requestClose}
     >
       <div
         className={`flex w-full flex-col overflow-hidden rounded-2xl border border-neutral-700 bg-neutral-900 shadow-2xl ${
@@ -1051,7 +1087,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -2570,6 +2606,8 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
               ? "Non-destructive edit: changes save only to this schedule item unless library sync is checked."
               : effectiveMode === "schedule"
               ? "Creates and activates the new service schedule immediately."
+              : effectiveMode === "presentation" && !isEditingExisting
+              ? "Save keeps the deck in the Presentation Library only. Save to Schedule also adds it to the active schedule."
               : "Adds this item straight to the active Service Schedule and loads it in Preview."}
           </div>
           <div className="flex items-center gap-2">
@@ -2580,20 +2618,82 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
             >
               Cancel
             </button>
+            {effectiveMode === "presentation" && !isEditingExisting && (
+              <button
+                type="button"
+                onClick={() => handleCommit(true)}
+                title="Save to the Presentation Library only (nothing added to the schedule)"
+                className="rounded-lg border border-blue-500/60 bg-blue-950/40 px-4 py-1.5 text-xs font-bold text-blue-200 hover:bg-blue-600 hover:text-white"
+              >
+                Save
+              </button>
+            )}
             <button
               type="button"
-              onClick={handleCommit}
+              onClick={() => handleCommit()}
               className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-blue-500"
             >
               {effectiveMode === "schedule"
                 ? "Create Schedule"
+                : editScope === "library"
+                ? "Save to Library"
                 : isEditingExisting
                 ? "Save Schedule Item"
+                : effectiveMode === "presentation"
+                ? "Save to Schedule"
                 : "Add to Schedule"}
             </button>
           </div>
         </div>
       </div>
+
+      {/* B38: Save / Discard guard when leaving with unsaved editor content */}
+      {confirmClose && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div
+            className="w-[340px] rounded-xl border border-neutral-700 bg-neutral-900 p-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h4 className="text-sm font-bold text-neutral-100">Unsaved work in this editor</h4>
+            <p className="mt-1 text-[11px] leading-relaxed text-neutral-400">
+              You clicked outside the editor. Save before leaving, or discard your changes.
+            </p>
+            <div className="mt-3 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmClose(false)}
+                className="rounded-lg bg-neutral-800 px-3 py-1.5 text-xs text-neutral-300 hover:bg-neutral-700"
+              >
+                Keep editing
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClose(false);
+                  onClose();
+                }}
+                className="rounded-lg bg-red-900/70 px-3 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-800"
+              >
+                Discard
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClose(false);
+                  if (effectiveMode === "presentation" && !isEditingExisting) handleCommit(true);
+                  else handleCommit();
+                }}
+                className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-500"
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
