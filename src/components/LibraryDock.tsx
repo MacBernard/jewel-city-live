@@ -166,6 +166,9 @@ interface LibraryDockProps {
   /** B35: when the operator clicks a scripture item on the schedule, OperatorDeck bumps this so the
    *  Scripture tab traces to the exact book/chapter/verse range that item holds. */
   scriptureFocusRequest?: { ref: ScriptureRef; nonce: number } | null;
+  /** B36: when the operator clicks a song item on the schedule, OperatorDeck bumps this so the
+   *  Songs tab selects + scrolls to that song in the library list. */
+  songFocusRequest?: { songId: string; nonce: number } | null;
   onPreviewScripture: (ref: ScriptureRef) => void;
   onGoLiveScripture: (ref: ScriptureRef) => void;
   onAddScriptureToSchedule: (ref: ScriptureRef) => void;
@@ -252,6 +255,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   isListening,
   previewSongId,
   scriptureFocusRequest,
+  songFocusRequest,
   onPreviewScripture,
   onGoLiveScripture,
   onAddScriptureToSchedule,
@@ -302,6 +306,22 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
     bookButtonRefs.current[selectedBook]?.scrollIntoView({ block: "nearest" });
   }, [selectedBook]);
 
+  // B36: whenever the selection jumps (schedule trace, typed reference, search hit), bring the
+  // start verse into view so it is never hidden below the fold.
+  useEffect(() => {
+    verseButtonRefs.current[verseStart]?.scrollIntoView({ block: "nearest" });
+  }, [selectedBook, selectedChapter, verseStart]);
+
+  // B36: trace to a schedule song item (click on schedule -> Songs tab selects + scrolls to it)
+  useEffect(() => {
+    if (!songFocusRequest) return;
+    setSongQuery("");
+    const t = window.setTimeout(() => {
+      songRowRefs.current[songFocusRequest.songId]?.scrollIntoView({ block: "nearest" });
+    }, 80);
+    return () => window.clearTimeout(t);
+  }, [songFocusRequest]);
+
   // B35: reset the verse cursor when the operator lands on a different chapter
   useEffect(() => {
     setVerseCursor(verseStart);
@@ -314,6 +334,20 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   const verseAnchorRef = useRef<number | null>(null);
   const verseButtonRefs = useRef<Record<number, HTMLButtonElement | null>>({});
   const bookButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const songRowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  // B36: two-step inline delete confirmation (first click arms, second click deletes, 4s auto-reset)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const confirmDeleteTimerRef = useRef<number | null>(null);
+  const armOrConfirmDelete = (id: string, doDelete: () => void) => {
+    if (confirmDeleteId === id) {
+      setConfirmDeleteId(null);
+      doDelete();
+      return;
+    }
+    setConfirmDeleteId(id);
+    if (confirmDeleteTimerRef.current) window.clearTimeout(confirmDeleteTimerRef.current);
+    confirmDeleteTimerRef.current = window.setTimeout(() => setConfirmDeleteId(null), 4000);
+  };
   const [quickFind, setQuickFind] = useState<QuickFindState>({ ...INITIAL_QUICK_FIND_STATE });
   const [searchAllTranslations, setSearchAllTranslations] = useState(false);
   const [themeModalOpen, setThemeModalOpen] = useState(false);
@@ -1519,10 +1553,14 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                 <div className="flex-1 overflow-y-auto space-y-1 pr-1">
                   {filteredSongs.map((song) => {
                     const isPreviewed = previewSongId === song.id;
+                    const isTraced = songFocusRequest?.songId === song.id;
                     return (
                     <div
                       key={song.id}
                       draggable
+                      ref={(el) => {
+                        songRowRefs.current[song.id] = el;
+                      }}
                       onClick={() => onPreviewSong(song)}
                       onDoubleClick={() => onGoLiveSong(song)}
                       onDragStart={(e) =>
@@ -1536,7 +1574,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                       }
                       title="Click to preview • Double-click for Live • Drag into Schedule or Preview Monitor"
                       className={`flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2 transition active:cursor-grabbing ${
-                        isPreviewed
+                        isPreviewed || isTraced
                           ? "border-blue-500/70 bg-blue-950/40"
                           : "border-neutral-800/80 bg-neutral-900/60 hover:border-blue-500/40"
                       }`}
@@ -1586,11 +1624,15 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onDeleteSong(song.id)}
-                          title="Delete song"
-                          className="rounded p-1 text-neutral-500 hover:bg-red-950/60 hover:text-red-400"
+                          onClick={() => armOrConfirmDelete(song.id, () => onDeleteSong(song.id))}
+                          title={confirmDeleteId === song.id ? "Click again to delete permanently" : "Delete song"}
+                          className={`rounded px-1.5 py-1 text-[10px] font-bold ${
+                            confirmDeleteId === song.id
+                              ? "bg-red-600 text-white hover:bg-red-500"
+                              : "text-neutral-500 hover:bg-red-950/60 hover:text-red-400"
+                          }`}
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          {confirmDeleteId === song.id ? "Confirm?" : <Trash2 className="h-3.5 w-3.5" />}
                         </button>
                       </div>
                     </div>

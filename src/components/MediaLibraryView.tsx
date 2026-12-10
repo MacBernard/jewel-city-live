@@ -133,6 +133,19 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
   startLibraryDrag,
 }) => {
   const [filter, setFilter] = useState<OperatorMediaFilterState>(() => loadMediaFilterState());
+  // B36: two-step inline delete confirmation (first click arms, second click deletes, 4s auto-reset)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const confirmDeleteTimerRef = useRef<number | null>(null);
+  const armOrConfirmDelete = (id: string, doDelete: () => void) => {
+    if (confirmDeleteId === id) {
+      setConfirmDeleteId(null);
+      doDelete();
+      return;
+    }
+    setConfirmDeleteId(id);
+    if (confirmDeleteTimerRef.current) window.clearTimeout(confirmDeleteTimerRef.current);
+    confirmDeleteTimerRef.current = window.setTimeout(() => setConfirmDeleteId(null), 4000);
+  };
   const [customFolders, setCustomFolders] = useState<CustomFoldersByCategory>(() =>
     loadCustomFolders()
   );
@@ -777,11 +790,15 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDeleteMedia(asset.id)}
-                            title="Delete media"
-                            className="rounded p-0.5 text-neutral-500 hover:text-red-400"
+                            onClick={() => armOrConfirmDelete(asset.id, () => onDeleteMedia(asset.id))}
+                            title={confirmDeleteId === asset.id ? "Click again to delete permanently" : "Delete media"}
+                            className={`rounded px-1 py-0.5 text-[9px] font-bold ${
+                              confirmDeleteId === asset.id
+                                ? "bg-red-600 text-white hover:bg-red-500"
+                                : "text-neutral-500 hover:text-red-400"
+                            }`}
                           >
-                            <Trash2 className="h-3 w-3" />
+                            {confirmDeleteId === asset.id ? "Confirm?" : <Trash2 className="h-3 w-3" />}
                           </button>
                         </div>
                       </div>

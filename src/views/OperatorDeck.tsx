@@ -367,6 +367,10 @@ export const OperatorDeck: React.FC = () => {
   const [scriptureFocusRequest, setScriptureFocusRequest] = useState<
     { ref: ScriptureRef; nonce: number } | null
   >(null);
+  // B36: click a song item on the schedule -> Songs tab selects + scrolls to it
+  const [songFocusRequest, setSongFocusRequest] = useState<
+    { songId: string; nonce: number } | null
+  >(null);
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
@@ -2897,6 +2901,10 @@ export const OperatorDeck: React.FC = () => {
                               setDockTab("scripture");
                               setScriptureFocusRequest({ ref: item.scriptureRef, nonce: Date.now() });
                             }
+                            if (item.songId) {
+                              setDockTab("songs");
+                              setSongFocusRequest({ songId: item.songId, nonce: Date.now() });
+                            }
                           }}
                           onDoubleClick={() => {
                             setPreviewOverrideItem(null);
@@ -2905,6 +2913,10 @@ export const OperatorDeck: React.FC = () => {
                             if (item.scriptureRef) {
                               setDockTab("scripture");
                               setScriptureFocusRequest({ ref: item.scriptureRef, nonce: Date.now() });
+                            }
+                            if (item.songId) {
+                              setDockTab("songs");
+                              setSongFocusRequest({ songId: item.songId, nonce: Date.now() });
                             }
                             const slides = renderScheduleItemSlides(
                               item,
@@ -3294,6 +3306,7 @@ export const OperatorDeck: React.FC = () => {
                   activeTab={dockTab}
                   onTabChange={setDockTab}
                   scriptureFocusRequest={scriptureFocusRequest}
+                  songFocusRequest={songFocusRequest}
                   kjvReady={kjvReady}
                   translation={translation}
                   onTranslationChange={handleSwitchTranslation}

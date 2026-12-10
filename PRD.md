@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.16 · + Dec 10 Field Round)
+# Jewel City Presenter — Product Requirements Document (v1.17 · + Dec 10 Field Round)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -257,3 +257,11 @@ Benedict's follow-up round (Thu Dec 10, ~8:00 AM WAT), all UI-verified in headle
 4. Dock tab order rearranged: Songs, Scripture, Presentation, Media, Web, Themes, then Lexicon, Alerts & Stage, AI Pipeline, Transcripts.
 
 Tests: 141 passed (135 previous + 6 new verseNav). Build clean.
+
+### 13.3 Dec 10 evening round: verse jump + song trace + delete confirm (v1.17)
+
+Benedict's field round 3 (Thu Dec 10, ~6:20 PM WAT), all UI-verified in headless Chrome:
+
+1. Verse now jumps into view: whenever the selection lands on a different verse start (schedule trace, typed reference like "Genesis 1:10", search hits), the selected verse auto-scrolls into view so it is never hidden below the fold. Verified with Romans 8:28-30 (verse 28 lands visible).
+2. Song trace from schedule: clicking a song item on the schedule (single or double click) switches to the Songs tab, selects + scrolls to that song in the library list (same blue highlight as previewed), and clears the songs filter so the song is visible.
+3. Delete confirmation: the trash button on every song row and media card is now a two-step confirm. First click arms it (turns into a red "Confirm?" button, 4-second auto-reset), the second click actually deletes. A mistaken click can no longer wipe a song or media asset silently.
