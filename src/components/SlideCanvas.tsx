@@ -288,7 +288,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               src={embed.url}
               title={slide.label}
               sandbox="allow-scripts allow-same-origin allow-presentation"
-              referrerPolicy="no-referrer"
+              referrerPolicy="strict-origin-when-cross-origin"
               allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
               allowFullScreen
               className="absolute inset-0 h-full w-full border-0 bg-black"

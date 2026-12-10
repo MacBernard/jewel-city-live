@@ -239,3 +239,10 @@ Benedict's five issues from the booth (screenshots 612–614), all fixed:
 5. **Empty space under each theme's Edit button** ✅ Replaced with a live preview: four mini slides (Scripture, Song, Slide, Announcement) rendered by the same output engine with the selected theme's own rules, each captioned with the active spec (font · size · weight · alignment), so the panel shows exactly what the theme currently holds.
 
 Tests: 135/135 green (incl. new Shorts-embed suite), production build clean, all four UI fixes verified in a headless browser at 1366×768.
+
+### 13.1 — Top toolbar + Error 153, round two (same morning)
+
+Benedict clarified the two-row complaint was the **main toolbar** (brand, service selector, Quick Jump, output controls, Listen, Main Screen, Stage, view + settings buttons), not the library tab strip fixed above — and Error 153 persisted on a correctly-formed embed URL. Two further fixes:
+
+- **Main toolbar stays on one row** ✅ the app header itself had `flex-wrap`; it is now a single non-wrapping row with horizontal scroll as a safety valve, and the center control group no longer wraps. Verified at 1366×768: all three groups on one 48px row, no overflow.
+- **Error 153 root cause #2** ✅ the output iframe stamped `referrerPolicy="no-referrer"`. YouTube's player refuses to play when it cannot verify the embedding origin from the Referer (the well-documented Error 153 "video player configuration error" in WebView/iframe contexts). The output iframe now sends the standard `strict-origin-when-cross-origin` referrer.

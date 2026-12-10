@@ -2241,7 +2241,7 @@ export const OperatorDeck: React.FC = () => {
   return (
     <div className="app-chrome flex h-screen w-screen flex-col bg-neutral-950 text-neutral-100 overflow-hidden">
       {/* === TOP BOOTH HEADER (wrap-safe at 1366x768 and half-screen) === */}
-      <header className="flex min-h-12 shrink-0 flex-wrap items-center justify-between border-b border-neutral-800 bg-neutral-900 px-3 py-1 gap-x-2 gap-y-1">
+      <header className="flex min-h-12 shrink-0 flex-nowrap items-center justify-between overflow-x-auto border-b border-neutral-800 bg-neutral-900 px-3 py-1 gap-x-2 [scrollbar-width:none] [&::-webkit-scrollbar]:h-px">
         {/* Brand + Active Service Selector */}
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex items-center gap-2 shrink-0">
@@ -2285,7 +2285,7 @@ export const OperatorDeck: React.FC = () => {
         </div>
 
         {/* Center Quick Jump + Output Mode Controls */}
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex shrink-0 flex-nowrap items-center gap-1">
           <button
             type="button"
             onClick={() => setQuickJumpOpen(true)}
