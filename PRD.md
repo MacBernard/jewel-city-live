@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.18 · + Dec 10 Field Round)
+# Jewel City Presenter — Product Requirements Document (v1.19 · + Dec 10 Field Round)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -265,6 +265,17 @@ Benedict's field round 3 (Thu Dec 10, ~6:20 PM WAT), all UI-verified in headless
 1. Verse now jumps into view: whenever the selection lands on a different verse start (schedule trace, typed reference like "Genesis 1:10", search hits), the selected verse auto-scrolls into view so it is never hidden below the fold. Verified with Romans 8:28-30 (verse 28 lands visible).
 2. Song trace from schedule: clicking a song item on the schedule (single or double click) switches to the Songs tab, selects + scrolls to that song in the library list (same blue highlight as previewed), and clears the songs filter so the song is visible.
 3. Delete confirmation: the trash button on every song row and media card is now a two-step confirm. First click arms it (turns into a red "Confirm?" button, 4-second auto-reset), the second click actually deletes. A mistaken click can no longer wipe a song or media asset silently.
+
+### 13.5 Dec 10 late night: Save button + click-outside guard (v1.19)
+
+**Feedback (Benedict, Dec 10 ~7:58 PM WAT):** the New Presentation modal has no plain Save button (only "Add to Schedule", which also saves to the library), and clicking outside the modal closes it and silently loses everything the operator prepared.
+
+**Shipped (commit 683a275):**
+1. **Save (center)**: the new-presentation editor footer gains a centered **Save** button that stores the deck in the Presentation Library only — nothing is added to the schedule.
+2. **Save to Schedule**: the primary button is renamed **Save to Schedule** (was "Add to Schedule") and does both (library master + schedule item). Edit labels corrected: a library-master edit reads **Save to Library** (was "Save Schedule Item"); a temporary schedule edit keeps "Save Schedule Item".
+3. **Click-outside guard**: clicking the backdrop or X with real editor content opens a **Save / Discard / Keep editing** prompt instead of silently discarding. Save in the prompt performs the footer's save (library-only for new decks). An untouched modal (preset title, subtitle and starter slide only) still closes directly.
+
+**Verified live (puppeteer):** library-only Save leaves the schedule empty and grows the library; guard appears on backdrop and X; Keep editing keeps the modal; guard Save stores library-only and closes; empty modal closes directly. Tests: 141 passed. Build clean.
 
 ### 13.4 Dec 10 night round: Presentation Library + two-edit rule (v1.18)
 
