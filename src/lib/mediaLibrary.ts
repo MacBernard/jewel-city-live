@@ -326,7 +326,7 @@ export function parseFeedEmbed(rawUrl: string, muted = false): ParsedFeedEmbed {
     return { kind: "iframe", url: "" };
   }
   const ytMatch = url.match(
-    /(?:youtube\.com\/(?:watch\?v=|live\/|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i
+    /(?:youtube\.com\/(?:watch\?v=|live\/|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]+)/i
   );
   if (ytMatch) {
     const youtubeId = ytMatch[1];

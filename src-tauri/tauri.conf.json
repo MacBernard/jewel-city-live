@@ -20,20 +20,28 @@
         "minHeight": 700,
         "resizable": true,
         "fullscreen": false,
-        "dragDropEnabled": false
+        "dragDropEnabled": false,
+        "visible": false
       }
     ],
     "security": {
       "csp": null,
       "assetProtocol": {
         "enable": true,
-        "scope": ["$APPDATA/**", "$DOCUMENT/**", "$RESOURCE/**"]
+        "scope": [
+          "$APPDATA/**",
+          "$DOCUMENT/**",
+          "$RESOURCE/**"
+        ]
       }
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
+    "targets": [
+      "nsis",
+      "msi"
+    ],
     "publisher": "Jewel City Church Gombe",
     "shortDescription": "Offline-first church presentation app with live scripture projection",
     "icon": [

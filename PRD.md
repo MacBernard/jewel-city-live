@@ -1,10 +1,10 @@
-# Jewel City Presenter — Product Requirements Document (v1.14 · Live AI Pipeline + Dec 8–9 Rounds + Word Study)
+# Jewel City Presenter — Product Requirements Document (v1.15 · + Dec 10 Field Round)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
 **App Name:** Jewel City Presenter (renamed from Jewel City Live, Dec 8, 2026)
 **Desktop Shell:** Tauri 2 (Rust backend + React 19 / TypeScript / Tailwind CSS v4 frontend)
-**Status:** v1.14 (Dec 9, 2026) — Core presentation console, EasyWorship 7.4.0.7 migration, 18-translation Bible store, Pass A + **Pass B2 offline semantic/paraphrase detection** + Pass B Gemini, **Pewbeam-style Live Transcript** with 1-click `Online` / `Offline` switching, Book+Chapter auto-queueing, Daily Transcript History & exports, Slide Auto-Fit, full-stack Audit (`docs/AUDIT.md`) + Wave 1 & Bug 17 live-Sunday hardening, Jewel City Presenter brand rename (`a66c718`), Benedict's Dec 8 field round (`B19`–`B23`) locked, and the **offline Strong's Word Study lexicon** (§12, `df00470`+).
+**Status:** v1.15 (Dec 10, 2026) — adds Benedict's Dec 10 field round (`B34`): web-link live-output embed fix, on-screen lower-thirds panel, window-state memory, one-row tab strip, live theme previews. — Core presentation console, EasyWorship 7.4.0.7 migration, 18-translation Bible store, Pass A + **Pass B2 offline semantic/paraphrase detection** + Pass B Gemini, **Pewbeam-style Live Transcript** with 1-click `Online` / `Offline` switching, Book+Chapter auto-queueing, Daily Transcript History & exports, Slide Auto-Fit, full-stack Audit (`docs/AUDIT.md`) + Wave 1 & Bug 17 live-Sunday hardening, Jewel City Presenter brand rename (`a66c718`), Benedict's Dec 8 field round (`B19`–`B23`) locked, and the **offline Strong's Word Study lexicon** (§12, `df00470`+).
 
 ---
 
@@ -225,3 +225,17 @@ Still true: per-item manual font size (EasyWorship editor) and per-item Auto-Fit
 - **Store (`src/lib/lexiconStore.ts`):** on-demand `fetch` + `DecompressionStream` loading with in-memory verse index and a sorted search index; Strong's-number canonicalization (`h0430` → `H430`), word-tap token parsing (multi-ref words like `created[H1254][H853]` keep both references), and transliteration/definition/full-text search.
 - **UI (new `Lexicon` dock tab, `src/components/LexiconView.tsx`):** browse any verse book/chapter/verse with tagged words underlined (amber = Hebrew OT, blue = Greek NT); tap a word for its full entry (original script with correct right-to-left Hebrew rendering, transliteration, part of speech, definition, KJV renderings); or search the dictionary directly (`H430`, `G26`, `agape`, `grace`). First open unpacks the bundles once, then everything is instant and offline.
 - Tests: `116/116` green including the new lexicon suite; production build clean.
+
+---
+
+## 13. Dec 10 Morning Field Round (v1.15)
+
+Benedict's five issues from the booth (screenshots 612–614), all fixed:
+
+1. **WEB tab YouTube → Main Output showed Error 153** ✅ Root cause: `parseFeedEmbed`'s YouTube-ID regex required exactly 11 characters, but Shorts IDs can be shorter (the tested link `youtube.com/shorts/0WbBuQ-Yrs` is 10), so the RAW Shorts URL went into the output iframe and YouTube rejected it. The parser now accepts variable-length IDs (stops at `&`, `?` or path end), so every Shorts / watch / live / youtu.be link projects through the proper `youtube.com/embed/<id>` URL. Thumbnail previews inherit the same fix. Pinned by new unit tests.
+2. **Lower Thirds panel half cut off screen** ✅ The popup opened leftward (`right-0`) from a button at the toolbar's left edge, pushing ~250px off-screen. It now opens rightward (`left-0`) with a viewport clamp, fully visible at any window size.
+3. **App always reopened small; now remembers last window state** ✅ The launcher no longer shows the window until its saved geometry is applied: last size + position + maximized/fullscreen/minimized are recorded on close (`window-state.json` in AppData) and restored on launch; normal bounds are tracked continuously so a window closed while minimized still reopens at its last on-screen spot; first launch opens full-size (maximized). This also prevents the half-off-screen console seen in the field screenshots.
+4. **Top library tab strip wrapped into two rows** ✅ Header is now a single row: tabs never wrap, extra tabs scroll horizontally with a slim hidden-until-hover scrollbar instead of stacking.
+5. **Empty space under each theme's Edit button** ✅ Replaced with a live preview: four mini slides (Scripture, Song, Slide, Announcement) rendered by the same output engine with the selected theme's own rules, each captioned with the active spec (font · size · weight · alignment), so the panel shows exactly what the theme currently holds.
+
+Tests: 135/135 green (incl. new Shorts-embed suite), production build clean, all four UI fixes verified in a headless browser at 1366×768.

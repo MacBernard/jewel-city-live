@@ -55,6 +55,7 @@ import { AudioSignalTelemetry } from "../lib/pipeline/audioCapture";
 import { PipelineSettings, WhisperModelId } from "../lib/pipeline/pipelineSettings";
 import { WebTabView } from "./WebTabView";
 import { LexiconView } from "./LexiconView";
+import { SlideCanvas } from "./SlideCanvas";
 import { WebLink } from "../lib/webLinks";
 import { ApiKeyValidationResult } from "../lib/pipeline/apiKeyValidator";
 import { ModelDownloadProgress, WhisperModelStatus } from "../lib/tauriBridge";
@@ -72,6 +73,39 @@ import {
   QuickFindState,
 } from "../lib/quickFind";
 import { QuickFindBar } from "./QuickFindBar";
+
+/** B34: live theme preview — sample slides rendered with the theme's own rules per item type. */
+const THEME_PREVIEW_SAMPLES: { kind: "scripture" | "song" | "slide" | "announcement"; typeLabel: string; label?: string; heading?: string; body: string; footer?: string }[] = [
+  {
+    kind: "scripture",
+    typeLabel: "Scripture",
+    label: "John 3:16 (KJV)",
+    heading: "For God So Loved the World",
+    body: "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.",
+    footer: "John 3:16 (KJV)",
+  },
+  {
+    kind: "song",
+    typeLabel: "Song",
+    label: "Chorus",
+    body: "Blessed be Your name\nIn the land that is plentiful\nYour name will be praised",
+    footer: "Blessed Be Your Name",
+  },
+  {
+    kind: "slide",
+    typeLabel: "Slide",
+    heading: "Welcome to Jewel City",
+    body: "We are glad you came. God bless you.",
+    footer: "Jewel City Church Gombe",
+  },
+  {
+    kind: "announcement",
+    typeLabel: "Announcement",
+    heading: "Midweek Service",
+    body: "Wednesday 5:30 PM · Main Auditorium",
+    footer: "Jewel City Church Gombe",
+  },
+];
 
 export type DockTab =
   | "scripture"
@@ -579,7 +613,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   return (
     <div className="flex h-full flex-col bg-neutral-950 border-t border-neutral-800 overflow-hidden">
       {/* Tab Header — compact wrap-safe so all 7 labels (incl. Agentic Studio) never truncate at 1366x768 or half-screen */}
-      <div className="flex flex-wrap items-center gap-x-0.5 gap-y-0 border-b border-neutral-800 bg-neutral-900/70 px-1.5 shrink-0">
+      <div className="flex flex-nowrap items-center gap-x-0.5 border-b border-neutral-800 bg-neutral-900/70 px-1.5 shrink-0 overflow-x-auto overflow-y-hidden [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-thumb]:bg-neutral-800 [&::-webkit-scrollbar-track]:bg-transparent">
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -1606,11 +1640,53 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   Edit Theme
                 </button>
               </div>
-              <p className="text-[11px] leading-relaxed text-neutral-500">
-                The full editor opens in a popup with a live preview: fonts, sizes, alignment (left,
-                center, right, justified), position, bold, italic, underline and colours, set per
-                item type.
-              </p>
+              {/* B34: live preview of what THIS theme currently holds, per item type */}
+              <div className="grid grid-cols-2 gap-2">
+                {THEME_PREVIEW_SAMPLES.map((sample) => {
+                  const ruleKey =
+                    sample.kind === "song"
+                      ? "song"
+                      : sample.kind === "scripture"
+                      ? "scripture"
+                      : sample.kind === "announcement"
+                      ? "announcement"
+                      : "slide";
+                  const rule = activeTheme[ruleKey];
+                  const summary = [
+                    rule.fontFamily.split(",")[0].trim().replace(/["']/g, ""),
+                    `${rule.fontSizePx}px`,
+                    rule.fontWeight >= 600 ? "Bold" : "",
+                    rule.align,
+                  ].filter(Boolean).join(" · ");
+                  return (
+                    <div key={sample.kind} className="min-w-0 space-y-1">
+                      <div className="aspect-video w-full overflow-hidden rounded-md border border-neutral-800 bg-black">
+                        <SlideCanvas
+                          slide={{
+                            id: `theme-preview-${sample.kind}`,
+                            kind: sample.kind,
+                            label: sample.label ?? sample.typeLabel,
+                            heading: sample.heading,
+                            body: sample.body,
+                            footer: sample.footer,
+                            theme: activeTheme,
+                          }}
+                          mode="live"
+                          scale="thumbnail"
+                        />
+                      </div>
+                      <p
+                        className="truncate text-[10px] text-neutral-400"
+                        title={`${sample.typeLabel}: ${summary} · colour ${rule.textColor}`}
+                      >
+                        <span className="font-semibold text-neutral-300">{sample.typeLabel}</span>
+                        {" · "}
+                        {summary}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}

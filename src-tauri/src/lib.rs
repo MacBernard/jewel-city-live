@@ -9,6 +9,7 @@ mod pipeline;
 mod remote_server;
 mod stt_whisper;
 mod transcripts;
+mod window_state;
 
 use audio_capture::{
     list_audio_input_devices, spawn_wasapi_capture, ActiveCaptureHandle, AudioInputDeviceInfo,
@@ -686,12 +687,19 @@ pub fn run() {
                 db,
                 bus,
                 pipeline: PipelineCoordinator::new(),
-                app_data_dir,
+                app_data_dir: app_data_dir.clone(),
                 library_dir: Mutex::new(library_dir),
                 active_capture: Mutex::new(None),
                 last_worker_exited: Mutex::new(None),
                 last_calibration: Arc::new(Mutex::new(None)),
             });
+
+            // Dec 10 2026: reopen the operator deck exactly as it was last closed
+            // (size, position, maximized/fullscreen/minimized) before it shows.
+            if let Some(main_window) = app.get_webview_window("main") {
+                window_state::restore(&main_window, &app_data_dir);
+                window_state::track(&main_window, app_data_dir);
+            }
 
             Ok(())
         })

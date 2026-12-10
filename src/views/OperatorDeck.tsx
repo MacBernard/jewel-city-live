@@ -2372,7 +2372,7 @@ export const OperatorDeck: React.FC = () => {
             <Tag className="h-3.5 w-3.5" />
           </button>
           {lowerThirdOpen && (
-            <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-xl border border-neutral-700 bg-neutral-950 shadow-2xl shadow-black/60 p-3 space-y-2">
+            <div className="absolute left-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-1rem)] rounded-xl border border-neutral-700 bg-neutral-950 shadow-2xl shadow-black/60 p-3 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-amber-200">Lower Thirds & Text Overlays</span>
                 {activeTextOverlay && (

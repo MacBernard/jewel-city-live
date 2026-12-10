@@ -88,6 +88,31 @@ describe("Bug 8 & Media Library Upgrade", () => {
     expect(parseFeedEmbed("http://192.168.1.40/stream.mjpg").kind).toBe("mjpeg");
     expect(parseFeedEmbed("https://stream.church.local/live/index.m3u8").kind).toBe("video");
   });
+
+  it("embeds YouTube Shorts and other variable-length IDs (B34: Error 153 fix)", () => {
+    // The 10-char Shorts ID 0WbBuQ-Yrs used to fail the strict 11-char regex,
+    // so the RAW shorts URL went into the iframe and YouTube showed Error 153.
+    const shorts = parseFeedEmbed("https://www.youtube.com/shorts/0WbBuQ-Yrs");
+    expect(shorts.kind).toBe("youtube");
+    expect(shorts.youtubeId).toBe("0WbBuQ-Yrs");
+    expect(shorts.url).toBe(
+      "https://www.youtube.com/embed/0WbBuQ-Yrs?autoplay=1&mute=0&rel=0&playsinline=1"
+    );
+
+    // watch?v= with tracking params keeps the ID only.
+    const watch = parseFeedEmbed("https://www.youtube.com/watch?v=0WbBuQ-Yrs&t=42s");
+    expect(watch.kind).toBe("youtube");
+    expect(watch.youtubeId).toBe("0WbBuQ-Yrs");
+
+    // youtu.be shortener with share params, and a standard 11-char Shorts ID.
+    const shortlink = parseFeedEmbed("https://youtu.be/abcdefghijk?si=xyz");
+    expect(shortlink.kind).toBe("youtube");
+    expect(shortlink.youtubeId).toBe("abcdefghijk");
+
+    const shorts11 = parseFeedEmbed("https://youtube.com/shorts/abcdefghijk");
+    expect(shorts11.kind).toBe("youtube");
+    expect(shorts11.youtubeId).toBe("abcdefghijk");
+  });
 });
 
 describe("Bug 9 API Key Live Validation & Pass B Armed Gate", () => {
