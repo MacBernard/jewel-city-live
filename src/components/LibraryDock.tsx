@@ -38,6 +38,7 @@ import {
   StageTimer,
   ThemeAssignments,
   ThemeConfig,
+  PresentationDeck,
 } from "../types/domain";
 import { countdownReadout } from "../lib/countdown";
 import { bibleStore } from "../lib/bibleStore";
@@ -209,6 +210,11 @@ interface LibraryDockProps {
   presentations: SavedDeck[];
   onSavePresentation: (deck: SavedDeck) => void;
   onDeletePresentation: (id: string) => void;
+  /** B37: custom-built presentation decks saved in the Presentation Library. */
+  customPresentations: PresentationDeck[];
+  onAddDeckToSchedule: (deck: PresentationDeck) => void;
+  onEditDeckMaster: (deck: PresentationDeck) => void;
+  onDeleteCustomDeck: (id: string) => void;
   transcriptHistoryVersion?: number;
 }
 
@@ -282,6 +288,10 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   presentations,
   onSavePresentation,
   onDeletePresentation,
+  customPresentations,
+  onAddDeckToSchedule,
+  onEditDeckMaster,
+  onDeleteCustomDeck,
   transcriptHistoryVersion,
 }) => {
   // Scripture browser state (Mouse picker + EasyWorship Quick-Find synced to one engine)
@@ -2041,6 +2051,10 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             presentations={presentations}
             onSavePresentation={onSavePresentation}
             onDeletePresentation={onDeletePresentation}
+            customPresentations={customPresentations}
+            onAddDeckToSchedule={onAddDeckToSchedule}
+            onEditDeckMaster={onEditDeckMaster}
+            onDeleteCustomDeck={onDeleteCustomDeck}
           />
         )}
         {copyMenu.menu}

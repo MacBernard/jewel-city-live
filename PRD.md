@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.17 · + Dec 10 Field Round)
+# Jewel City Presenter — Product Requirements Document (v1.18 · + Dec 10 Field Round)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -265,3 +265,13 @@ Benedict's field round 3 (Thu Dec 10, ~6:20 PM WAT), all UI-verified in headless
 1. Verse now jumps into view: whenever the selection lands on a different verse start (schedule trace, typed reference like "Genesis 1:10", search hits), the selected verse auto-scrolls into view so it is never hidden below the fold. Verified with Romans 8:28-30 (verse 28 lands visible).
 2. Song trace from schedule: clicking a song item on the schedule (single or double click) switches to the Songs tab, selects + scrolls to that song in the library list (same blue highlight as previewed), and clears the songs filter so the song is visible.
 3. Delete confirmation: the trash button on every song row and media card is now a two-step confirm. First click arms it (turns into a red "Confirm?" button, 4-second auto-reset), the second click actually deletes. A mistaken click can no longer wipe a song or media asset silently.
+
+### 13.4 Dec 10 night round: Presentation Library + two-edit rule (v1.18)
+
+Benedict's field round 4 (Thu Dec 10, ~7:00 PM WAT), all UI-verified in headless Chrome at 1366x768:
+
+1. **Presentation Library** (the complaint: "presentation only existed in the schedule — no library to trace back to"): every presentation deck saved through the + New → New Presentation editor is now persisted in a real library collection (`jewel_presentations`, localStorage-backed like Songs/Media). The Presentation tab shows a **Presentation Library** list (name, slide count, "custom deck" chip, updated date) instead of only the "add a slide/presentation" prompt; an empty state explains + New → New Presentation. Any schedule item created from the editor links to its deck (upsert by `presentationId`), so nothing is ever schedule-only again.
+2. **PowerPoint-style slide composition**: each slide carries **header, body and footer** sections, plus **Object Media** — an image or video placed *beside the text* as its own entity (library media picker, Left/Right placement), or a **background image** (Cover/Contain/Fill sizing). Rendering honours the composition in the slide grid preview, main output and OBS lower thirds; header/footer render per-slide with the deck's theme, and object media never covers the text.
+3. **Two-edit rule**: clicking the pencil on a **schedule row** edits the *temporary schedule copy only* (badge: "Temporary schedule edit · the library master stays untouched"), while clicking **Edit on a library row** edits the *library master* and updates every schedule copy still linked to it (badge: "Editing the library master · linked schedule items update"). A copy that has been individually edited (`deckEdited`) is detached: master edits no longer overwrite it. Verified live: master "MASTER 2" synced to the schedule copy; after a temporary "SCHEDULE ONLY" edit, a later master "MASTER 3" left the copy untouched.
+
+Tests: 141 passed. Build clean.

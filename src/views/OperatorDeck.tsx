@@ -55,6 +55,7 @@ import {
   CountdownDisplay,
   ScheduleItem,
   ScriptureRef,
+  PresentationDeck,
   SermonArchive,
   Song,
   StageNote,
@@ -351,6 +352,9 @@ export const OperatorDeck: React.FC = () => {
   const [sessionProjectedRefs, setSessionProjectedRefs] = useState<string[]>([]);
   const [sermonArchives, setSermonArchives] = useState<SermonArchive[]>([]);
   const [presentations, setPresentations] = useState<SavedDeck[]>([]);
+  // B37: the Presentation Library of custom-built decks (masters; schedule items link via deckId)
+  const [customPresentations, setCustomPresentations] = useState<PresentationDeck[]>([]);
+  const [editingDeck, setEditingDeck] = useState<PresentationDeck | null>(null);
   const [transcriptHistoryVersion, setTranscriptHistoryVersion] = useState(0);
   const activeTranscriptSessionRef = useRef<{
     sessionId: string;
@@ -416,6 +420,7 @@ export const OperatorDeck: React.FC = () => {
         loadedMedia,
         loadedArchives,
         loadedPresentations,
+        loadedCustomPresentations,
         foundDisplays,
         libInfo,
         appKeys,
@@ -426,6 +431,7 @@ export const OperatorDeck: React.FC = () => {
         loadMediaAssets(),
         loadCollection<SermonArchive>("sermon_archives", []),
         loadCollection<SavedDeck>("presentations", []),
+        loadCollection<PresentationDeck>("custom_presentations", []),
         tauriListDisplays(),
         tauriLibraryGetInfo().catch(() => null),
         tauriGetAppApiKeys(),
@@ -450,6 +456,7 @@ export const OperatorDeck: React.FC = () => {
       setSermonArchives(loadedArchives);
       setDisplays(foundDisplays);
       setPresentations(loadedPresentations);
+      setCustomPresentations(loadedCustomPresentations);
 
       // Hydrate API keys from local AppData config.json if saved there and validate on startup
       const currentSettings = loadPipelineSettings();
@@ -507,7 +514,8 @@ export const OperatorDeck: React.FC = () => {
   }, []);
 
   const hydrateCollectionsFromDb = useCallback(async () => {
-    const [loadedSongs, loadedThemes, loadedSchedules, loadedMedia, loadedArchives, loadedPresentations, libInfo] =
+    const [loadedSongs, loadedThemes, loadedSchedules, loadedMedia, loadedArchives, loadedPresentations,
+        loadedCustomPresentations, libInfo] =
       await Promise.all([
         loadCollection<Song>("songs", DEFAULT_SONGS),
         loadCollection<ThemeConfig>("themes", DEFAULT_THEMES),
@@ -515,6 +523,7 @@ export const OperatorDeck: React.FC = () => {
         loadMediaAssets(),
         loadCollection<SermonArchive>("sermon_archives", []),
         loadCollection<SavedDeck>("presentations", []),
+        loadCollection<PresentationDeck>("custom_presentations", []),
         tauriLibraryGetInfo().catch(() => null),
       ]);
 
@@ -537,6 +546,7 @@ export const OperatorDeck: React.FC = () => {
     setMedia(loadedMedia.map((m) => normalizeMediaAsset(m, activeLibPath)));
     setSermonArchives(loadedArchives);
     setPresentations(loadedPresentations);
+      setCustomPresentations(loadedCustomPresentations);
   }, []);
 
   const activeSchedule = useMemo(
@@ -774,6 +784,61 @@ export const OperatorDeck: React.FC = () => {
       void saveCollectionItem("schedules", updated, next);
     },
     [schedules]
+  );
+
+  // B37: build a schedule item from a Presentation Library deck (the link stays via deckId)
+  const deckToScheduleItem = useCallback((deck: PresentationDeck): ScheduleItem => {
+    return {
+      id: `item-${crypto.randomUUID()}`,
+      kind: "slide",
+      title: deck.name,
+      subtitle: `Presentation (${deck.slides.length} slides)`,
+      customSlides: deck.slides,
+      deckId: deck.id,
+    };
+  }, []);
+
+  // B37 two-edit rule: saving a library MASTER updates the deck and every linked schedule
+  // copy the operator has not personally edited (deckEdited stays false).
+  const handleSaveDeckMaster = useCallback(
+    (savedItem: ScheduleItem, deckId: string) => {
+      const now = new Date().toISOString();
+      const prev = customPresentations.find((d) => d.id === deckId);
+      const deck: PresentationDeck = {
+        id: deckId,
+        name: savedItem.title,
+        slides: savedItem.customSlides ?? [],
+        createdAt: prev?.createdAt ?? now,
+        updatedAt: now,
+      };
+      const nextDecks = prev
+        ? customPresentations.map((d) => (d.id === deckId ? deck : d))
+        : [deck, ...customPresentations];
+      setCustomPresentations(nextDecks);
+      void saveCollectionItem("custom_presentations", deck, nextDecks);
+      const before = schedules;
+      const nextSchedules = before.map((sch) => {
+        if (!sch.items.some((it) => it.deckId === deckId)) return sch;
+        const items = sch.items.map((it) =>
+          it.deckId === deckId && !it.deckEdited
+            ? {
+                ...it,
+                title: deck.name,
+                subtitle: `Presentation (${deck.slides.length} slides)`,
+                customSlides: deck.slides,
+              }
+            : it
+        );
+        return { ...sch, items, updatedAt: now };
+      });
+      setSchedules(nextSchedules);
+      nextSchedules.forEach((sch, i) => {
+        if (nextSchedules[i] !== before[i]) {
+          void saveCollectionItem("schedules", sch, nextSchedules);
+        }
+      });
+    },
+    [customPresentations, schedules]
   );
 
   // Push any slide array live
@@ -3472,6 +3537,20 @@ export const OperatorDeck: React.FC = () => {
                     });
                   }}
                   presentations={presentations}
+                  customPresentations={customPresentations}
+                  onAddDeckToSchedule={(deck) => appendItemToSchedule(deckToScheduleItem(deck))}
+                  onEditDeckMaster={(deck) => {
+                    setEditingScheduleIndex(null);
+                    setEditorMode("presentation");
+                    setEditingDeck(deck);
+                  }}
+                  onDeleteCustomDeck={(id) => {
+                    setCustomPresentations((prev) => {
+                      const next = prev.filter((d) => d.id !== id);
+                      void deleteCollectionItem("custom_presentations", id, next);
+                      return next;
+                    });
+                  }}
                   onSavePresentation={(deck) => {
                     setPresentations((prev) => {
                       const next = prev.some((d) => d.id === deck.id)
@@ -4450,13 +4529,23 @@ export const OperatorDeck: React.FC = () => {
 
       {/* UNIFIED EASYWORSHIP WYSIWYG EDITOR MODAL (New Dropdown + Non-Destructive Schedule Item Editing) */}
       <EasyWorshipEditorModal
-        open={editorMode !== null || editingScheduleIndex !== null}
+        open={editorMode !== null || editingScheduleIndex !== null || editingDeck !== null}
         mode={editorMode ?? "slide"}
         editingItem={
-          editingScheduleIndex !== null && activeSchedule
-            ? activeSchedule.items[editingScheduleIndex] ?? null
-            : null
+          editingDeck
+            ? {
+                id: editingDeck.id,
+                kind: "slide" as const,
+                title: editingDeck.name,
+                subtitle: `Presentation (${editingDeck.slides.length} slides)`,
+                customSlides: editingDeck.slides,
+                deckId: editingDeck.id,
+              }
+            : editingScheduleIndex !== null && activeSchedule
+              ? activeSchedule.items[editingScheduleIndex] ?? null
+              : null
         }
+        editScope={editingDeck ? "library" : editingScheduleIndex !== null ? "schedule" : undefined}
         songs={songs}
         media={media}
         themes={themes}
@@ -4467,8 +4556,42 @@ export const OperatorDeck: React.FC = () => {
         onClose={() => {
           setEditorMode(null);
           setEditingScheduleIndex(null);
+          setEditingDeck(null);
         }}
         onSaveScheduleItem={(savedItem, isEditingExisting) => {
+          // B37 two-edit rule: an edit launched from the Presentation Library saves the MASTER
+          // and syncs linked schedule copies; an edit launched on the schedule stays local.
+          if (editingDeck) {
+            handleSaveDeckMaster(savedItem, editingDeck.id);
+            setEditingDeck(null);
+            return;
+          }
+          // B37: a brand-new presentation lands in BOTH the Presentation Library (master) and the schedule
+          if (
+            !isEditingExisting &&
+            editorMode === "presentation" &&
+            (savedItem.customSlides?.length ?? 0) > 0
+          ) {
+            const now = new Date().toISOString();
+            const deck: PresentationDeck = {
+              id: savedItem.id,
+              name: savedItem.title,
+              slides: savedItem.customSlides ?? [],
+              createdAt: now,
+              updatedAt: now,
+            };
+            const deckExists = customPresentations.some((d) => d.id === deck.id);
+            const nextDecks = deckExists
+              ? customPresentations.map((d) => (d.id === deck.id ? deck : d))
+              : [deck, ...customPresentations];
+            setCustomPresentations(nextDecks);
+            void saveCollectionItem("custom_presentations", deck, nextDecks);
+            savedItem = { ...savedItem, deckId: deck.id };
+          }
+          if (isEditingExisting && savedItem.deckId) {
+            // Temporary schedule edit: detach this copy so master edits never overwrite it
+            savedItem = { ...savedItem, deckEdited: true };
+          }
           if (isEditingExisting && activeSchedule && editingScheduleIndex !== null) {
             const nextItems = activeSchedule.items.map((it, idx) =>
               idx === editingScheduleIndex ? savedItem : it

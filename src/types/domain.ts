@@ -154,21 +154,43 @@ export interface ScheduleItem {
   styleOverride?: SlideStyleOverride;
   /** Item 17: Automatic font fitting & balanced wrapping (defaults to true; disabled automatically if a manual fontSizePx override is set). */
   autoFit?: boolean;
-  customSlides?: {
-    id: string;
-    heading?: string;
-    body: string;
-    footer?: string;
-    mediaSrc?: string;
-    mediaRelativePath?: string;
-    mediaKind?: MediaCategory;
-    styleOverride?: SlideStyleOverride;
-  }[];
+  /** B37: when this schedule item was created from (or is linked to) a Presentation Library deck, its id. */
+  deckId?: string;
+  /** B37: true once the operator edited this schedule copy directly; the library master no longer overwrites it. */
+  deckEdited?: boolean;
+  customSlides?: DeckSlide[];
   mediaId?: string;
   /** B23 WEB tab: a live web page / YouTube link projected as an embedded feed slide. */
   webUrl?: string;
   themeId?: string;
   autoLoopSeconds?: number;
+}
+
+/** B37: one slide inside a presentation deck (schedule customSlides and the Presentation Library share this shape). */
+export interface DeckSlide {
+  id: string;
+  heading?: string;
+  body: string;
+  footer?: string;
+  /** Full-bleed background media for the slide. */
+  mediaSrc?: string;
+  mediaRelativePath?: string;
+  mediaKind?: MediaCategory;
+  /** B37 PowerPoint-style object media: an image/video placed beside the text, not behind it. */
+  objectMediaSrc?: string;
+  objectMediaRelativePath?: string;
+  objectMediaKind?: MediaCategory;
+  objectMediaSide?: "left" | "right";
+  styleOverride?: SlideStyleOverride;
+}
+
+/** B37: a presentation deck saved to the Presentation Library (the master copy; schedule items link to it via deckId). */
+export interface PresentationDeck {
+  id: string;
+  name: string;
+  slides: DeckSlide[];
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ThemeAssignments {
@@ -230,6 +252,10 @@ export interface RenderedSlide {
   autoFitApplied?: boolean;
   /** Item 17: True for presentation deck slides (letterboxed cleanly on theme background, no cropping). */
   isPresentationSlide?: boolean;
+  /** B37 PowerPoint-style object media rendered beside the slide text. */
+  objectMediaSrc?: string;
+  objectMediaKind?: MediaCategory;
+  objectMediaSide?: "left" | "right";
 }
 
 export interface TranscriptHistorySegment {

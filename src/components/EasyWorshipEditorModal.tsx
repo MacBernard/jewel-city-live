@@ -77,6 +77,8 @@ export interface EasyWorshipEditorModalProps {
   onClose: () => void;
   onSaveScheduleItem: (item: ScheduleItem, isEditingExisting: boolean) => void;
   onSaveSongToLibrary: (song: Song) => void;
+  /** B37: where this edit lands. "schedule" = this schedule copy only (library master untouched); "library" = the Presentation Library master. */
+  editScope?: "schedule" | "library";
   onAddMediaAssets: (assets: MediaAsset[]) => void;
   onCreateSchedule: (schedule: Schedule) => void;
 }
@@ -90,6 +92,11 @@ interface EditableCustomSlide {
   mediaSrc?: string;
   mediaRelativePath?: string;
   mediaKind?: MediaAsset["kind"];
+  /** B37 PowerPoint-style object media: image/video placed beside the text (not full-bleed). */
+  objectMediaSrc?: string;
+  objectMediaRelativePath?: string;
+  objectMediaKind?: MediaAsset["kind"];
+  objectMediaSide?: "left" | "right";
 }
 
 const FONT_OPTIONS = [
@@ -169,6 +176,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
   onClose,
   onSaveScheduleItem,
   onSaveSongToLibrary,
+  editScope,
   onAddMediaAssets,
   onCreateSchedule,
 }) => {
@@ -224,6 +232,8 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
   const [mediaTab, setMediaTab] = useState<"library" | "import" | "feed">("library");
   const [selectedMediaId, setSelectedMediaId] = useState<string>("");
   const [mediaSearch, setMediaSearch] = useState("");
+  // B37: when true, clicking a library asset assigns it as the active slide's object media (beside text)
+  const [objectPickMode, setObjectPickMode] = useState(false);
   const [feedName, setFeedName] = useState("");
   const [feedUrl, setFeedUrl] = useState("");
   const [feedFolder, setFeedFolder] = useState("Live Feeds");
@@ -310,6 +320,10 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                 mediaSrc: s.mediaSrc,
                 mediaRelativePath: s.mediaRelativePath,
                 mediaKind: s.mediaKind,
+                objectMediaSrc: s.objectMediaSrc,
+                objectMediaRelativePath: s.objectMediaRelativePath,
+                objectMediaKind: s.objectMediaKind,
+                objectMediaSide: s.objectMediaSide,
               }))
             : [
                 {
@@ -924,6 +938,10 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
       mediaSrc: s.mediaSrc,
       mediaRelativePath: s.mediaRelativePath,
       mediaKind: s.mediaKind,
+      objectMediaSrc: s.objectMediaSrc,
+      objectMediaRelativePath: s.objectMediaRelativePath,
+      objectMediaKind: s.objectMediaKind,
+      objectMediaSide: s.objectMediaSide,
     }));
     if (validSlides.length === 0) return;
 
@@ -1013,6 +1031,19 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
               <h3 className="truncate text-sm font-bold text-neutral-100">
                 {modeMeta[effectiveMode].label}
               </h3>
+              {editScope && (
+                <div
+                  className={`mt-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                    editScope === "library"
+                      ? "bg-emerald-900/60 text-emerald-300"
+                      : "bg-amber-900/60 text-amber-300"
+                  }`}
+                >
+                  {editScope === "library"
+                    ? "Editing the library master · linked schedule items update"
+                    : "Temporary schedule edit · the library master stays untouched"}
+                </div>
+              )}
               <p className="truncate text-[11px] text-neutral-400">
                 {modeMeta[effectiveMode].subtitle}
               </p>
@@ -1865,6 +1896,23 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                                 key={asset.id}
                                 type="button"
                                 onClick={() => {
+                                  if (objectPickMode) {
+                                    setCustomSlides((prev) =>
+                                      prev.map((sl, idx) =>
+                                        idx === safePreviewIdx
+                                          ? {
+                                              ...sl,
+                                              objectMediaSrc: resolveMediaAssetUrl(asset, libraryPath),
+                                              objectMediaRelativePath: asset.relativePath,
+                                              objectMediaKind: asset.kind,
+                                              objectMediaSide: sl.objectMediaSide ?? "right",
+                                            }
+                                          : sl
+                                      )
+                                    );
+                                    setObjectPickMode(false);
+                                    return;
+                                  }
                                   setSelectedMediaId(asset.id);
                                   setTitle(asset.name);
                                 }}
@@ -2249,6 +2297,82 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                           </button>
                         ))}
                       </div>
+                    </div>
+                  </div>
+
+                  {/* B37: Object media (image/video beside the text) */}
+                  <div className="space-y-2 border-t border-neutral-800 pt-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] text-neutral-400">Object Media (beside text)</span>
+                      <div className="flex gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setObjectPickMode(true);
+                            setMediaTab("library");
+                          }}
+                          className={`rounded px-2 py-0.5 text-[10px] ${
+                            objectPickMode
+                              ? "bg-amber-600 font-semibold text-white"
+                              : "border border-neutral-700 bg-neutral-900 text-neutral-300 hover:border-amber-500"
+                          }`}
+                        >
+                          {objectPickMode ? "Pick from library..." : "Pick from library"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!customSlides[safePreviewIdx]?.objectMediaSrc}
+                          onClick={() =>
+                            setCustomSlides((prev) =>
+                              prev.map((sl, idx) =>
+                                idx === safePreviewIdx
+                                  ? {
+                                      ...sl,
+                                      objectMediaSrc: undefined,
+                                      objectMediaRelativePath: undefined,
+                                      objectMediaKind: undefined,
+                                    }
+                                  : sl
+                              )
+                            )
+                          }
+                          className="rounded border border-neutral-700 bg-neutral-900 px-2 py-0.5 text-[10px] text-neutral-300 disabled:opacity-40"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] text-neutral-400">Side:</span>
+                      {(["left", "right"] as const).map((side) => {
+                        const active = (customSlides[safePreviewIdx]?.objectMediaSide ?? "right") === side;
+                        return (
+                          <button
+                            key={side}
+                            type="button"
+                            disabled={!customSlides[safePreviewIdx]?.objectMediaSrc}
+                            onClick={() =>
+                              setCustomSlides((prev) =>
+                                prev.map((sl, idx) =>
+                                  idx === safePreviewIdx ? { ...sl, objectMediaSide: side } : sl
+                                )
+                              )
+                            }
+                            className={`rounded px-2 py-0.5 text-[10px] capitalize ${
+                              active
+                                ? "bg-blue-600 font-semibold text-white"
+                                : "border border-neutral-700 bg-neutral-900 text-neutral-300"
+                            } disabled:opacity-40`}
+                          >
+                            {side}
+                          </button>
+                        );
+                      })}
+                      {customSlides[safePreviewIdx]?.objectMediaSrc && (
+                        <span className="text-[10px] font-semibold text-emerald-400">
+                          object set on slide {safePreviewIdx + 1}
+                        </span>
+                      )}
                     </div>
                   </div>
 

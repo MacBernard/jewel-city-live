@@ -494,6 +494,10 @@ export function renderScheduleItemSlides(
     const resolvedSlideMedia = s.mediaRelativePath && libraryPath
       ? toAssetUrl(joinLibraryPath(libraryPath, s.mediaRelativePath))
       : s.mediaSrc;
+    // B37: PowerPoint-style object media (image/video beside the text), resolved like the background
+    const resolvedObjectMedia = s.objectMediaRelativePath && libraryPath
+      ? toAssetUrl(joinLibraryPath(libraryPath, s.objectMediaRelativePath))
+      : s.objectMediaSrc;
     const isMediaSlide = Boolean(resolvedSlideMedia);
     const textColorOverride =
       s.styleOverride?.textColor ?? item.styleOverride?.textColor ?? item.textColorOverride;
@@ -515,6 +519,9 @@ export function renderScheduleItemSlides(
           textColorOverride,
           accentColorOverride,
           isPresentationSlide: true,
+          objectMediaSrc: resolvedObjectMedia,
+          objectMediaKind: s.objectMediaKind,
+          objectMediaSide: s.objectMediaSide,
         },
       ];
     }
@@ -533,6 +540,9 @@ export function renderScheduleItemSlides(
           textColorOverride,
           accentColorOverride,
           autoFitApplied: false,
+          objectMediaSrc: resolvedObjectMedia,
+          objectMediaKind: s.objectMediaKind,
+          objectMediaSide: s.objectMediaSide,
         },
       ];
     }
@@ -558,6 +568,9 @@ export function renderScheduleItemSlides(
         arrangedBody: chunk.arrangedBody,
         fittedFontSizePx: chunk.referenceFontSizePx,
         autoFitApplied: true,
+        objectMediaSrc: resolvedObjectMedia,
+        objectMediaKind: s.objectMediaKind,
+        objectMediaSide: s.objectMediaSide,
         footer: s.footer,
         theme: slideTheme,
         textColorOverride,

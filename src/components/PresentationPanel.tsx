@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from "react";
-import { Archive, Loader2, Presentation, Plus, Trash2 } from "lucide-react";
+import { Archive, ChevronDown, ChevronUp, Loader2, Pencil, Presentation, Plus, Trash2 } from "lucide-react";
 import {
   MediaAsset,
+  PresentationDeck,
   ScheduleItem,
   SermonArchive,
 } from "../types/domain";
@@ -21,6 +22,11 @@ interface PresentationPanelProps {
   presentations: SavedDeck[];
   onSavePresentation: (deck: SavedDeck) => void;
   onDeletePresentation: (id: string) => void;
+  /** B37: custom-built presentation decks saved in the Presentation Library. */
+  customPresentations: PresentationDeck[];
+  onAddDeckToSchedule: (deck: PresentationDeck) => void;
+  onEditDeckMaster: (deck: PresentationDeck) => void;
+  onDeleteCustomDeck: (id: string) => void;
 }
 
 /**
@@ -36,6 +42,10 @@ export const PresentationPanel: React.FC<PresentationPanelProps> = ({
   presentations,
   onSavePresentation,
   onDeletePresentation,
+  customPresentations,
+  onAddDeckToSchedule,
+  onEditDeckMaster,
+  onDeleteCustomDeck,
 }) => {
   const [sermonTitle, setSermonTitle] = useState("");
   const [preacher, setPreacher] = useState("");
@@ -46,6 +56,41 @@ export const PresentationPanel: React.FC<PresentationPanelProps> = ({
   const [selectedArchiveId, setSelectedArchiveId] = useState("");
   const [announceTitle, setAnnounceTitle] = useState("");
   const [announceBody, setAnnounceBody] = useState("");
+  // B37: Presentation Library — two-step delete confirmation + collapsed generator sections
+  const [deleteArmedId, setDeleteArmedId] = useState<string | null>(null);
+  const [generatorsOpen, setGeneratorsOpen] = useState(false);
+
+  const allLibraryDecks = useMemo(() => {
+    const custom = customPresentations.map((d) => ({
+      kind: "custom" as const,
+      id: d.id,
+      name: d.name,
+      slideCount: d.slides.length,
+      updatedAt: d.updatedAt,
+      deck: d,
+    }));
+    const sermon = presentations.map((d) => ({
+      kind: "sermon" as const,
+      id: d.id,
+      name: d.name,
+      slideCount: d.slides.length,
+      updatedAt: d.updatedAt,
+      deck: d,
+    }));
+    return [...custom, ...sermon].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [customPresentations, presentations]);
+
+  const armDelete = (id: string) => {
+    if (deleteArmedId === id) {
+      const isCustom = customPresentations.some((d) => d.id === id);
+      if (isCustom) onDeleteCustomDeck(id);
+      else onDeletePresentation(id);
+      setDeleteArmedId(null);
+      return;
+    }
+    setDeleteArmedId(id);
+    window.setTimeout(() => setDeleteArmedId((cur) => (cur === id ? null : cur)), 4000);
+  };
 
   const decks = useMemo(() => {
     const byFolder = new Map<string, MediaAsset[]>();
@@ -177,13 +222,108 @@ export const PresentationPanel: React.FC<PresentationPanelProps> = ({
         <div className="flex items-center gap-2">
           <Presentation className="h-4 w-4 text-blue-400" />
           <h2 className="text-xs font-bold text-neutral-100">Presentation</h2>
-          <span className="text-neutral-500">Decks · Sermon-to-Slides · Advert &amp; announcement slides</span>
+          <span className="text-neutral-500">Library · Sermon-to-Slides · Advert &amp; announcement slides</span>
+        </div>
+
+        {/* B37: PRESENTATION LIBRARY — every deck ever created, masters first */}
+        <div className={card}>
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold text-neutral-200">
+              Presentation Library ({allLibraryDecks.length})
+            </span>
+            <span className="text-[10px] text-neutral-500">
+              All decks ever created · add to any service anytime
+            </span>
+          </div>
+          {allLibraryDecks.length === 0 ? (
+            <p className="text-[11px] text-neutral-500">
+              No presentations yet. Use <span className="font-semibold text-neutral-300">+ New → New Presentation</span> (top
+              left) to build one; every deck you save lands here permanently, ready to add to any
+              service.
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              {allLibraryDecks.map((entry) => {
+                const armed = deleteArmedId === entry.id;
+                return (
+                  <div
+                    key={entry.id}
+                    className="flex items-center justify-between gap-2 rounded border border-neutral-800/80 bg-neutral-900/50 px-2.5 py-1.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-[11px] font-medium text-neutral-100">{entry.name}</p>
+                      <p className="text-[10px] text-neutral-500">
+                        {entry.slideCount} slide{entry.slideCount === 1 ? "" : "s"} ·{" "}
+                        <span
+                          className={
+                            entry.kind === "custom"
+                              ? "text-amber-400/90"
+                              : "text-sky-400/90"
+                          }
+                        >
+                          {entry.kind === "custom" ? "custom deck" : "sermon deck"}
+                        </span>{" "}
+                        · updated {new Date(entry.updatedAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {entry.kind === "custom" ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onAddDeckToSchedule(entry.deck)}
+                            className={btnCls}
+                          >
+                            <Plus className="h-3 w-3" />
+                            Add to schedule
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onEditDeckMaster(entry.deck)}
+                            title="Edit the library master (updates linked schedule items)"
+                            className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-[11px] text-neutral-200 hover:bg-neutral-900"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            Edit
+                          </button>
+                        </>
+                      ) : (
+                        <button type="button" onClick={() => handleAddSavedDeck(entry.deck)} className={btnCls}>
+                          <Plus className="h-3 w-3" />
+                          Add to schedule
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => armDelete(entry.id)}
+                        title={armed ? "Click again to confirm" : "Delete deck"}
+                        className={`rounded border px-2 py-1 text-[11px] transition ${
+                          armed
+                            ? "border-red-500 bg-red-600 font-bold text-white"
+                            : "border-red-900/60 bg-neutral-950 text-red-300 hover:bg-red-950/40"
+                        }`}
+                      >
+                        {armed ? "Confirm?" : <Trash2 className="h-3 w-3" />}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Sermon-to-Slides */}
         <div className={card}>
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-neutral-200">Sermon-to-Slides</span>
+            <button
+              type="button"
+              onClick={() => setGeneratorsOpen((v) => !v)}
+              className="flex items-center gap-1 text-[11px] font-bold text-neutral-200 hover:text-white"
+            >
+              {generatorsOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+              Sermon-to-Slides
+            </button>
             {sermonArchives.length > 0 && (
               <select
                 value={selectedArchiveId}
@@ -199,6 +339,8 @@ export const PresentationPanel: React.FC<PresentationPanelProps> = ({
               </select>
             )}
           </div>
+          {generatorsOpen && (
+          <>
           <div className="grid grid-cols-2 gap-2">
             <input
               value={sermonTitle}
@@ -239,50 +381,11 @@ export const PresentationPanel: React.FC<PresentationPanelProps> = ({
             )}
           </div>
           {slidesStatus && <p className="text-[11px] text-blue-300">{slidesStatus}</p>}
-        </div>
-
-        {/* Saved decks archive (B31) */}
-        <div className={card}>
-          <span className="text-[11px] font-bold text-neutral-200">Saved decks</span>
-          {presentations.length === 0 ? (
-            <p className="text-[11px] text-neutral-500">
-              Decks you generate here and save land in this archive, ready to add to any service.
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {presentations.map((deck) => (
-                <div
-                  key={deck.id}
-                  className="flex items-center justify-between gap-2 rounded border border-neutral-800/80 bg-neutral-900/50 px-2.5 py-1.5"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-[11px] font-medium text-neutral-100">{deck.name}</p>
-                    <p className="text-[10px] text-neutral-500">
-                      {deck.slides.length} slide{deck.slides.length === 1 ? "" : "s"} · saved{" "}
-                      {new Date(deck.createdAt).toLocaleDateString()}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <button type="button" onClick={() => handleAddSavedDeck(deck)} className={btnCls}>
-                      <Plus className="h-3 w-3" />
-                      Add to schedule
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeletePresentation(deck.id)}
-                      title="Delete deck"
-                      className="rounded border border-red-900/60 bg-neutral-950 px-2 py-1 text-[11px] text-red-300 hover:bg-red-950/40"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+          </>
           )}
         </div>
 
-        {/* Decks from the media library */}
+                {/* Decks from the media library */}
         <div className={card}>
           <span className="text-[11px] font-bold text-neutral-200">Decks in your media library</span>
           {decks.length === 0 ? (

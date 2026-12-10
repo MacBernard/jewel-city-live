@@ -359,6 +359,87 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         );
       })()}
 
+      {/* B37: presentation slides with a background image/video keep their text on top (PowerPoint semantics) */}
+      {mode === "live" &&
+        slide?.kind === "media" &&
+        slide.isPresentationSlide &&
+        slide.mediaSrc &&
+        (slide.heading || slide.body || slide.footer) &&
+        (() => {
+          const mediaText = slide.objectMediaSide === "left" ? "pr-[44%]" : "pl-[44%]";
+          const objectText = slide.objectMediaSide ? (slide.objectMediaSide === "left" ? "pl-[44%]" : "pr-[44%]") : "";
+          return (
+            <div
+              className={`absolute inset-0 z-10 flex flex-col justify-center px-[8%] py-[6%] ${objectText || mediaText}`}
+              style={{ textAlign: "left" }}
+            >
+              {slide.heading && (
+                <div
+                  className="mb-[1.5%] font-bold tracking-wide"
+                  style={{
+                    fontSize: Math.max(10, Math.round(40 * scaleFactor)),
+                    color: slide.textColorOverride || "#FBF7F0",
+                    textShadow: "0 2px 14px rgba(0,0,0,0.75)",
+                  }}
+                >
+                  {slide.heading}
+                </div>
+              )}
+              {slide.body && (
+                <div
+                  className="whitespace-pre-wrap"
+                  style={{
+                    fontSize: Math.max(9, Math.round(30 * scaleFactor)),
+                    lineHeight: 1.35,
+                    color: slide.textColorOverride || "#FBF7F0",
+                    textShadow: "0 2px 12px rgba(0,0,0,0.8)",
+                  }}
+                >
+                  {slide.body}
+                </div>
+              )}
+              {slide.footer && (
+                <div
+                  className="mt-[2%] uppercase tracking-widest"
+                  style={{
+                    fontSize: Math.max(8, Math.round(18 * scaleFactor)),
+                    color: slide.accentColorOverride || "#D4AF37",
+                    textShadow: "0 2px 10px rgba(0,0,0,0.7)",
+                  }}
+                >
+                  {slide.footer}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+      {/* B37: PowerPoint-style object media (image/video) beside the slide text */}
+      {mode === "live" && slide && slide.objectMediaSrc && (
+        <div
+          className={`absolute inset-y-0 z-20 flex items-center justify-center p-[2.5%] ${
+            slide.objectMediaSide === "left" ? "left-0 w-[40%]" : "right-0 w-[40%]"
+          }`}
+        >
+          {slide.objectMediaKind === "video" ? (
+            <video
+              src={slide.objectMediaSrc}
+              autoPlay={scale === "fullscreen"}
+              loop
+              muted
+              playsInline
+              className="max-h-full max-w-full rounded-lg object-contain shadow-2xl"
+            />
+          ) : (
+            <img
+              src={slide.objectMediaSrc}
+              alt={slide.label}
+              className="max-h-full max-w-full rounded-lg object-contain shadow-2xl"
+            />
+          )}
+        </div>
+      )}
+
       {/* Roadmap P1: song backing audio (split tracks) for live song slides */}
       {mode === "live" &&
         slide?.songAudio &&
@@ -444,8 +525,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             color: slide.textColorOverride || rule.textColor,
             paddingTop: `${rule.marginTopPct ?? 6.5}%`,
             paddingBottom: `${rule.marginBottomPct ?? 6.5}%`,
-            paddingLeft: `${rule.marginXPct ?? 8}%`,
-            paddingRight: `${rule.marginXPct ?? 8}%`,
+            paddingLeft: slide?.objectMediaSide === "left" ? "44%" : `${rule.marginXPct ?? 8}%`,
+            paddingRight: slide?.objectMediaSide === "right" ? "44%" : `${rule.marginXPct ?? 8}%`,
           }}
         >
           {(() => {
