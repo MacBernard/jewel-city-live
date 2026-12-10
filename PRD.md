@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.15 · + Dec 10 Field Round)
+# Jewel City Presenter — Product Requirements Document (v1.16 · + Dec 10 Field Round)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -246,3 +246,14 @@ Benedict clarified the two-row complaint was the **main toolbar** (brand, servic
 
 - **Main toolbar stays on one row** ✅ the app header itself had `flex-wrap`; it is now a single non-wrapping row with horizontal scroll as a safety valve, and the center control group no longer wraps. Verified at 1366×768: all three groups on one 48px row, no overflow.
 - **Error 153 root cause #2** ✅ the output iframe stamped `referrerPolicy="no-referrer"`. YouTube's player refuses to play when it cannot verify the embedding origin from the Referer (the well-documented Error 153 "video player configuration error" in WebView/iframe contexts). The output iframe now sends the standard `strict-origin-when-cross-origin` referrer.
+
+### 13.2 Dec 10 second wave: scripture trace + keyboard navigation (v1.16)
+
+Benedict's follow-up round (Thu Dec 10, ~8:00 AM WAT), all UI-verified in headless Chrome at 1366x768:
+
+1. Schedule -> Scripture trace: clicking any scripture item on the schedule (single or double click) switches the dock to the Scripture tab and jumps it to that item's exact book, chapter and verse range (e.g. Ephesians 4:18 -> Ephesians, chapter 4, verse 18 selected). Implemented as a `scriptureFocusRequest` prop (ref + nonce) from OperatorDeck applied by effect in LibraryDock; the cursor/anchor are seeded to the traced verse so keyboard arrows continue from there.
+2. Open book highlighted solid blue like the selected chapter (`bg-blue-600 font-bold text-white` in both the book browser and the Boost-Book search list), and the book list auto-scrolls to keep the open book visible.
+3. Keyboard verse selection (EasyWorship-style): the verse list is focusable; plain ArrowDown/ArrowUp moves the selection one verse (collapsing the range); Shift+ArrowDown/ArrowUp extends the range from a fixed anchor. Each move auto-previews the resulting range and scrolls it into view. Pure logic in `src/lib/verseNav.ts` with 6 unit tests.
+4. Dock tab order rearranged: Songs, Scripture, Presentation, Media, Web, Themes, then Lexicon, Alerts & Stage, AI Pipeline, Transcripts.
+
+Tests: 141 passed (135 previous + 6 new verseNav). Build clean.

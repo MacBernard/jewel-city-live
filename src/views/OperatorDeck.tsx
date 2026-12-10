@@ -363,6 +363,10 @@ export const OperatorDeck: React.FC = () => {
 
   // UI state
   const [dockTab, setDockTab] = useState<DockTab>("scripture");
+  // B35: click a scripture item on the schedule -> Scripture tab traces to that exact reference
+  const [scriptureFocusRequest, setScriptureFocusRequest] = useState<
+    { ref: ScriptureRef; nonce: number } | null
+  >(null);
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
@@ -2889,11 +2893,19 @@ export const OperatorDeck: React.FC = () => {
                             setPreviewOverrideItem(null);
                             setSelectedItemIndex(idx);
                             setPreviewSlideIndex(0);
+                            if (item.scriptureRef) {
+                              setDockTab("scripture");
+                              setScriptureFocusRequest({ ref: item.scriptureRef, nonce: Date.now() });
+                            }
                           }}
                           onDoubleClick={() => {
                             setPreviewOverrideItem(null);
                             setSelectedItemIndex(idx);
                             setPreviewSlideIndex(0);
+                            if (item.scriptureRef) {
+                              setDockTab("scripture");
+                              setScriptureFocusRequest({ ref: item.scriptureRef, nonce: Date.now() });
+                            }
                             const slides = renderScheduleItemSlides(
                               item,
                               songs,
@@ -3281,6 +3293,7 @@ export const OperatorDeck: React.FC = () => {
                 <LibraryDock
                   activeTab={dockTab}
                   onTabChange={setDockTab}
+                  scriptureFocusRequest={scriptureFocusRequest}
                   kjvReady={kjvReady}
                   translation={translation}
                   onTranslationChange={handleSwitchTranslation}

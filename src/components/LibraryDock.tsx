@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useState } from "react";
+﻿import React, { useEffect, useMemo, useState, useRef } from "react";
 import {
   AlertTriangle,
   BookOpen,
@@ -50,6 +50,7 @@ import {
   saveApiBibleKey,
 } from "../lib/apiBibleClient";
 import { CANONICAL_BOOKS, formatReferenceLabel, parseScriptureReference } from "../lib/bibleParser";
+import { computeArrowVerseSelection } from "../lib/verseNav";
 import { passB2SemanticIndex } from "../lib/pipeline/passB2Semantic";
 import { AudioSignalTelemetry } from "../lib/pipeline/audioCapture";
 import { PipelineSettings, WhisperModelId } from "../lib/pipeline/pipelineSettings";
@@ -162,6 +163,9 @@ interface LibraryDockProps {
   onDownloadWhisperModel: (modelId: WhisperModelId) => Promise<void>;
   isListening: boolean;
   previewSongId?: string;
+  /** B35: when the operator clicks a scripture item on the schedule, OperatorDeck bumps this so the
+   *  Scripture tab traces to the exact book/chapter/verse range that item holds. */
+  scriptureFocusRequest?: { ref: ScriptureRef; nonce: number } | null;
   onPreviewScripture: (ref: ScriptureRef) => void;
   onGoLiveScripture: (ref: ScriptureRef) => void;
   onAddScriptureToSchedule: (ref: ScriptureRef) => void;
@@ -247,6 +251,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   onDownloadWhisperModel,
   isListening,
   previewSongId,
+  scriptureFocusRequest,
   onPreviewScripture,
   onGoLiveScripture,
   onAddScriptureToSchedule,
@@ -280,6 +285,35 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   const [selectedChapter, setSelectedChapter] = useState(3);
   const [verseStart, setVerseStart] = useState(16);
   const [verseEnd, setVerseEnd] = useState(16);
+  // B35: trace to a schedule scripture item (click on schedule -> Scripture tab follows it)
+  useEffect(() => {
+    if (!scriptureFocusRequest) return;
+    const ref = scriptureFocusRequest.ref;
+    setSelectedBook(ref.book);
+    setSelectedChapter(ref.chapter);
+    setVerseStart(ref.verseStart);
+    setVerseEnd(ref.verseEnd);
+    setVerseCursor(ref.verseStart);
+    verseAnchorRef.current = ref.verseStart;
+  }, [scriptureFocusRequest]);
+
+  // B35: keep the open book visible + highlighted like the chapter
+  useEffect(() => {
+    bookButtonRefs.current[selectedBook]?.scrollIntoView({ block: "nearest" });
+  }, [selectedBook]);
+
+  // B35: reset the verse cursor when the operator lands on a different chapter
+  useEffect(() => {
+    setVerseCursor(verseStart);
+    verseAnchorRef.current = verseStart;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedBook, selectedChapter]);
+
+  // B35: keyboard verse navigation (EasyWorship-style arrows + Shift+arrows)
+  const [verseCursor, setVerseCursor] = useState(16);
+  const verseAnchorRef = useRef<number | null>(null);
+  const verseButtonRefs = useRef<Record<number, HTMLButtonElement | null>>({});
+  const bookButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [quickFind, setQuickFind] = useState<QuickFindState>({ ...INITIAL_QUICK_FIND_STATE });
   const [searchAllTranslations, setSearchAllTranslations] = useState(false);
   const [themeModalOpen, setThemeModalOpen] = useState(false);
@@ -597,17 +631,18 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
     setEditingSong(null);
   };
 
+  // B35 tab order (Benedict): Songs first, then Scripture, Presentation, Media, Web, Themes; the rest follow.
   const tabs: { id: DockTab; label: string; icon: React.ReactNode }[] = [
-    { id: "scripture", label: "Scripture", icon: <BookOpen className="h-3.5 w-3.5" /> },
     { id: "songs", label: `Songs (${songs.length})`, icon: <Music className="h-3.5 w-3.5" /> },
+    { id: "scripture", label: "Scripture", icon: <BookOpen className="h-3.5 w-3.5" /> },
+    { id: "presentation", label: "Presentation", icon: <Presentation className="h-3.5 w-3.5" /> },
     { id: "media", label: `Media (${media.length})`, icon: <ImageIcon className="h-3.5 w-3.5" /> },
     { id: "web", label: "Web", icon: <Globe className="h-3.5 w-3.5" /> },
-    { id: "lexicon", label: "Lexicon", icon: <Languages className="h-3.5 w-3.5" /> },
     { id: "themes", label: "Themes", icon: <Palette className="h-3.5 w-3.5" /> },
+    { id: "lexicon", label: "Lexicon", icon: <Languages className="h-3.5 w-3.5" /> },
     { id: "alerts", label: "Alerts & Stage", icon: <AlertTriangle className="h-3.5 w-3.5" /> },
     { id: "pipeline", label: "AI Pipeline", icon: <Mic className="h-3.5 w-3.5" /> },
     { id: "transcripts", label: "Transcripts", icon: <FileText className="h-3.5 w-3.5" /> },
-    { id: "presentation", label: "Presentation", icon: <Presentation className="h-3.5 w-3.5" /> },
   ];
 
   return (
@@ -1020,9 +1055,12 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         setVerseStart(1);
                         setVerseEnd(1);
                       }}
+                      ref={(el) => {
+                        bookButtonRefs.current[b.canonical] = el;
+                      }}
                       className={`w-full truncate rounded px-2 py-1 text-left text-[11px] transition ${
                         selectedBook === b.canonical
-                          ? "bg-blue-600/25 font-semibold text-blue-300"
+                          ? "bg-blue-600 font-bold text-white"
                           : "text-neutral-300 hover:bg-neutral-800"
                       }`}
                     >
@@ -1171,9 +1209,12 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                           translation,
                         });
                       }}
+                      ref={(el) => {
+                        bookButtonRefs.current[b.canonical] = el;
+                      }}
                       className={`block w-full truncate rounded px-2 py-1 text-left text-xs transition ${
                         selectedBook === b.canonical
-                          ? "bg-blue-950/50 font-semibold text-blue-300"
+                          ? "bg-blue-600 font-bold text-white"
                           : "text-neutral-300 hover:bg-neutral-800"
                       }`}
                     >
@@ -1242,7 +1283,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                     </span>
                     <div className="flex shrink-0 items-center gap-1.5">
                       <span className="hidden xl:inline text-[10px] text-neutral-400">
-                        Click verse (Shift+Click range)
+                        Click verse · Shift+Click range · ↑↓ move · Shift+↑↓ extend
                       </span>
                       <button
                         type="button"
@@ -1276,7 +1317,34 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                       </button>
                     </div>
                   </div>
-                  <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
+                  <div
+                    className="flex-1 overflow-y-auto p-1.5 space-y-1"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                      e.preventDefault();
+                      const maxVerse = chapterVerses.length;
+                      const next = computeArrowVerseSelection(
+                        e.key === "ArrowDown" ? "down" : "up",
+                        e.shiftKey,
+                        verseAnchorRef.current,
+                        verseCursor,
+                        maxVerse
+                      );
+                      verseAnchorRef.current = e.shiftKey ? verseAnchorRef.current ?? verseStart : next.cursor;
+                      setVerseCursor(next.cursor);
+                      setVerseStart(next.verseStart);
+                      setVerseEnd(next.verseEnd);
+                      verseButtonRefs.current[next.cursor]?.scrollIntoView({ block: "nearest" });
+                      onPreviewScripture({
+                        book: selectedBook,
+                        chapter: selectedChapter,
+                        verseStart: next.verseStart,
+                        verseEnd: next.verseEnd,
+                        translation,
+                      });
+                    }}
+                  >
                     {chapterVerses.map((v) => {
                       const inRange = v.verse >= verseStart && v.verse <= verseEnd;
                       return (
@@ -1284,6 +1352,9 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                           key={v.verse}
                           type="button"
                           draggable
+                          ref={(el) => {
+                            verseButtonRefs.current[v.verse] = el;
+                          }}
                           onDragStart={(e) =>
                             startLibraryDrag(e, {
                               source: "library",
@@ -1301,6 +1372,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                             if (e.shiftKey) {
                               const lo = Math.min(verseStart, v.verse);
                               const hi = Math.max(verseStart, v.verse);
+                              setVerseCursor(v.verse);
                               setVerseStart(lo);
                               setVerseEnd(hi);
                               onPreviewScripture({
@@ -1311,6 +1383,8 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                                 translation,
                               });
                             } else {
+                              verseAnchorRef.current = v.verse;
+                              setVerseCursor(v.verse);
                               setVerseStart(v.verse);
                               setVerseEnd(v.verse);
                               onPreviewScripture({
