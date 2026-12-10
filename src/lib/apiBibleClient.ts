@@ -135,7 +135,19 @@ async function fetchApiBibleJson<T>(
         headers: { "api-key": apiKey.trim() },
       });
       if (resp.status === 401 || resp.status === 403) {
-        throw new Error(`API.Bible returned ${resp.status} — verify your API key.`);
+        let detail = "";
+        try {
+          const body = (await resp.json()) as { message?: string };
+          if (body?.message) detail = body.message;
+        } catch {
+          // non-JSON body: fall through to the generic message
+        }
+        if (resp.status === 403 && /monthly limit/i.test(detail)) {
+          throw new Error(
+            "API.Bible 403 — monthly limit exceeded. Your key is valid; the free plan's monthly quota is used up. Already-downloaded translations keep working offline."
+          );
+        }
+        throw new Error(`API.Bible returned ${resp.status} — ${detail || "verify your API key."}`);
       }
       if (!resp.ok) {
         lastErr = new Error(`API.Bible HTTP ${resp.status}`);
