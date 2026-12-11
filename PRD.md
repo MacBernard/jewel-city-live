@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.26 · + Dec 11 Per-Item Theme Model)
+# Jewel City Presenter — Product Requirements Document (v1.27 · + Dec 11 Per-Item Theme Model)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -355,3 +355,11 @@ Implemented as the EasyWorship-style **inherit-unless-overridden** model:
 3. **Scriptures and media** already ride the Themes tab default at onset (created without an override) and can be overridden per item from their editors; unchanged.
 
 *Verified live (puppeteer, 1366×768): Amazing Grace's popup shows the Theme row with the default option resolved to "Jewel City Royal (Factory Default)", an override pick saved and reopened correctly and was restored; the deck master editor's Theme Preset select is present with "Default Theme for Kind". 146/146 tests, `npm run build` green.*
+
+### 13.13 B40 — One Editor for Create and Edit (Dec 11, 2026)
+
+**Rule (Benedict): the edit interface must always be the same interface as the create interface, for songs and for presentations.**
+
+- Songs: the Songs tab's **Edit** button now opens the same rich EasyWorship song editor used by the schedule's New menu (section tagging, per-section styling, live WYSIWYG preview, audio & split tracks, Theme select). The old simple "Edit Song" popup is removed; New Song in the Songs tab also opens the rich editor, blank.
+- A library song edit shows header **Edit Song (Library Master)**, preloads that song's title, author, copyright, sections, audio and its B39 theme; saving updates the library master only and never touches the schedule ("Save to Library" button).
+- Presentations already shared one interface (New Presentation and Edit Presentation Deck both open the presentation editor); B40 also fixes a B39 gap where a brand-new presentation saved its theme preset for the item but not onto the deck master itself — new decks now carry their themeId.
