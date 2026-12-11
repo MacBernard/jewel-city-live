@@ -125,11 +125,14 @@ import {
   tauriWhisperListModels,
   WhisperModelStatus,
   WorkerDiagnostics,
+  tauriSetOutputWeb,
 } from "../lib/tauriBridge";
 import { listen } from "@tauri-apps/api/event";
 import { loadApiBibleKey, saveApiBibleKey } from "../lib/apiBibleClient";
 import {
+  isSafeHttpUrl,
   normalizeMediaAsset,
+  parseFeedEmbed,
   resolveMediaAssetUrl,
   resolveMediaThumbUrl,
 } from "../lib/mediaLibrary";
@@ -723,6 +726,23 @@ export const OperatorDeck: React.FC = () => {
   // Sync every presentation change over the local WebSocket / BroadcastChannel event bus
   useEffect(() => {
     presentationBus.publish({ type: "STATE_SYNC", payload: livePresentationState });
+  }, [livePresentationState]);
+
+  // B38: most sites refuse to load inside an iframe, so while a non-YouTube web link is
+  // live the Main Output webview itself navigates to the real page (set_output_web).
+  // The deck keeps running while the output is on the external page, so it drives the
+  // trip back when the live item changes to anything else.
+  const webNavTargetRef = useRef<string | null>(null);
+  useEffect(() => {
+    const slide = livePresentationState.liveSlide;
+    let target: string | null = null;
+    if (slide && slide.mediaKind === "feed" && slide.mediaSrc && isSafeHttpUrl(slide.mediaSrc)) {
+      if (parseFeedEmbed(slide.mediaSrc).kind === "iframe") target = slide.mediaSrc;
+    }
+    if (target !== webNavTargetRef.current) {
+      webNavTargetRef.current = target;
+      void tauriSetOutputWeb(target);
+    }
   }, [livePresentationState]);
 
   // Respond to REQUEST_SYNC and PIN-verified REMOTE_COMMAND events from Phone Remote / Stage PC

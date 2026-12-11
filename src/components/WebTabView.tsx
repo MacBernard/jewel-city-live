@@ -82,6 +82,11 @@ export const WebTabView: React.FC<WebTabViewProps> = ({
           </button>
         </div>
         {notice && <p className="text-[10px] text-amber-400">{notice}</p>}
+        {!ytId && embedPreview && embedPreview.kind === "iframe" && embedPreview.url && (
+          <p className="text-[10px] text-neutral-400">
+            Non-YouTube link: when you go live it opens fullscreen on the projector as a real page (many sites refuse to load inside an embed).
+          </p>
+        )}
         {ytId && (
           <div className="flex items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900/60 p-1.5">
             <img

@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { LivePresentationState } from "../types/domain";
 import { presentationBus } from "../lib/eventBus";
 import { countdownReadout } from "../lib/countdown";
-import { tauriCloseDisplay, tauriOpenDisplayDevtools } from "../lib/tauriBridge";
+import { tauriCloseDisplay, tauriOpenDisplayDevtools, tauriSetOutputWeb } from "../lib/tauriBridge";
+import { isSafeHttpUrl, parseFeedEmbed } from "../lib/mediaLibrary";
 import { SlideCanvas } from "../components/SlideCanvas";
 import { WindowErrorBoundary } from "../components/WindowErrorBoundary";
 
@@ -24,6 +25,22 @@ const INITIAL_STATE: LivePresentationState = {
 const OutputWindowInner: React.FC = () => {
   const [state, setState] = useState<LivePresentationState>(INITIAL_STATE);
   const mediaElRef = useRef<HTMLVideoElement | null>(null);
+
+  // B38: while a non-YouTube web link is live, this window itself navigates to the real
+  // page (set_output_web). On remount it re-evaluates, so a recreated output window
+  // recovers on its own.
+  const webNavTargetRef = useRef<string | null>(null);
+  useEffect(() => {
+    const slide = state.liveSlide;
+    let target: string | null = null;
+    if (slide && slide.mediaKind === "feed" && slide.mediaSrc && isSafeHttpUrl(slide.mediaSrc)) {
+      if (parseFeedEmbed(slide.mediaSrc).kind === "iframe") target = slide.mediaSrc;
+    }
+    if (target !== webNavTargetRef.current) {
+      webNavTargetRef.current = target;
+      void tauriSetOutputWeb(target);
+    }
+  }, [state]);
 
   // Countdown / timer alerts (EasyWorship-style): the projected readout ticks locally so
   // the display stays smooth without flooding the event bus.

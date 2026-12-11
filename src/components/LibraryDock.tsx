@@ -442,6 +442,16 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
     lyricsText: string;
   } | null>(null);
 
+  // B38: Escape closes the song editor popup without saving.
+  useEffect(() => {
+    if (!editingSong) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setEditingSong(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [editingSong]);
+
   // Alerts & stage state
   const [alertInput, setAlertInput] = useState("");
   const [alertSeverity, setAlertSeverity] = useState<"urgent" | "info">("urgent");
@@ -1514,57 +1524,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
         {/* === SONGS TAB === */}
         {activeTab === "songs" && (
           <div className="flex h-full flex-col gap-2 overflow-hidden">
-            {editingSong ? (
-              <div className="flex flex-1 flex-col gap-2 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/70 p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-blue-300">
-                    {editingSong.id ? "Edit Song" : "New Song / Import Lyrics"}
-                  </span>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setEditingSong(null)}
-                      className="rounded bg-neutral-800 px-2.5 py-1 text-xs text-neutral-300"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveSongForm}
-                      className="rounded bg-blue-600 px-3 py-1 text-xs font-bold text-white"
-                    >
-                      Save Song
-                    </button>
-                  </div>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <input
-                    value={editingSong.title}
-                    onChange={(e) => setEditingSong({ ...editingSong, title: e.target.value })}
-                    placeholder="Song Title"
-                    className="rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
-                  />
-                  <input
-                    value={editingSong.author}
-                    onChange={(e) => setEditingSong({ ...editingSong, author: e.target.value })}
-                    placeholder="Author / Artist"
-                    className="rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
-                  />
-                  <input
-                    value={editingSong.copyright}
-                    onChange={(e) => setEditingSong({ ...editingSong, copyright: e.target.value })}
-                    placeholder="Copyright / CCLI #"
-                    className="rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
-                  />
-                </div>
-                <textarea
-                  value={editingSong.lyricsText}
-                  onChange={(e) => setEditingSong({ ...editingSong, lyricsText: e.target.value })}
-                  placeholder={"[Verse 1]\nLine one...\nLine two...\n\n[Chorus]\nChorus lines separated by blank lines become separate slides..."}
-                  className="flex-1 min-h-[100px] rounded border border-neutral-700 bg-neutral-950 p-2.5 font-mono text-xs text-neutral-200 focus:border-blue-500 focus:outline-none"
-                />
-              </div>
-            ) : (
+            {(
               <>
                 <div className="flex items-center gap-2">
                   <div className="relative flex-1">
@@ -2089,6 +2049,71 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             onEditDeckMaster={onEditDeckMaster}
             onDeleteCustomDeck={onDeleteCustomDeck}
           />
+        )}
+        {/* B38: song editor as a true popup modal, song preloaded when opened from a row's Edit button */}
+        {editingSong && (
+          <div
+            className="fixed inset-0 z-[150] flex items-center justify-center bg-black/70 p-4"
+            onClick={() => setEditingSong(null)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="flex max-h-[92vh] w-full max-w-3xl flex-col rounded-xl border border-neutral-700 bg-neutral-900 p-4 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold text-blue-300">
+                  {editingSong.id ? "Edit Song" : "New Song / Import Lyrics"}
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingSong(null)}
+                    className="rounded bg-neutral-800 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-700"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveSongForm}
+                    className="rounded bg-blue-600 px-3 py-1 text-xs font-bold text-white hover:bg-blue-500"
+                  >
+                    Save Song
+                  </button>
+                </div>
+              </div>
+              <div className="mt-3 grid grid-cols-3 gap-2">
+                <input
+                  value={editingSong.title}
+                  onChange={(e) => setEditingSong({ ...editingSong, title: e.target.value })}
+                  placeholder="Song Title"
+                  className="rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
+                />
+                <input
+                  value={editingSong.author}
+                  onChange={(e) => setEditingSong({ ...editingSong, author: e.target.value })}
+                  placeholder="Author / Artist"
+                  className="rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
+                />
+                <input
+                  value={editingSong.copyright}
+                  onChange={(e) => setEditingSong({ ...editingSong, copyright: e.target.value })}
+                  placeholder="Copyright / CCLI #"
+                  className="rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
+                />
+              </div>
+              <textarea
+                value={editingSong.lyricsText}
+                onChange={(e) => setEditingSong({ ...editingSong, lyricsText: e.target.value })}
+                placeholder={"[Verse 1]\nLine one...\nLine two...\n\n[Chorus]\nChorus lines separated by blank lines become separate slides..."}
+                className="mt-2 min-h-[280px] flex-1 rounded border border-neutral-700 bg-neutral-950 p-2.5 font-mono text-xs text-neutral-200 focus:border-blue-500 focus:outline-none"
+              />
+              <p className="mt-1.5 text-[10px] text-neutral-500">
+                Blank lines between sections split the song into slides. Section labels like [Verse 1] become slide labels.
+              </p>
+            </div>
+          </div>
         )}
         {copyMenu.menu}
         {themeModalOpen && themeDraft && (

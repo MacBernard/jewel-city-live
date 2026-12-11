@@ -100,6 +100,17 @@ export async function tauriPublishBusEvent(event: unknown): Promise<void> {
   }
 }
 
+export async function tauriSetOutputWeb(url: string | null): Promise<void> {
+  if (isTauriRuntime()) {
+    try {
+      await invoke("set_output_web", { url });
+    } catch {
+      // non-fatal: the output keeps rendering the embedded-feed fallback
+    }
+  }
+}
+
+
 export async function tauriDbGetCollection<T>(namespace: string): Promise<T[] | null> {
   if (!isTauriRuntime()) return null;
   const rows = await invoke<string[]>("db_get_collection", { namespace });

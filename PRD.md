@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.24 · + Dec 11 Quick-Find Clear Behaviour)
+# Jewel City Presenter — Product Requirements Document (v1.25 · + Dec 11 Web Links Beyond YouTube + Song Editor Popup)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -334,3 +334,12 @@ Tests: 141 passed. Build clean.
 **Benedict's clarification ~6:45 PM WAT: clearing the search should "deselect the book, chapter and the verses" in the sense of removing the blue highlights only, "not wipe out them blank".**
 
 Redone: the B37 clear no longer resets selectedBook/chapter/verse state (which blanked the Chapters and Verses columns). It now sets a `selectionDeselected` flag that suppresses only the highlight styling on the book, chapter and selected-verse range, while the browsed book's chapter list and the chapter's verse list stay fully populated. Search behaviour unchanged: after a clear the next keyword search spans the whole Bible (`preferredBook` decoupled as `boostBook`), and the results header says so. The highlight re-arms on any new selection: clicking a book or chapter, clicking or arrow-navigating verses, a Quick-Find reference sync or go-live, a free-text reference, or tracing a schedule scripture item. Verified live: after clear, 0 highlighted rows with the full chapter list (Ch 21 for John) and verse rows still on screen; selecting Psalms 23 re-highlights and repopulates. 146/146 tests, build green.
+
+## 13.11 Dec 11 Night Round (v1.25) — B38: web links beyond YouTube + song editor popup
+
+**Benedict's Dec 11 ~8 PM WAT report: "the web only open youtube link and doesn't open any other link" + the song Edit button not loading the song into the edit popup.**
+
+1. **Any web link now projects, not only YouTube.** Root cause: web items were rendered inside an `<iframe>`; YouTube has a purpose-built embed that survives that, but most other sites refuse to be framed (X-Frame-Options / CSP `frame-ancestors`), so the live output stayed black. Fix: while a non-YouTube web item is live, the Main Output window itself navigates to the real page (new Rust command `set_output_web`, scheme-checked http/https only); the deck drives the trip and navigates the output back to the console UI the moment the live item changes, remembering the app URL for the return. The output window also re-evaluates on remount, so a recreated output window recovers on its own. YouTube links keep the clean embed; MJPEG/HLS/video feeds keep their native renderers. The Web tab now says it plainly on non-YouTube links: they open fullscreen on the projector as a real page when you go live. Note: the small preview box in the deck can still look blank for sites that block embedding; the projector shows the real page once live.
+2. **Song editor is now a true popup with the song preloaded.** Every song row's Edit button (and New Song) opens a centred modal dialog (fixed overlay with scrim, Escape or click-outside cancels) holding Title / Author / Copyright and the song's full lyrics preloaded, so any song under the Songs tab can be properly edited; blank lines between sections still split into slides on save.
+
+*Verified live (puppeteer, 1366×768): Edit on "Amazing Grace" opens the "Edit Song" popup with the song loaded (569-char lyrics), Escape closes back to the list, New Song opens empty; the Web tab shows the non-YouTube hint. 146/146 tests, `npm run build` green.*

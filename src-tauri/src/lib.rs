@@ -79,6 +79,58 @@ impl AppState {
 }
 
 #[tauri::command]
+fn set_output_web(app: tauri::AppHandle, url: Option<String>) -> Result<(), String> {
+    // B38: most websites refuse to render inside an iframe, so while a non-YouTube web
+    // link is live the Main Output webview navigates to the real page. The app URL is
+    // remembered so the deck can bring the output back when the live item changes.
+    use tauri::Manager;
+
+    static WEB_NAV: std::sync::OnceLock<std::sync::Mutex<Option<String>>> =
+        std::sync::OnceLock::new();
+    let cell = WEB_NAV.get_or_init(|| std::sync::Mutex::new(None));
+    let mut stored = cell.lock().map_err(|_| "web nav state poisoned".to_string())?;
+
+    let Some(win) = app.get_webview_window("main-output") else {
+        return Ok(());
+    };
+    let current = win.url().map(|u| u.to_string()).unwrap_or_default();
+
+    match url {
+        Some(target) => {
+            let parsed = tauri::Url::parse(&target).map_err(|e| e.to_string())?;
+            if parsed.scheme() != "http" && parsed.scheme() != "https" {
+                return Err("only http(s) web links can be projected".to_string());
+            }
+            let looks_like_app = current.starts_with("tauri://")
+                || current.contains("tauri.localhost")
+                || current.contains("localhost");
+            if stored.is_none() && looks_like_app {
+                *stored = Some(current.clone());
+            }
+            if current != target {
+                let js = format!(
+                    "location.replace({});",
+                    serde_json::to_string(&target).map_err(|e| e.to_string())?
+                );
+                win.eval(&js).map_err(|e| e.to_string())?;
+            }
+        }
+        None => {
+            if let Some(app_url) = stored.take() {
+                if current != app_url {
+                    let js = format!(
+                        "location.replace({});",
+                        serde_json::to_string(&app_url).map_err(|e| e.to_string())?
+                    );
+                    win.eval(&js).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn db_get_collection(state: State<'_, AppState>, namespace: String) -> Result<Vec<String>, String> {
     state.db.get_collection(&namespace).map_err(|e| e.to_string())
 }
@@ -716,6 +768,7 @@ pub fn run() {
             library_pick_folder,
             app_config_get_api_keys,
             app_config_set_api_keys,
+            set_output_web,
             media_reindex_thumbnails,
             media_pick_files,
             media_import_files,
