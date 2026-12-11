@@ -2062,6 +2062,8 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
           <ThemeEditorModal
             theme={themeDraft}
             kind={themeDraftKind}
+            media={media}
+            libraryPath={libraryPath}
             onChangeTheme={setThemeDraft}
             onChangeKind={setThemeDraftKind}
             onClose={() => setThemeModalOpen(false)}

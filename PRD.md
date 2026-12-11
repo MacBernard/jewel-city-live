@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.20 · + Dec 10 Final Round)
+# Jewel City Presenter — Product Requirements Document (v1.21 · + Dec 11 Theme Background Media)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -265,6 +265,14 @@ Benedict's field round 3 (Thu Dec 10, ~6:20 PM WAT), all UI-verified in headless
 1. Verse now jumps into view: whenever the selection lands on a different verse start (schedule trace, typed reference like "Genesis 1:10", search hits), the selected verse auto-scrolls into view so it is never hidden below the fold. Verified with Romans 8:28-30 (verse 28 lands visible).
 2. Song trace from schedule: clicking a song item on the schedule (single or double click) switches to the Songs tab, selects + scrolls to that song in the library list (same blue highlight as previewed), and clears the songs filter so the song is visible.
 3. Delete confirmation: the trash button on every song row and media card is now a two-step confirm. First click arms it (turns into a red "Confirm?" button, 4-second auto-reset), the second click actually deletes. A mistaken click can no longer wipe a song or media asset silently.
+
+### 13.7 Dec 11: theme background images and videos (v1.21)
+
+**Feedback (Benedict, Dec 11 ~9:30 AM WAT):** the theme editor only lets you change background colours to solid/gradient, but each theme should also allow images or videos as the background design.
+
+**Shipped:** the `ThemeBackground` schema already carried `kind: "image" | "video"` + `mediaSrc` + `scrimOpacity` and SlideCanvas already projected image (cover) and looping muted video backgrounds (v1.18 object-media work); the missing piece was the theme editor UI. The B30 Edit Theme modal now has a **Solid / Gradient / Image / Video** background-kind switcher: Image and Video reveal a **media-library picker** (filtered to that asset type, resolved through the active Data Library path) plus a custom URL/path field, and a **Background Dim (0–85%)** scrim slider for readability over busy media. The live preview renders the real image/video layer behind the sample slide; Gradient-only keeps the End-colour picker. The theme preset chips on the Themes tab still show their gradient, so a media theme is recognisable by name in the list.
+
+**Verified live (puppeteer, 1366×768):** Themes tab → Edit Theme opens; Image kind shows the picker and a typed URL renders in the live preview (`img` loaded); Video kind shows the picker and the "plays muted and loops" note; switching back to Gradient restores the End colour. Component tests cover all four kinds, empty-library wording, the scrim control, and the resolved media URL. Tests: 146 passed (5 new). Build clean.
 
 ### 13.6 Dec 10 final round: Bible picker fix + per-word colour (v1.20)
 

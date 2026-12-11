@@ -1,5 +1,6 @@
 import React from "react";
-import { ThemeConfig, ThemeStyleRule } from "../types/domain";
+import { MediaAsset, ThemeConfig, ThemeStyleRule } from "../types/domain";
+import { resolveMediaAssetUrl } from "../lib/mediaLibrary";
 
 export type ThemeEditorKind = "scripture" | "song" | "slide" | "announcement";
 
@@ -25,6 +26,10 @@ export const THEME_FONT_OPTIONS: { value: string; label: string }[] = [
 interface ThemeEditorModalProps {
   theme: ThemeConfig;
   kind: ThemeEditorKind;
+  /** Media library assets, for image/video theme backgrounds. */
+  media?: MediaAsset[];
+  /** Active Data Library folder path, to resolve media URLs. */
+  libraryPath?: string | null;
   onChangeTheme: (next: ThemeConfig) => void;
   onChangeKind: (k: ThemeEditorKind) => void;
   onClose: () => void;
@@ -38,6 +43,8 @@ interface ThemeEditorModalProps {
 export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
   theme,
   kind,
+  media = [],
+  libraryPath = null,
   onChangeTheme,
   onChangeKind,
   onClose,
@@ -52,12 +59,16 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
     onChangeTheme({ ...theme, background: { ...theme.background, ...patch } });
 
   const scale = 0.2;
-  const previewBg =
-    theme.background.kind === "gradient"
-      ? `linear-gradient(${theme.background.angleDeg ?? 160}deg, ${theme.background.colorStart}, ${
-          theme.background.colorEnd ?? theme.background.colorStart
-        })`
-      : theme.background.colorStart;
+  const bg = theme.background;
+  const bgIsMedia = bg.kind === "image" || bg.kind === "video";
+  const previewBgStyle: React.CSSProperties =
+    bg.kind === "gradient"
+      ? {
+          background: `linear-gradient(${bg.angleDeg ?? 160}deg, ${bg.colorStart}, ${
+            bg.colorEnd ?? bg.colorStart
+          })`,
+        }
+      : { backgroundColor: bg.colorStart };
   const previewJustify =
     rule.verticalAlign === "top" ? "flex-start" : rule.verticalAlign === "bottom" ? "flex-end" : "center";
 
@@ -112,6 +123,89 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
             ))}
           </div>
 
+          <div className="flex items-center gap-0.5 rounded-md border border-neutral-800 bg-neutral-950 p-0.5">
+            {([
+              ["solid", "Solid"],
+              ["gradient", "Gradient"],
+              ["image", "Image"],
+              ["video", "Video"],
+            ] as const).map(([bk, bkLabel]) => (
+              <button
+                key={bk}
+                type="button"
+                onClick={() => updateBackground({ kind: bk })}
+                className={`flex-1 rounded px-2 py-1 text-[10px] font-bold ${
+                  bg.kind === bk
+                    ? "bg-blue-600 text-white"
+                    : "text-neutral-400 hover:text-white"
+                }`}
+              >
+                {bkLabel}
+              </button>
+            ))}
+          </div>
+
+          {bgIsMedia && (
+            <div className="space-y-1.5 rounded-md border border-neutral-800 bg-neutral-950/60 p-2">
+              <label className="flex flex-col gap-0.5">
+                <span className={label}>
+                  {bg.kind === "image" ? "Background Image (Media library)" : "Background Video (Media library)"}
+                </span>
+                <select
+                  value={
+                    media.find(
+                      (m) =>
+                        (bg.kind === "image" ? m.kind === "image" : m.kind === "video") &&
+                        resolveMediaAssetUrl(m, libraryPath) === (bg.mediaSrc ?? "")
+                    )?.id ?? ""
+                  }
+                  onChange={(e) => {
+                    const asset = media.find((m) => m.id === e.target.value);
+                    if (asset) updateBackground({ mediaSrc: resolveMediaAssetUrl(asset, libraryPath) });
+                  }}
+                  className={inputCls}
+                >
+                  <option value="">
+                    {media.length === 0
+                      ? "Media library is empty"
+                      : media.some((m) => (bg.kind === "image" ? m.kind === "image" : m.kind === "video"))
+                      ? "Choose from media library…"
+                      : `No ${bg.kind} items in the media library`}
+                  </option>
+                  {media
+                    .filter((m) => (bg.kind === "image" ? m.kind === "image" : m.kind === "video"))
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <input
+                value={bg.mediaSrc ?? ""}
+                onChange={(e) => updateBackground({ mediaSrc: e.target.value.trim() })}
+                placeholder="…or paste a URL or file path"
+                className={inputCls}
+              />
+              {bg.kind === "video" && bg.mediaSrc && (
+                <span className="text-[10px] leading-tight text-neutral-500">
+                  The video plays muted and loops on the live output.
+                </span>
+              )}
+            </div>
+          )}
+
+          <label className="flex flex-col gap-0.5">
+            <span className={label}>Background Dim ({Math.round(bg.scrimOpacity * 100)}%)</span>
+            <input
+              type="range"
+              min={0}
+              max={85}
+              value={Math.round(bg.scrimOpacity * 100)}
+              onChange={(e) => updateBackground({ scrimOpacity: Number(e.target.value) / 100 })}
+            />
+          </label>
+
           <div className="grid grid-cols-2 gap-2">
             <label className="flex flex-col gap-0.5">
               <span className={label}>Background Start</span>
@@ -122,15 +216,17 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
                 className="h-7 w-full cursor-pointer rounded bg-transparent"
               />
             </label>
-            <label className="flex flex-col gap-0.5">
-              <span className={label}>Background End</span>
-              <input
-                type="color"
-                value={theme.background.colorEnd ?? "#1B050B"}
-                onChange={(e) => updateBackground({ colorEnd: e.target.value })}
-                className="h-7 w-full cursor-pointer rounded bg-transparent"
-              />
-            </label>
+            {bg.kind === "gradient" && (
+              <label className="flex flex-col gap-0.5">
+                <span className={label}>Background End</span>
+                <input
+                  type="color"
+                  value={bg.colorEnd ?? "#1B050B"}
+                  onChange={(e) => updateBackground({ colorEnd: e.target.value })}
+                  className="h-7 w-full cursor-pointer rounded bg-transparent"
+                />
+              </label>
+            )}
             <label className="flex flex-col gap-0.5">
               <span className={`${label} capitalize`}>{kind} Text Colour</span>
               <input
@@ -409,8 +505,25 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
           </span>
           <div
             className="relative aspect-video w-full overflow-hidden rounded-lg border border-neutral-700"
-            style={{ background: previewBg }}
+            style={previewBgStyle}
           >
+            {bg.kind === "image" && bg.mediaSrc && (
+              <img
+                src={bg.mediaSrc}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            )}
+            {bg.kind === "video" && bg.mediaSrc && (
+              <video
+                src={bg.mediaSrc}
+                autoPlay
+                loop
+                muted
+                playsInline
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            )}
             <div
               className="absolute inset-0 flex flex-col"
               style={{
@@ -469,8 +582,8 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
             </div>
           </div>
           <p className="text-[10px] leading-relaxed text-neutral-500">
-            This is how the {kind} slides will project with these settings. Background colours apply
-            to every item type in this theme.
+            This is how the {kind} slides will project with these settings. Background colours, images
+            or videos apply to every item type in this theme.
           </p>
         </div>
       </div>
