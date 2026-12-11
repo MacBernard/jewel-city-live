@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.22 · + Dec 11 Evening Field Round)
+# Jewel City Presenter — Product Requirements Document (v1.23 · + Dec 11 Lower Thirds Panel Fix)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -319,3 +319,12 @@ Tests: 141 passed. Build clean.
 5. **Search clear deselects Book/Chapter/Verse (whole-Bible search).** Clearing the Quick-Find search with the X button **or Escape** now also clears the selected Book, Chapter, and Verse (new `onClear` wiring from QuickFindBar into the Scripture tab), so the next search runs across the entire Bible with no book boost and the results header reads "Whole-Bible results (N hits · concept-normalized)". Selecting any book still re-enables the soft boost: "Boosting Psalms first, then rest of Bible". Verified live: John (default) → Psalms boost → X clear → whole-Bible → Psalms again → Escape → whole-Bible.
 
 *Verified live (puppeteer, 1366×768): header select 244–345 vs Quick Jump at 387 (no overlap); boost/clear/boost cycle correct on both X and Escape; READY pill absent when healthy; mic select truncates. `npm run build` green, 146/146 tests.*
+
+## 13.9 Dec 11 Follow-up (v1.23) — lower-thirds panel + duplicate button
+
+**Benedict's follow-up ~6:26 PM WAT: "lower third is still hidden" + "remove the service duplicate button".**
+
+1. **Lower Thirds panel hidden — real cause found.** Benedict's earlier "displaying behind" was not the strap on the output; it was the Lower Thirds & Text Overlays popover itself. Measured live: the popover (320×249px, `absolute top-full`) is anchored inside the booth header, whose `overflow-x-auto` (added in the B34 round-2 header fix) clips everything past the header's 48px bottom edge — only a 4px sliver of the panel ever showed. Fix: the Tag button now captures its own screen position at click time and the popover renders `position: fixed` right below the button, escaping the header's clipping (fixed elements are not clipped by overflow ancestors without transforms). Verified: panel fully visible at 932×44→293 with the duplicate gone and all B37 fixes intact.
+2. **Service duplicate button removed.** The Copy button beside the weekly-activity selector ("Duplicate current service template", added unasked in the Dec 8 rename round `a66c718`) is removed together with its now-unused handler and icon import.
+
+*146/146 tests, build green, UI verified at 1366×768.*

@@ -8,7 +8,6 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Copy,
   Download,
   EyeOff,
   GripVertical,
@@ -655,6 +654,9 @@ export const OperatorDeck: React.FC = () => {
   }, []);
 
   const [lowerThirdOpen, setLowerThirdOpen] = useState(false);
+  // Anchor captured at click time so the popover can render with position:fixed;
+  // the header's overflow-x-auto would otherwise clip an absolutely-positioned panel.
+  const [lowerThirdAnchor, setLowerThirdAnchor] = useState({ left: 0, top: 48 });
   const [strapDraft, setStrapDraft] = useState<{ name: string; title: string; topic: string }>({
     name: "",
     title: "",
@@ -2291,22 +2293,6 @@ export const OperatorDeck: React.FC = () => {
     setSelectedItemIndex(to);
   };
 
-  const duplicateCurrentSchedule = () => {
-    if (!activeSchedule) return;
-    const copy: Schedule = {
-      ...activeSchedule,
-      id: `sched-${crypto.randomUUID()}`,
-      name: `${activeSchedule.name} (Copy)`,
-      isTemplate: false,
-      updatedAt: new Date().toISOString(),
-    };
-    const next = [copy, ...schedules];
-    setSchedules(next);
-    setActiveScheduleId(copy.id);
-    saveActiveScheduleId(copy.id);
-    void saveCollectionItem("schedules", copy, next);
-  };
-
   const handleCreateNewSchedule = (created: Schedule) => {
     const next = [created, ...schedules];
     setSchedules(next);
@@ -2366,14 +2352,6 @@ export const OperatorDeck: React.FC = () => {
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              onClick={duplicateCurrentSchedule}
-              title="Duplicate current service template"
-              className="rounded-lg border border-neutral-800 bg-neutral-900 p-1.5 text-neutral-400 hover:border-blue-500/40 hover:text-white"
-            >
-              <Copy className="h-3.5 w-3.5" />
-            </button>
           </div>
         </div>
 
@@ -2458,14 +2436,24 @@ export const OperatorDeck: React.FC = () => {
 <div className="relative">
                     <button
             type="button"
-            onClick={() => setLowerThirdOpen((v) => !v)}
+            onClick={(e) => {
+              const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+              setLowerThirdAnchor({ left: r.left, top: r.bottom + 8 });
+              setLowerThirdOpen((v) => !v);
+            }}
             title="Lower Thirds: project a name/title or topic strap over any live content"
             className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-xs ${lowerThirdOpen ? "border-amber-500/60 bg-amber-900/30 text-amber-200" : "border-neutral-700 bg-neutral-900 text-neutral-300 hover:bg-neutral-800"}`}
           >
             <Tag className="h-3.5 w-3.5" />
           </button>
           {lowerThirdOpen && (
-            <div className="absolute left-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-1rem)] rounded-xl border border-neutral-700 bg-neutral-950 shadow-2xl shadow-black/60 p-3 space-y-2">
+            <div
+              className="fixed z-50 w-80 max-w-[calc(100vw-1rem)] rounded-xl border border-neutral-700 bg-neutral-950 shadow-2xl shadow-black/60 p-3 space-y-2"
+              style={{
+                left: Math.max(8, Math.min(lowerThirdAnchor.left, window.innerWidth - 336)),
+                top: lowerThirdAnchor.top,
+              }}
+            >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-amber-200">Lower Thirds & Text Overlays</span>
                 {activeTextOverlay && (
