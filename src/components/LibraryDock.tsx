@@ -176,7 +176,7 @@ interface LibraryDockProps {
   onPreviewSong: (song: Song) => void;
   onGoLiveSong: (song: Song) => void;
   onAddSongToSchedule: (song: Song) => void;
-  onSaveSong: (song: Song) => void;
+  onOpenSongEditor: (song?: Song) => void;
   onDeleteSong: (id: string) => void;
   onAddMedia: (asset: MediaAsset) => void;
   onUpdateMediaAsset: (asset: MediaAsset) => void;
@@ -268,7 +268,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   onPreviewSong,
   onGoLiveSong,
   onAddSongToSchedule,
-  onSaveSong,
+  onOpenSongEditor,
   onDeleteSong,
   onAddMedia,
   onUpdateMediaAsset,
@@ -434,25 +434,6 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
 
   // Song library state
   const [songQuery, setSongQuery] = useState("");
-  const [editingSong, setEditingSong] = useState<{
-    id?: string;
-    title: string;
-    author: string;
-    copyright: string;
-    lyricsText: string;
-    /** B39: the theme this song carries; "" = follows the Themes tab default. Saved to this song only. */
-    themeId: string;
-  } | null>(null);
-
-  // B38: Escape closes the song editor popup without saving.
-  useEffect(() => {
-    if (!editingSong) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setEditingSong(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [editingSong]);
 
   // Alerts & stage state
   const [alertInput, setAlertInput] = useState("");
@@ -656,46 +637,6 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
     } catch (err) {
       setApiStatusMsg(err instanceof Error ? err.message : "Connection failed.");
     }
-  };
-
-  const handleSaveSongForm = () => {
-    if (!editingSong || !editingSong.title.trim()) return;
-    const rawBlocks = editingSong.lyricsText
-      .split(/\n\s*\n/)
-      .map((b) => b.trim())
-      .filter(Boolean);
-
-    const sections =
-      rawBlocks.length > 0
-        ? rawBlocks.map((block, idx) => {
-            const lines = block.split("\n");
-            const firstLine = lines[0].trim();
-            if (/^\[.+\]$/.test(firstLine) && lines.length > 1) {
-              return {
-                id: `sec-${idx}-${Date.now()}`,
-                label: firstLine.slice(1, -1),
-                lines: lines.slice(1).join("\n"),
-              };
-            }
-            return {
-              id: `sec-${idx}-${Date.now()}`,
-              label: `Slide ${idx + 1}`,
-              lines: block,
-            };
-          })
-        : [{ id: `sec-0-${Date.now()}`, label: "Verse 1", lines: "" }];
-
-    onSaveSong({
-      id: editingSong.id ?? `song-${crypto.randomUUID()}`,
-      title: editingSong.title.trim(),
-      author: editingSong.author.trim() || "Unknown",
-      copyright: editingSong.copyright.trim() || "Jewel City Church Library",
-      tags: ["worship"],
-      themeId: editingSong.themeId || undefined,
-      sections,
-      updatedAt: new Date().toISOString(),
-    });
-    setEditingSong(null);
   };
 
   // B35 tab order (Benedict): Songs first, then Scripture, Presentation, Media, Web, Themes; the rest follow.
@@ -1541,15 +1482,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() =>
-                      setEditingSong({
-                        title: "",
-                        author: "",
-                        copyright: "Jewel City Church Library",
-                        lyricsText: "",
-                        themeId: "",
-                      })
-                    }
+                    onClick={() => onOpenSongEditor()}
                     className="flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-500"
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -1600,18 +1533,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                       >
                         <button
                           type="button"
-                          onClick={() =>
-                            setEditingSong({
-                              id: song.id,
-                              title: song.title,
-                              author: song.author,
-                              copyright: song.copyright,
-                              lyricsText: song.sections
-                                .map((s) => `[${s.label}]\n${s.lines}`)
-                                .join("\n\n"),
-                              themeId: song.themeId ?? "",
-                            })
-                          }
+                          onClick={() => onOpenSongEditor(song)}
                           className="rounded bg-neutral-800 px-2 py-1 text-[11px] text-neutral-300 hover:bg-neutral-700"
                         >
                           Edit
@@ -2056,95 +1978,6 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
           />
         )}
         {/* B38: song editor as a true popup modal, song preloaded when opened from a row's Edit button */}
-        {editingSong && (
-          <div
-            className="fixed inset-0 z-[150] flex items-center justify-center bg-black/70 p-4"
-            onClick={() => setEditingSong(null)}
-          >
-            <div
-              role="dialog"
-              aria-modal="true"
-              className="flex max-h-[92vh] w-full max-w-3xl flex-col rounded-xl border border-neutral-700 bg-neutral-900 p-4 shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold text-blue-300">
-                  {editingSong.id ? "Edit Song" : "New Song / Import Lyrics"}
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditingSong(null)}
-                    className="rounded bg-neutral-800 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-700"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSaveSongForm}
-                    className="rounded bg-blue-600 px-3 py-1 text-xs font-bold text-white hover:bg-blue-500"
-                  >
-                    Save Song
-                  </button>
-                </div>
-              </div>
-              <div className="mt-3 grid grid-cols-3 gap-2">
-                <input
-                  value={editingSong.title}
-                  onChange={(e) => setEditingSong({ ...editingSong, title: e.target.value })}
-                  placeholder="Song Title"
-                  className="rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
-                />
-                <input
-                  value={editingSong.author}
-                  onChange={(e) => setEditingSong({ ...editingSong, author: e.target.value })}
-                  placeholder="Author / Artist"
-                  className="rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
-                />
-                <input
-                  value={editingSong.copyright}
-                  onChange={(e) => setEditingSong({ ...editingSong, copyright: e.target.value })}
-                  placeholder="Copyright / CCLI #"
-                  className="rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
-                />
-              </div>
-              {/* B39: the theme this song carries; override here applies to this song only. */}
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-2 text-[10px] text-neutral-400">
-                  Theme
-                  <select
-                    value={editingSong.themeId}
-                    onChange={(e) => setEditingSong({ ...editingSong, themeId: e.target.value })}
-                    className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-[11px] text-white"
-                  >
-                    <option value="">
-                      {`Follow Themes tab default (${
-                        themes.find((t) => t.id === themeAssignments.song)?.name ?? "first theme"
-                      })`}
-                    </option>
-                    {themes.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <span className="text-[10px] text-neutral-500">
-                  Picking a theme here belongs to this song only; leave it on default to follow the Themes tab.
-                </span>
-              </div>
-              <textarea
-                value={editingSong.lyricsText}
-                onChange={(e) => setEditingSong({ ...editingSong, lyricsText: e.target.value })}
-                placeholder={"[Verse 1]\nLine one...\nLine two...\n\n[Chorus]\nChorus lines separated by blank lines become separate slides..."}
-                className="mt-2 min-h-[280px] flex-1 rounded border border-neutral-700 bg-neutral-950 p-2.5 font-mono text-xs text-neutral-200 focus:border-blue-500 focus:outline-none"
-              />
-              <p className="mt-1.5 text-[10px] text-neutral-500">
-                Blank lines between sections split the song into slides. Section labels like [Verse 1] become slide labels.
-              </p>
-            </div>
-          </div>
-        )}
         {copyMenu.menu}
         {themeModalOpen && themeDraft && (
           <ThemeEditorModal

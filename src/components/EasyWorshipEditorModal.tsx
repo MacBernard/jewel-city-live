@@ -1124,7 +1124,11 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
     { label: string; subtitle: string; icon: React.ReactNode }
   > = {
     song: {
-      label: isEditingExisting ? "Edit Schedule Song (Non-Destructive)" : "New Song Editor",
+      label: isEditingExisting
+        ? editScope === "library"
+          ? "Edit Song (Library Master)"
+          : "Edit Schedule Song (Non-Destructive)"
+        : "New Song Editor",
       subtitle: "Section tagging (Verse / Chorus / Bridge / Tag), per-section styling & live preview",
       icon: <Music className="h-4 w-4 text-sky-400" />,
     },

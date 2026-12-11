@@ -358,6 +358,8 @@ export const OperatorDeck: React.FC = () => {
   // B37: the Presentation Library of custom-built decks (masters; schedule items link via deckId)
   const [customPresentations, setCustomPresentations] = useState<PresentationDeck[]>([]);
   const [editingDeck, setEditingDeck] = useState<PresentationDeck | null>(null);
+  // B40: a song opened for editing from the Songs tab of the Library dock edits its master via the same rich editor used to create songs.
+  const [editingSongMaster, setEditingSongMaster] = useState<Song | null>(null);
   const [transcriptHistoryVersion, setTranscriptHistoryVersion] = useState(0);
   const activeTranscriptSessionRef = useRef<{
     sessionId: string;
@@ -3461,13 +3463,18 @@ export const OperatorDeck: React.FC = () => {
                       songId: song.id,
                     })
                   }
-                  onSaveSong={(song) => {
-                    const exists = songs.some((s) => s.id === song.id);
-                    const next = exists
-                      ? songs.map((s) => (s.id === song.id ? song : s))
-                      : [song, ...songs];
-                    setSongs(next);
-                    void saveCollectionItem("songs", song, next);
+                  onOpenSongEditor={(song) => {
+                    if (song) {
+                      // Edit: open the same rich editor the New menu uses, pointed at the song's master.
+                      setEditingScheduleIndex(null);
+                      setEditingDeck(null);
+                      setEditingSongMaster(song);
+                    } else {
+                      // New: identical to the schedule New menu's New Song.
+                      setEditingSongMaster(null);
+                      setEditingScheduleIndex(null);
+                      setEditorMode("song");
+                    }
                   }}
                   onDeleteSong={(id) => {
                     const next = songs.filter((s) => s.id !== id);
@@ -4575,10 +4582,21 @@ export const OperatorDeck: React.FC = () => {
 
       {/* UNIFIED EASYWORSHIP WYSIWYG EDITOR MODAL (New Dropdown + Non-Destructive Schedule Item Editing) */}
       <EasyWorshipEditorModal
-        open={editorMode !== null || editingScheduleIndex !== null || editingDeck !== null}
+        open={
+          editorMode !== null || editingScheduleIndex !== null || editingDeck !== null || editingSongMaster !== null
+        }
         mode={editorMode ?? "slide"}
         editingItem={
-          editingDeck
+          editingSongMaster
+            ? {
+                id: `item-${crypto.randomUUID()}`,
+                kind: "song" as const,
+                title: editingSongMaster.title,
+                subtitle: editingSongMaster.author || undefined,
+                songId: editingSongMaster.id,
+                themeId: editingSongMaster.themeId,
+              }
+            : editingDeck
             ? {
                 id: editingDeck.id,
                 kind: "slide" as const,
@@ -4592,7 +4610,9 @@ export const OperatorDeck: React.FC = () => {
               ? activeSchedule.items[editingScheduleIndex] ?? null
               : null
         }
-        editScope={editingDeck ? "library" : editingScheduleIndex !== null ? "schedule" : undefined}
+        editScope={
+          editingDeck || editingSongMaster ? "library" : editingScheduleIndex !== null ? "schedule" : undefined
+        }
         songs={songs}
         media={media}
         themes={themes}
@@ -4604,8 +4624,15 @@ export const OperatorDeck: React.FC = () => {
           setEditorMode(null);
           setEditingScheduleIndex(null);
           setEditingDeck(null);
+          setEditingSongMaster(null);
         }}
         onSaveScheduleItem={(savedItem, isEditingExisting, libraryOnly) => {
+          // B40: a song edit launched from the Songs tab saves only its library master
+          // (onSaveSongToLibrary); the schedule is never touched from here.
+          if (editingSongMaster) {
+            setEditingSongMaster(null);
+            return;
+          }
           // B37 two-edit rule: an edit launched from the Presentation Library saves the MASTER
           // and syncs linked schedule copies; an edit launched on the schedule stays local.
           if (editingDeck) {
@@ -4624,6 +4651,7 @@ export const OperatorDeck: React.FC = () => {
               id: savedItem.id,
               name: savedItem.title,
               slides: savedItem.customSlides ?? [],
+              themeId: savedItem.themeId,
               createdAt: now,
               updatedAt: now,
             };
