@@ -294,7 +294,7 @@ pub fn resolve_and_initialize_library_dir(
     app_data_dir: &Path,
     document_dir: Option<PathBuf>,
 ) -> (PathBuf, bool) {
-    let default_dir = default_library_dir(document_dir);
+    let default_dir = default_library_dir(document_dir.clone());
     if let Some(cfg) = load_app_config(app_data_dir) {
         let trimmed = cfg.library_path.trim();
         if !trimmed.is_empty() {
@@ -312,12 +312,12 @@ pub fn resolve_and_initialize_library_dir(
     let _ = ensure_library_subfolders(&default_dir);
 
     // One-time safe upgrade migration from legacy AppData data files if present
-    let legacy_db = app_data_dir.join(DB_FILENAME);
+    let legacy_db = app_data_dir.join(LEGACY_DB_FILENAME);
     let target_db = default_dir.join(DB_FILENAME);
     if legacy_db.exists() && !target_db.exists() {
         let _ = fs::copy(&legacy_db, &target_db);
         for suffix in ["-wal", "-shm"] {
-            let legacy_sidecar = app_data_dir.join(format!("{}{}", DB_FILENAME, suffix));
+            let legacy_sidecar = app_data_dir.join(format!("{}{}", LEGACY_DB_FILENAME, suffix));
             if legacy_sidecar.exists() {
                 let _ = fs::copy(
                     &legacy_sidecar,
