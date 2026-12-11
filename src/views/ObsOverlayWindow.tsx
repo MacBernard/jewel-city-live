@@ -79,7 +79,7 @@ const ObsOverlayWindowInner: React.FC = () => {
       {showLowerThird && state.liveSlide && (
         <div
           key={state.liveSlide.id}
-          className="slide-fade absolute inset-x-12 bottom-10 flex justify-center"
+          className="slide-fade absolute inset-x-12 bottom-10 flex justify-center z-30"
         >
           <div className="w-full max-w-5xl overflow-hidden rounded-2xl border border-[#D4AF37]/65 bg-gradient-to-r from-[#24060F]/92 via-[#4A0E1E]/90 to-[#24060F]/92 shadow-2xl backdrop-blur-md">
             {/* Top gold accent bar */}

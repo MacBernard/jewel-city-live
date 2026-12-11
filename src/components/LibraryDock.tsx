@@ -462,9 +462,13 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
     return bibleStore.listCatalog();
   }, [kjvReady, catalogVersion]);
 
-  const chapterCount = kjvReady ? bibleStore.getChapterCount(selectedBook, translation) : 1;
+  const chapterCount =
+    kjvReady && selectedBook ? bibleStore.getChapterCount(selectedBook, translation) : 0;
   const chapterVerses = useMemo(
-    () => (kjvReady ? bibleStore.getChapterVerses(selectedBook, selectedChapter, translation) : []),
+    () =>
+      kjvReady && selectedBook
+        ? bibleStore.getChapterVerses(selectedBook, selectedChapter, translation)
+        : [],
     [kjvReady, selectedBook, selectedChapter, translation]
   );
 
@@ -726,6 +730,17 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   focusTrigger={quickFindFocusTrigger}
                   compact
                   placeholder='Quick-Find: "gen" ␣ "1" ␣ "26" ↵  •  or keyword'
+                  onClear={() => {
+                    // Clearing the search (X or Escape) deselects Book / Chapter / Verse
+                    // entirely, so the next search spans the whole Bible with no boost.
+                    // Clicking a book re-selects it and boosts its matches first again.
+                    setSelectedBook("");
+                    setSelectedChapter(0);
+                    setVerseStart(0);
+                    setVerseEnd(0);
+                    setVerseCursor(0);
+                    verseAnchorRef.current = null;
+                  }}
                   onSelectionSync={(ref) => {
                     setSelectedBook(ref.book);
                     setSelectedChapter(ref.chapter);
@@ -1117,7 +1132,16 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                 <div className="col-span-9 flex flex-col min-w-0 overflow-hidden">
                   <div className="mb-1 flex items-center justify-between px-1 text-[10px] text-neutral-400 shrink-0">
                     <span>
-                      Boosting <strong className="text-blue-300">{selectedBook}</strong> first, then rest of Bible ({scriptureSearchHits.length} hits • concept-normalized)
+                      {selectedBook ? (
+                        <>
+                          Boosting <strong className="text-blue-300">{selectedBook}</strong> first, then
+                          rest of Bible ({scriptureSearchHits.length} hits • concept-normalized)
+                        </>
+                      ) : (
+                        <span>
+                          Whole-Bible results ({scriptureSearchHits.length} hits • concept-normalized)
+                        </span>
+                      )}
                     </span>
                   </div>
                   <div className="flex-1 overflow-y-auto space-y-1 pr-1">

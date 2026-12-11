@@ -136,7 +136,7 @@ const OutputWindowInner: React.FC = () => {
       {state.textOverlay && (
         <div
           key={state.textOverlay.id}
-          className="pointer-events-none absolute bottom-[6%] left-[5%] max-w-[90%] jcl-lower-third"
+          className="pointer-events-none absolute bottom-[6%] left-[5%] z-30 max-w-[90%] jcl-lower-third"
           style={{ animation: "jclStrapIn 420ms cubic-bezier(0.16, 1, 0.3, 1) both" }}
         >
           <div className="flex items-stretch overflow-hidden rounded-r-xl shadow-2xl">

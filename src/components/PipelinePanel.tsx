@@ -228,7 +228,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
                 onChange={(e) =>
                   onUpdateSettings({ ...settings, selectedAudioDeviceId: e.target.value })
                 }
-                className="flex-1 truncate rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-[11px] text-neutral-200"
+                className="min-w-0 flex-1 truncate rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-[11px] text-neutral-200"
                 title="Select direct feed from the hall's mixing desk (never a room mic)"
               >
                 <option value="">Default Windows Mixer / Line-In</option>

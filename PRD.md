@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.21 · + Dec 11 Theme Background Media)
+# Jewel City Presenter — Product Requirements Document (v1.22 · + Dec 11 Evening Field Round)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -307,3 +307,15 @@ Benedict's field round 4 (Thu Dec 10, ~7:00 PM WAT), all UI-verified in headless
 3. **Two-edit rule**: clicking the pencil on a **schedule row** edits the *temporary schedule copy only* (badge: "Temporary schedule edit · the library master stays untouched"), while clicking **Edit on a library row** edits the *library master* and updates every schedule copy still linked to it (badge: "Editing the library master · linked schedule items update"). A copy that has been individually edited (`deckEdited`) is detached: master edits no longer overwrite it. Verified live: master "MASTER 2" synced to the schedule copy; after a temporary "SCHEDULE ONLY" edit, a later master "MASTER 3" left the copy untouched.
 
 Tests: 141 passed. Build clean.
+
+## 13.8 Dec 11 Evening Field Round (v1.22) — B37 booth-console fixes
+
+**All five of Benedict's Dec 11 ~4:52 PM WAT items, fixed, UI-verified at 1366×768, 146/146 tests.**
+
+1. **Quick Jump / weekly-activity dropdown overlap (fixed at the layout root).** Measured live: the schedule `<select>` could not shrink below its widest option's min-content width ("Friday Prayer Meeting"), so it overflowed its header group and painted under the Quick Jump button (select right edge 452px vs Quick Jump left 387px at 1366×768). Added `min-w-0` to the select so it truncates instead: now 244–345px with Quick Jump at 387px, zero overlap; wrapper raised to `relative z-30` defensively for WebView2 in-page popup layering.
+2. **Lower third rendering behind live content.** The name/title/topic strap in the live output window and the OBS overlay window had no stacking rank, so slide content could paint over it. Both straps now carry explicit `z-30`.
+3. **Green READY pill (answer: not needed).** The top-right connection badge showed a permanent green "READY" when everything was healthy. It is now hidden entirely while online and appears only for the problem states it exists for: DEGRADED (red, engine not responding) and OFFLINE (amber). Healthy top-right is clean.
+4. **AI Pipeline mic quality indicator overlapping the mic name selector.** Same root cause as #1: the mic `<select>` overflowed its flex space under the health badge when the Windows device name was long. Added `min-w-0` so it truncates; badge and selector no longer collide.
+5. **Search clear deselects Book/Chapter/Verse (whole-Bible search).** Clearing the Quick-Find search with the X button **or Escape** now also clears the selected Book, Chapter, and Verse (new `onClear` wiring from QuickFindBar into the Scripture tab), so the next search runs across the entire Bible with no book boost and the results header reads "Whole-Bible results (N hits · concept-normalized)". Selecting any book still re-enables the soft boost: "Boosting Psalms first, then rest of Bible". Verified live: John (default) → Psalms boost → X clear → whole-Bible → Psalms again → Escape → whole-Bible.
+
+*Verified live (puppeteer, 1366×768): header select 244–345 vs Quick Jump at 387 (no overlap); boost/clear/boost cycle correct on both X and Escape; READY pill absent when healthy; mic select truncates. `npm run build` green, 146/146 tests.*

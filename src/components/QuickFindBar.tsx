@@ -23,6 +23,9 @@ interface QuickFindBarProps {
   onGoLive: (ref: QuickFindResolvedRef) => void;
   onSelectionSync?: (ref: QuickFindResolvedRef) => void;
   onEscapeWhenEmpty?: () => void;
+  /** Fired whenever the bar is fully cleared (X button or Escape), so hosts can
+   *  also deselect their Book / Chapter / Verse pickers and search the whole Bible. */
+  onClear?: () => void;
   onFreeTextEnter?: (rawText: string) => void;
   compact?: boolean;
 }
@@ -44,6 +47,7 @@ export const QuickFindBar: React.FC<QuickFindBarProps> = ({
   onGoLive,
   onSelectionSync,
   onEscapeWhenEmpty,
+  onClear,
   onFreeTextEnter,
   compact = false,
 }) => {
@@ -99,6 +103,9 @@ export const QuickFindBar: React.FC<QuickFindBarProps> = ({
       }
       if (res.nextState !== state) {
         onStateChange(res.nextState);
+      }
+      if (e.key === "Escape") {
+        onClear?.();
       }
       if (res.submitRef) {
         onGoLive(res.submitRef);
@@ -229,6 +236,7 @@ export const QuickFindBar: React.FC<QuickFindBarProps> = ({
           onClick={(e) => {
             e.stopPropagation();
             onStateChange({ ...INITIAL_QUICK_FIND_STATE });
+            onClear?.();
             inputRef.current?.focus();
           }}
           title="Clear Quick-Find (Esc)"

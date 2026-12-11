@@ -2349,7 +2349,7 @@ export const OperatorDeck: React.FC = () => {
 
           <div className="h-5 w-px bg-neutral-800" />
 
-          <div className="flex items-center gap-1.5 min-w-0">
+          <div className="relative z-30 flex items-center gap-1.5 min-w-0">
             <select
               value={activeScheduleId}
               onChange={(e) => {
@@ -2358,7 +2358,7 @@ export const OperatorDeck: React.FC = () => {
                 setSelectedItemIndex(0);
                 setPreviewSlideIndex(0);
               }}
-              className="max-w-[160px] xl:max-w-[230px] truncate rounded-lg border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs font-medium text-neutral-100 focus:border-blue-500 focus:outline-none"
+              className="min-w-0 max-w-[160px] xl:max-w-[230px] truncate rounded-lg border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs font-medium text-neutral-100 focus:border-blue-500 focus:outline-none"
             >
               {schedules.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -2667,25 +2667,23 @@ export const OperatorDeck: React.FC = () => {
             <Settings className="h-3.5 w-3.5" />
           </button>
 
-          <div
-            title={
-              connectionStatus === "online"
-                ? "Connected (Offline-First KJV & SQLite active)"
-                : connectionStatus === "offline"
-                ? "Offline Mode — Core presentation & Pass A Scripture Detection fully operational"
-                : "Online, but the active online engine has not responded for over a minute — check the uplink or switch to Offline Whisper"
-            }
-            className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-              connectionStatus === "online"
-                ? "bg-emerald-950/80 text-emerald-300 border border-emerald-800/50"
-                : connectionStatus === "degraded"
-                ? "bg-red-950/90 text-red-300 border border-red-700/60"
-                : "bg-amber-950/90 text-amber-300 border border-amber-700/60"
-            }`}
-          >
-            {connectionStatus !== "online" && <WifiOff className="h-3 w-3" />}
-            {connectionStatusLabel(connectionStatus)}
-          </div>
+          {connectionStatus !== "online" && (
+            <div
+              title={
+                connectionStatus === "offline"
+                  ? "Offline Mode — Core presentation & Pass A Scripture Detection fully operational"
+                  : "Online, but the active online engine has not responded for over a minute — check the uplink or switch to Offline Whisper"
+              }
+              className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                connectionStatus === "degraded"
+                  ? "bg-red-950/90 text-red-300 border border-red-700/60"
+                  : "bg-amber-950/90 text-amber-300 border border-amber-700/60"
+              }`}
+            >
+              <WifiOff className="h-3 w-3" />
+              {connectionStatusLabel(connectionStatus)}
+            </div>
+          )}
         </div>
       </header>
 
