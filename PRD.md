@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.23 · + Dec 11 Lower Thirds Panel Fix)
+# Jewel City Presenter — Product Requirements Document (v1.24 · + Dec 11 Quick-Find Clear Behaviour)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -328,3 +328,9 @@ Tests: 141 passed. Build clean.
 2. **Service duplicate button removed.** The Copy button beside the weekly-activity selector ("Duplicate current service template", added unasked in the Dec 8 rename round `a66c718`) is removed together with its now-unused handler and icon import.
 
 *146/146 tests, build green, UI verified at 1366×768.*
+
+## 13.10 Dec 11 Follow-up 2 (v1.24) — Quick-Find clear keeps the lists, drops only the highlight
+
+**Benedict's clarification ~6:45 PM WAT: clearing the search should "deselect the book, chapter and the verses" in the sense of removing the blue highlights only, "not wipe out them blank".**
+
+Redone: the B37 clear no longer resets selectedBook/chapter/verse state (which blanked the Chapters and Verses columns). It now sets a `selectionDeselected` flag that suppresses only the highlight styling on the book, chapter and selected-verse range, while the browsed book's chapter list and the chapter's verse list stay fully populated. Search behaviour unchanged: after a clear the next keyword search spans the whole Bible (`preferredBook` decoupled as `boostBook`), and the results header says so. The highlight re-arms on any new selection: clicking a book or chapter, clicking or arrow-navigating verses, a Quick-Find reference sync or go-live, a free-text reference, or tracing a schedule scripture item. Verified live: after clear, 0 highlighted rows with the full chapter list (Ch 21 for John) and verse rows still on screen; selecting Psalms 23 re-highlights and repopulates. 146/146 tests, build green.

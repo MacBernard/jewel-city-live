@@ -303,6 +303,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   useEffect(() => {
     if (!scriptureFocusRequest) return;
     const ref = scriptureFocusRequest.ref;
+    setSelectionDeselected(false);
     setSelectedBook(ref.book);
     setSelectedChapter(ref.chapter);
     setVerseStart(ref.verseStart);
@@ -341,6 +342,11 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
 
   // B35: keyboard verse navigation (EasyWorship-style arrows + Shift+arrows)
   const [verseCursor, setVerseCursor] = useState(16);
+  // B37 follow-up (Benedict): clearing Quick-Find removes the blue selection highlights
+  // ONLY. The browsed book, its chapters and verses stay populated on screen; the next
+  // search spans the whole Bible with no boost until a new selection is made.
+  const [selectionDeselected, setSelectionDeselected] = useState(false);
+  const boostBook = selectionDeselected ? "" : selectedBook;
   const verseAnchorRef = useRef<number | null>(null);
   const verseButtonRefs = useRef<Record<number, HTMLButtonElement | null>>({});
   const bookButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -483,7 +489,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
     if (!kjvReady || quickFind.stage !== "book" || rawQuickFindQuery.length < 2) return [];
     if (parsedQuickScripture || autocompleteBibleBook(rawQuickFindQuery)) return [];
     return passB2SemanticIndex.searchVersesConceptBoosted(rawQuickFindQuery, {
-      preferredBook: selectedBook,
+      preferredBook: boostBook,
       translationCode: translation,
       searchAllTranslations,
       limit: 40,
@@ -493,7 +499,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
     quickFind.stage,
     rawQuickFindQuery,
     parsedQuickScripture,
-    selectedBook,
+    boostBook,
     translation,
     searchAllTranslations,
   ]);
@@ -731,17 +737,13 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   compact
                   placeholder='Quick-Find: "gen" ␣ "1" ␣ "26" ↵  •  or keyword'
                   onClear={() => {
-                    // Clearing the search (X or Escape) deselects Book / Chapter / Verse
-                    // entirely, so the next search spans the whole Bible with no boost.
-                    // Clicking a book re-selects it and boosts its matches first again.
-                    setSelectedBook("");
-                    setSelectedChapter(0);
-                    setVerseStart(0);
-                    setVerseEnd(0);
-                    setVerseCursor(0);
+                    // Clearing the search (X or Escape) removes the blue selection
+                    // highlights only; the book/chapter/verse lists stay as they are.
+                    setSelectionDeselected(true);
                     verseAnchorRef.current = null;
                   }}
                   onSelectionSync={(ref) => {
+                    setSelectionDeselected(false);
                     setSelectedBook(ref.book);
                     setSelectedChapter(ref.chapter);
                     setVerseStart(ref.verseStart);
@@ -749,6 +751,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                     onPreviewScripture({ ...ref, translation });
                   }}
                   onGoLive={(ref) => {
+                    setSelectionDeselected(false);
                     setSelectedBook(ref.book);
                     setSelectedChapter(ref.chapter);
                     setVerseStart(ref.verseStart);
@@ -758,6 +761,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   onFreeTextEnter={(txt) => {
                     const parsed = parseScriptureReference(txt);
                     if (parsed) {
+                      setSelectionDeselected(false);
                       onGoLiveScripture({ ...parsed, translation });
                     }
                   }}
@@ -1110,6 +1114,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                       type="button"
                       onClick={() => {
                         setSelectedBook(b.canonical);
+                        setSelectionDeselected(false);
                         setSelectedChapter(1);
                         setVerseStart(1);
                         setVerseEnd(1);
@@ -1118,7 +1123,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         bookButtonRefs.current[b.canonical] = el;
                       }}
                       className={`w-full truncate rounded px-2 py-1 text-left text-[11px] transition ${
-                        selectedBook === b.canonical
+                        !selectionDeselected && selectedBook === b.canonical
                           ? "bg-blue-600 font-bold text-white"
                           : "text-neutral-300 hover:bg-neutral-800"
                       }`}
@@ -1132,9 +1137,9 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                 <div className="col-span-9 flex flex-col min-w-0 overflow-hidden">
                   <div className="mb-1 flex items-center justify-between px-1 text-[10px] text-neutral-400 shrink-0">
                     <span>
-                      {selectedBook ? (
+                      {boostBook ? (
                         <>
-                          Boosting <strong className="text-blue-300">{selectedBook}</strong> first, then
+                          Boosting <strong className="text-blue-300">{boostBook}</strong> first, then
                           rest of Bible ({scriptureSearchHits.length} hits • concept-normalized)
                         </>
                       ) : (
@@ -1266,6 +1271,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                       type="button"
                       onClick={() => {
                         setSelectedBook(b.canonical);
+                        setSelectionDeselected(false);
                         setSelectedChapter(1);
                         setVerseStart(1);
                         setVerseEnd(1);
@@ -1281,7 +1287,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         bookButtonRefs.current[b.canonical] = el;
                       }}
                       className={`block w-full truncate rounded px-2 py-1 text-left text-xs transition ${
-                        selectedBook === b.canonical
+                        !selectionDeselected && selectedBook === b.canonical
                           ? "bg-blue-600 font-bold text-white"
                           : "text-neutral-300 hover:bg-neutral-800"
                       }`}
@@ -1303,6 +1309,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         type="button"
                         onClick={() => {
                           setSelectedChapter(ch);
+                          setSelectionDeselected(false);
                           setVerseStart(1);
                           setVerseEnd(1);
                           onPreviewScripture({
@@ -1314,7 +1321,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                           });
                         }}
                         className={`rounded py-1 text-center text-xs ${
-                          selectedChapter === ch
+                          !selectionDeselected && selectedChapter === ch
                             ? "bg-blue-600 font-bold text-white"
                             : "bg-neutral-800/80 text-neutral-300 hover:bg-neutral-700"
                         }`}
@@ -1391,6 +1398,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                     onKeyDown={(e) => {
                       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
                       e.preventDefault();
+                      setSelectionDeselected(false);
                       const maxVerse = chapterVerses.length;
                       const next = computeArrowVerseSelection(
                         e.key === "ArrowDown" ? "down" : "up",
@@ -1414,7 +1422,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                     }}
                   >
                     {chapterVerses.map((v) => {
-                      const inRange = v.verse >= verseStart && v.verse <= verseEnd;
+                      const inRange = !selectionDeselected && v.verse >= verseStart && v.verse <= verseEnd;
                       return (
                         <button
                           key={v.verse}
@@ -1437,6 +1445,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                             })
                           }
                           onClick={(e) => {
+                            setSelectionDeselected(false);
                             if (e.shiftKey) {
                               const lo = Math.min(verseStart, v.verse);
                               const hi = Math.max(verseStart, v.verse);
