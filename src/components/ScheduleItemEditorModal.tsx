@@ -1,10 +1,9 @@
-﻿import React, { useEffect, useRef, useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import { Palette, RotateCcw, X } from "lucide-react";
 import { ScheduleItem, ThemeConfig } from "../types/domain";
 import { CANONICAL_BOOKS, formatReferenceLabel } from "../lib/bibleParser";
 import { bibleStore } from "../lib/bibleStore";
-import { wrapSelectionWithMarkup } from "../lib/richText";
-import { InlineFormatBar } from "./InlineFormatBar";
+import { RichTextEditor } from "./RichTextEditor";
 
 interface ScheduleItemEditorModalProps {
   item: ScheduleItem | null;
@@ -43,22 +42,7 @@ export const ScheduleItemEditorModal: React.FC<ScheduleItemEditorModalProps> = (
   const [translation, setTranslation] = useState("KJV");
   const [customScriptureText, setCustomScriptureText] = useState("");
   const [useCustomText, setUseCustomText] = useState(false);
-  const wordingAreaRef = useRef<HTMLTextAreaElement>(null);
 
-  const applyWordingFormat = (prefix: string, suffix: string) => {
-    const el = wordingAreaRef.current;
-    const start = el ? el.selectionStart : customScriptureText.length;
-    const end = el ? el.selectionEnd : customScriptureText.length;
-    const res = wrapSelectionWithMarkup(customScriptureText, start, end, prefix, suffix);
-    setCustomScriptureText(res.nextText);
-    setUseCustomText(true);
-    requestAnimationFrame(() => {
-      if (wordingAreaRef.current) {
-        wordingAreaRef.current.focus();
-        wordingAreaRef.current.setSelectionRange(res.nextCursorStart, res.nextCursorEnd);
-      }
-    });
-  };
   const [textColorOverride, setTextColorOverride] = useState<string>("");
   const [accentColorOverride, setAccentColorOverride] = useState<string>("");
   const [themeId, setThemeId] = useState<string>("");
@@ -303,17 +287,17 @@ export const ScheduleItemEditorModal: React.FC<ScheduleItemEditorModalProps> = (
                     Reset to Master Bible
                   </button>
                 </div>
-                <InlineFormatBar onFormat={applyWordingFormat} />
-                <textarea
-                  ref={wordingAreaRef}
-                  rows={4}
+                <RichTextEditor
+                  key={`${book}-${chapter}-${verseStart}-${verseEnd}-${translation}`}
                   value={customScriptureText}
-                  onChange={(e) => {
-                    setCustomScriptureText(e.target.value);
+                  onChange={(markup) => {
+                    setCustomScriptureText(markup);
                     setUseCustomText(true);
                   }}
+                  showHighlight
+                  rows={4}
+                  ariaLabel="Wording for this service only"
                   placeholder="Edit wording for this service only (blank lines split into multiple slides)..."
-                  className="w-full rounded-lg border border-neutral-700 bg-neutral-900 p-2.5 text-xs text-white leading-relaxed"
                 />
               </div>
             </div>
@@ -322,18 +306,21 @@ export const ScheduleItemEditorModal: React.FC<ScheduleItemEditorModalProps> = (
           {/* Custom Slide / Announcement editor */}
           {(item.kind === "slide" || item.kind === "announcement") && (
             <div className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-3 space-y-2">
-              <input
+              <RichTextEditor
                 value={slideHeading}
-                onChange={(e) => setSlideHeading(e.target.value)}
+                onChange={(markup) => setSlideHeading(markup)}
+                showSize
+                singleLine
+                ariaLabel="Slide heading"
                 placeholder="Slide Heading"
-                className="w-full rounded border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-white"
               />
-              <textarea
-                rows={4}
+              <RichTextEditor
                 value={slideBody}
-                onChange={(e) => setSlideBody(e.target.value)}
+                onChange={(markup) => setSlideBody(markup)}
+                showHighlight
+                rows={4}
+                ariaLabel="Slide body"
                 placeholder="Slide Body"
-                className="w-full rounded border border-neutral-700 bg-neutral-900 p-2.5 text-white"
               />
               <input
                 value={slideFooter}

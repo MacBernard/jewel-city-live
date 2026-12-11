@@ -33,6 +33,8 @@ export function stripRichMarkup(text: string): string {
   return text
     .replace(/\[color=[^\]]+\]/gi, "")
     .replace(/\[\/color\]/gi, "")
+    .replace(/\[bg=[^\]]+\]/gi, "")
+    .replace(/\[\/bg\]/gi, "")
     .replace(/\[size=[^\]]+\]/gi, "")
     .replace(/\[\/size\]/gi, "")
     .replace(/\*\*(.*?)\*\*/g, "$1")
@@ -52,7 +54,8 @@ export function renderRichSlideText(input: string, keyPrefix = "rt"): React.Reac
     !input.includes("**") &&
     !input.includes("__") &&
     !input.includes("[color=") &&
-    !input.includes("[size=")
+    !input.includes("[size=") &&
+    !input.includes("[bg=")
   ) {
     return [input];
   }
@@ -62,10 +65,11 @@ export function renderRichSlideText(input: string, keyPrefix = "rt"): React.Reac
   let tokenIdx = 0;
 
   const patterns: Array<{
-    kind: "color" | "size" | "bold" | "underline";
+    kind: "color" | "size" | "bold" | "underline" | "bg";
     regex: RegExp;
   }> = [
     { kind: "color", regex: /\[color=([^\]]+)\]([\s\S]*?)\[\/color\]/i },
+    { kind: "bg", regex: /\[bg=([^\]]+)\]([\s\S]*?)\[\/bg\]/i },
     { kind: "size", regex: /\[size=([0-9.]+)\]([\s\S]*?)\[\/size\]/i },
     { kind: "bold", regex: /\*\*([^\n*][\s\S]*?)\*\*/ },
     { kind: "underline", regex: /__([^\n_][\s\S]*?)__/ },
@@ -74,7 +78,7 @@ export function renderRichSlideText(input: string, keyPrefix = "rt"): React.Reac
   while (cursor < input.length) {
     const rest = input.slice(cursor);
     let earliestIdx = -1;
-    let earliestKind: "color" | "size" | "bold" | "underline" | null = null;
+    let earliestKind: "color" | "size" | "bold" | "underline" | "bg" | null = null;
     let earliestMatch: RegExpExecArray | null = null;
 
     for (const p of patterns) {
@@ -105,6 +109,15 @@ export function renderRichSlideText(input: string, keyPrefix = "rt"): React.Reac
           {renderRichSlideText(inner, k)}
         </span>
       );
+    } else if (earliestKind === "bg") {
+      const rawBg = earliestMatch[1].trim();
+      const inner = earliestMatch[2];
+      const safeBg = SAFE_COLOR_RE.test(rawBg) ? rawBg : undefined;
+      out.push(
+        <span key={k} style={safeBg ? { backgroundColor: safeBg, borderRadius: 2 } : undefined}>
+          {renderRichSlideText(inner, k)}
+        </span>
+      );
     } else if (earliestKind === "size") {
       const parsed = Number(earliestMatch[1]);
       const clamped = Number.isFinite(parsed) ? Math.max(0.6, Math.min(2.2, parsed)) : 1;
@@ -132,4 +145,158 @@ export function renderRichSlideText(input: string, keyPrefix = "rt"): React.Reac
   }
 
   return out;
+}
+
+/** Escape plain text for safe interpolation into the WYSIWYG editor's HTML. */
+function escapeHtmlText(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/**
+ * Converts stored rich markup (**bold**, __underline__, [color=], [bg=], [size=]) into the
+ * HTML shown inside the WYSIWYG editor (contentEditable). Text is always escaped; only
+ * tags this function generates can appear, so the editor never interprets foreign markup.
+ */
+export function markupToHtml(input: string): string {
+  if (!input) return "";
+  const patterns: Array<{ kind: "color" | "bg" | "size" | "bold" | "underline"; regex: RegExp }> = [
+    { kind: "color", regex: /\[color=([^\]]+)\]([\s\S]*?)\[\/color\]/i },
+    { kind: "bg", regex: /\[bg=([^\]]+)\]([\s\S]*?)\[\/bg\]/i },
+    { kind: "size", regex: /\[size=([0-9.]+)\]([\s\S]*?)\[\/size\]/i },
+    { kind: "bold", regex: /\*\*([^\n*][\s\S]*?)\*\*/ },
+    { kind: "underline", regex: /__([^\n_][\s\S]*?)__/ },
+  ];
+
+  const walk = (text: string): string => {
+    if (!text) return "";
+    let cursor = 0;
+    let out = "";
+    for (;;) {
+      const rest = text.slice(cursor);
+      let earliestIdx = -1;
+      let earliestKind: "color" | "bg" | "size" | "bold" | "underline" | null = null;
+      let earliestMatch: RegExpExecArray | null = null;
+      for (const p of patterns) {
+        const m = p.regex.exec(rest);
+        if (m && (earliestIdx === -1 || m.index < earliestIdx)) {
+          earliestIdx = m.index;
+          earliestKind = p.kind;
+          earliestMatch = m;
+        }
+      }
+      if (!earliestMatch || earliestKind === null) {
+        out += escapeHtmlText(rest).replace(/\n/g, "<br>");
+        break;
+      }
+      if (earliestIdx > 0) out += escapeHtmlText(rest.slice(0, earliestIdx)).replace(/\n/g, "<br>");
+      const inner = walk(earliestMatch[2] ?? earliestMatch[1]);
+      if (earliestKind === "color") {
+        const c = earliestMatch[1].trim();
+        out += SAFE_COLOR_RE.test(c) ? `<span style="color:${c}">${inner}</span>` : inner;
+      } else if (earliestKind === "bg") {
+        const c = earliestMatch[1].trim();
+        out += SAFE_COLOR_RE.test(c) ? `<span style="background-color:${c}">${inner}</span>` : inner;
+      } else if (earliestKind === "size") {
+        const parsed = Number(earliestMatch[1]);
+        const clamped = Number.isFinite(parsed) ? Math.max(0.6, Math.min(2.2, parsed)) : 1;
+        out += `<span style="font-size:${clamped}em">${inner}</span>`;
+      } else if (earliestKind === "bold") {
+        out += `<strong>${inner}</strong>`;
+      } else {
+        out += `<u>${inner}</u>`;
+      }
+      cursor += earliestIdx + earliestMatch[0].length;
+      if (cursor >= text.length) break;
+    }
+    return out;
+  };
+
+  return walk(input);
+}
+
+function rgbToHex(color: string): string {
+  const m = /^rgba?\((\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?)/.exec(color.trim());
+  if (!m) return color.trim();
+  const to255 = (v: string) => Math.max(0, Math.min(255, Math.round(parseFloat(v))));
+  const hex = (n: number) => n.toString(16).padStart(2, "0").toUpperCase();
+  return `#${hex(to255(m[1]))}${hex(to255(m[2]))}${hex(to255(m[3]))}`;
+}
+
+/**
+ * Serializes the WYSIWYG editor's live DOM back into stored rich markup. Understands the
+ * tags markupToHtml emits plus what Chromium's execCommand produces (b, u, font, styled spans).
+ */
+export function htmlToMarkup(root: HTMLElement, baseFontSizePx = 14): string {
+  const state = { firstBlock: true };
+
+  const walk = (node: Node): string => {
+    if (node.nodeType === Node.TEXT_NODE) return node.nodeValue ?? "";
+    if (node.nodeType !== Node.ELEMENT_NODE) return "";
+    const el = node as HTMLElement;
+    switch (el.tagName) {
+      case "BR":
+        return "\n";
+      case "SCRIPT":
+      case "STYLE":
+        return "";
+      case "B":
+      case "STRONG":
+        return `**${walkChildren(el)}**`;
+      case "U":
+        return `__${walkChildren(el)}__`;
+      case "DIV":
+      case "P": {
+        const inner = walkChildren(el);
+        if (state.firstBlock) {
+          state.firstBlock = false;
+          return inner;
+        }
+        return `\n${inner}`;
+      }
+      default: {
+        const style = el.getAttribute("style") ?? "";
+        let open = "";
+        let close = "";
+        const fontAttr = el.getAttribute("color");
+        if (fontAttr) {
+          open += `[color=${fontAttr}]`;
+          close = "[/color]" + close;
+        }
+        const color = /(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(style)?.[1];
+        if (color) {
+          open += `[color=${rgbToHex(color)}]`;
+          close = "[/color]" + close;
+        }
+        const bg = /background-color\s*:\s*([^;]+)/i.exec(style)?.[1];
+        if (bg && !/^rgba?\([^)]*,\s*0\)$/.test(bg.trim())) {
+          open += `[bg=${rgbToHex(bg)}]`;
+          close = "[/bg]" + close;
+        }
+        const fs = /font-size\s*:\s*([0-9.]+)(px|em)/i.exec(style)?.[1];
+        const fsUnit = /font-size\s*:\s*[0-9.]+(px|em)/i.exec(style)?.[1];
+        if (fs) {
+          const mult =
+            fsUnit?.toLowerCase() === "em"
+              ? parseFloat(fs)
+              : parseFloat(fs) / baseFontSizePx;
+          const clamped = Math.max(0.6, Math.min(2.2, Math.round(mult * 100) / 100));
+          open += `[size=${clamped}]`;
+          close = "[/size]" + close;
+        }
+        return open + walkChildren(el) + close;
+      }
+    }
+  };
+
+  function walkChildren(el: HTMLElement): string {
+    let out = "";
+    el.childNodes.forEach((child) => {
+      out += walk(child);
+    });
+    return out;
+  }
+
+  const raw = walk(root);
+  state.firstBlock = false;
+  return raw.replace(/^\n+/, "").replace(/\n+$/, "");
 }

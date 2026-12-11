@@ -382,7 +382,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                     textShadow: "0 2px 14px rgba(0,0,0,0.75)",
                   }}
                 >
-                  {slide.heading}
+                  {renderRichSlideText(slide.heading)}
                 </div>
               )}
               {slide.body && (
@@ -543,7 +543,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 textShadow: rule.textShadow ? "0 2px 12px rgba(0,0,0,0.65)" : undefined,
               }}
             >
-              {slide.heading}
+              {renderRichSlideText(slide.heading)}
             </div>
             );
           })()}
@@ -595,7 +595,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                   textShadow: rule.textShadow ? "0 2px 12px rgba(0,0,0,0.65)" : undefined,
                 }}
               >
-                {slide.heading}
+                {renderRichSlideText(slide.heading)}
               </div>
             );
           })()}

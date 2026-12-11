@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   AlignCenter,
   AlignLeft,
@@ -8,7 +8,6 @@ import {
   AlignVerticalJustifyStart,
   ArrowDown,
   ArrowUp,
-  Bold,
   BookOpen,
   CalendarPlus,
   Copy,
@@ -24,7 +23,6 @@ import {
   RotateCcw,
   Trash2,
   Type,
-  Underline,
   Upload,
   X,
 } from "lucide-react";
@@ -42,14 +40,14 @@ import {
 import { CANONICAL_BOOKS, formatReferenceLabel } from "../lib/bibleParser";
 import { bibleStore } from "../lib/bibleStore";
 import { renderScheduleItemSlides } from "../lib/slideRenderer";
-import { wrapSelectionWithMarkup } from "../lib/richText";
+import { stripRichMarkup } from "../lib/richText";
 import { loadApiBibleKey } from "../lib/apiBibleClient";
 import {
   ensureTranslationInstalled,
   getBibleSelectOptions,
   getStatusFor,
 } from "../lib/bibleActivation";
-import { InlineFormatBar } from "./InlineFormatBar";
+import { RichTextEditor } from "./RichTextEditor";
 import {
   classifyMediaKind,
   resolveMediaAssetUrl,
@@ -231,13 +229,9 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
   const [useCustomScriptureText, setUseCustomScriptureText] = useState(false);
   const [bibleDlMsg, setBibleDlMsg] = useState<string | null>(null);
   const [, setBibleTick] = useState(0);
-  const wordingAreaRef = useRef<HTMLTextAreaElement | null>(null);
-  const songLyricsAreaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Slide & Presentation editor state
   const [customSlides, setCustomSlides] = useState<EditableCustomSlide[]>([]);
-  const slideBodyRef = useRef<HTMLTextAreaElement | null>(null);
-  const [richWordColor, setRichWordColor] = useState("#D4AF37");
 
   // Media editor state
   const [mediaTab, setMediaTab] = useState<"library" | "import" | "feed">("library");
@@ -548,7 +542,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
     return {
       id: editingItem?.id ?? "draft-slide",
       kind: editingItem?.kind === "announcement" ? "announcement" : "slide",
-      title: title.trim() || customSlides[0]?.heading || (effectiveMode === "presentation" ? "Presentation" : "Custom Slide"),
+      title: title.trim() || stripRichMarkup(customSlides[0]?.heading ?? "") || (effectiveMode === "presentation" ? "Presentation" : "Custom Slide"),
       subtitle:
         subtitle.trim() || (effectiveMode === "presentation" ? "Presentation Deck" : undefined),
       themeId: themeId || undefined,
@@ -749,60 +743,6 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
     } catch (err) {
       setBibleDlMsg(err instanceof Error ? err.message : `Could not download ${upper}.`);
     }
-  };
-
-  // B40: selection formatting for the scripture wording box.
-  const applyScriptureWordingFormat = (prefix: string, suffix: string) => {
-    const el = wordingAreaRef.current;
-    const start = el ? el.selectionStart : customScriptureText.length;
-    const end = el ? el.selectionEnd : customScriptureText.length;
-    const res = wrapSelectionWithMarkup(customScriptureText, start, end, prefix, suffix);
-    setCustomScriptureText(res.nextText);
-    setUseCustomScriptureText(true);
-    requestAnimationFrame(() => {
-      if (wordingAreaRef.current) {
-        wordingAreaRef.current.focus();
-        wordingAreaRef.current.setSelectionRange(res.nextCursorStart, res.nextCursorEnd);
-      }
-    });
-  };
-
-  // B40: selection formatting for the active song section's lyrics.
-  const applyLyricsFormat = (prefix: string, suffix: string) => {
-    const el = songLyricsAreaRef.current;
-    const sec = songSections[safePreviewIdx];
-    if (!el || !sec) return;
-    const start = el.selectionStart;
-    const end = el.selectionEnd;
-    const res = wrapSelectionWithMarkup(sec.lines, start, end, prefix, suffix);
-    setSongSections((prev) =>
-      prev.map((s, idx) => (idx === safePreviewIdx ? { ...s, lines: res.nextText } : s))
-    );
-    requestAnimationFrame(() => {
-      if (songLyricsAreaRef.current) {
-        songLyricsAreaRef.current.focus();
-        songLyricsAreaRef.current.setSelectionRange(res.nextCursorStart, res.nextCursorEnd);
-      }
-    });
-  };
-
-  // Rich text selection formatter for Slide body
-  const applyRichTextFormat = (prefix: string, suffix: string) => {
-    const el = slideBodyRef.current;
-    const currentSlide = customSlides[safePreviewIdx];
-    if (!currentSlide) return;
-    const start = el ? el.selectionStart : currentSlide.body.length;
-    const end = el ? el.selectionEnd : currentSlide.body.length;
-    const res = wrapSelectionWithMarkup(currentSlide.body, start, end, prefix, suffix);
-    setCustomSlides((prev) =>
-      prev.map((s, idx) => (idx === safePreviewIdx ? { ...s, body: res.nextText } : s))
-    );
-    requestAnimationFrame(() => {
-      if (slideBodyRef.current) {
-        slideBodyRef.current.focus();
-        slideBodyRef.current.setSelectionRange(res.nextCursorStart, res.nextCursorEnd);
-      }
-    });
   };
 
   // Native or browser file import for Media / Presentation
@@ -1103,7 +1043,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
       kind: editingItem?.kind === "announcement" ? "announcement" : "slide",
       title:
         title.trim() ||
-        validSlides[0].heading ||
+        stripRichMarkup(validSlides[0].heading ?? "") ||
         (effectiveMode === "presentation" ? "Presentation" : "Custom Slide"),
       subtitle:
         subtitle.trim() ||
@@ -1525,20 +1465,20 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                             sec, blank = off
                           </span>
                         </div>
-                        <InlineFormatBar onFormat={applyLyricsFormat} />
-                        <textarea
-                          ref={songLyricsAreaRef}
-                          rows={5}
+                        <RichTextEditor
+                          key={songSections[safePreviewIdx].id}
                           value={songSections[safePreviewIdx].lines}
-                          onChange={(e) =>
+                          onChange={(markup) =>
                             setSongSections((prev) =>
                               prev.map((s, idx) =>
-                                idx === safePreviewIdx ? { ...s, lines: e.target.value } : s
+                                idx === safePreviewIdx ? { ...s, lines: markup } : s
                               )
                             )
                           }
+                          showHighlight
+                          rows={5}
+                          ariaLabel="Lyrics for this section"
                           placeholder="Type lyrics for this section..."
-                          className="w-full rounded-lg border border-neutral-700 bg-neutral-900 p-2.5 text-xs text-white leading-relaxed focus:border-blue-500 focus:outline-none"
                         />
                       </div>
                     )}
@@ -1736,17 +1676,17 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                         Reset to Master
                       </button>
                     </div>
-                    <InlineFormatBar onFormat={applyScriptureWordingFormat} />
-                    <textarea
-                      ref={wordingAreaRef}
-                      rows={4}
+                    <RichTextEditor
+                      key={`${book}-${chapter}-${verseStart}-${verseEnd}-${translation}`}
                       value={customScriptureText}
-                      onChange={(e) => {
-                        setCustomScriptureText(e.target.value);
+                      onChange={(markup) => {
+                        setCustomScriptureText(markup);
                         setUseCustomScriptureText(true);
                       }}
+                      showHighlight
+                      rows={4}
+                      ariaLabel="Wording for this service only"
                       placeholder="Edit wording for this service only (blank lines split into multiple slides)..."
-                      className="w-full rounded-lg border border-neutral-700 bg-neutral-900 p-2.5 text-xs text-white leading-relaxed focus:border-blue-500 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -1827,7 +1767,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                       >
                         {sl.mediaSrc && <FileImage className="h-3 w-3" />}
                         <span>
-                          {idx + 1}. {sl.heading || (sl.mediaSrc ? "Image Slide" : "Slide")}
+                          {idx + 1}. {stripRichMarkup(sl.heading) || (sl.mediaSrc ? "Image Slide" : "Slide")}
                         </span>
                       </button>
                     ))}
@@ -1836,18 +1776,23 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                   {customSlides[safePreviewIdx] && (
                     <div className="space-y-2 pt-1">
                       <div className="flex items-center justify-between gap-2">
-                        <input
-                          value={customSlides[safePreviewIdx].heading}
-                          onChange={(e) =>
-                            setCustomSlides((prev) =>
-                              prev.map((s, idx) =>
-                                idx === safePreviewIdx ? { ...s, heading: e.target.value } : s
+                        <div className="min-w-0 flex-1">
+                          <RichTextEditor
+                            key={customSlides[safePreviewIdx].id}
+                            value={customSlides[safePreviewIdx].heading}
+                            onChange={(markup) =>
+                              setCustomSlides((prev) =>
+                                prev.map((s, idx) =>
+                                  idx === safePreviewIdx ? { ...s, heading: markup } : s
+                                )
                               )
-                            )
-                          }
-                          placeholder="Slide Heading (optional)"
-                          className="flex-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-white"
-                        />
+                            }
+                            showSize
+                            singleLine
+                            ariaLabel="Slide heading"
+                            placeholder="Slide Heading (optional)"
+                          />
+                        </div>
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
@@ -1913,84 +1858,20 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                         </div>
                       </div>
 
-                      {/* Rich Text Formatting Toolbar on Selected Words */}
-                      <div className="flex flex-wrap items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-900 px-2 py-1">
-                        <span className="mr-1 text-[10px] font-semibold text-neutral-400">
-                          Selection:
-                        </span>
-                        <button
-                          type="button"
-                          title="Bold selected words (**text**)"
-                          onClick={() => applyRichTextFormat("**", "**")}
-                          className="flex items-center gap-0.5 rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-[10px] font-bold text-neutral-200 hover:border-blue-500"
-                        >
-                          <Bold className="h-3 w-3" />
-                          Bold
-                        </button>
-                        <button
-                          type="button"
-                          title="Underline selected words (__text__)"
-                          onClick={() => applyRichTextFormat("__", "__")}
-                          className="flex items-center gap-0.5 rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-[10px] text-neutral-200 hover:border-blue-500"
-                        >
-                          <Underline className="h-3 w-3" />
-                          Underline
-                        </button>
-
-                        <div className="mx-1 h-4 w-px bg-neutral-800" />
-
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="color"
-                            value={richWordColor}
-                            onChange={(e) => setRichWordColor(e.target.value)}
-                            title="Pick colour for selected words"
-                            className="h-5 w-5 cursor-pointer rounded border border-neutral-700 bg-neutral-950 p-0.5"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              applyRichTextFormat(`[color=${richWordColor}]`, "[/color]")
-                            }
-                            className="rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-[10px] text-neutral-200 hover:border-blue-500"
-                          >
-                            Colour
-                          </button>
-                        </div>
-
-                        <div className="mx-1 h-4 w-px bg-neutral-800" />
-
-                        <span className="text-[10px] text-neutral-400">Size:</span>
-                        {[
-                          { label: "S", mult: "0.8" },
-                          { label: "L", mult: "1.25" },
-                          { label: "XL", mult: "1.55" },
-                        ].map((sz) => (
-                          <button
-                            key={sz.label}
-                            type="button"
-                            title={`Scale selected words to ${sz.mult}x`}
-                            onClick={() => applyRichTextFormat(`[size=${sz.mult}]`, "[/size]")}
-                            className="rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-[10px] font-semibold text-neutral-200 hover:border-blue-500"
-                          >
-                            {sz.label}
-                          </button>
-                        ))}
-                      </div>
-
-                      <textarea
-                        ref={slideBodyRef}
-                        rows={4}
+                      <RichTextEditor
+                        key={customSlides[safePreviewIdx].id}
                         value={customSlides[safePreviewIdx].body}
-                        onChange={(e) =>
+                        onChange={(markup) =>
                           setCustomSlides((prev) =>
                             prev.map((s, idx) =>
-                              idx === safePreviewIdx ? { ...s, body: e.target.value } : s
+                              idx === safePreviewIdx ? { ...s, body: markup } : s
                             )
                           )
                         }
-                        placeholder="Type slide body text (highlight words and click Bold / Underline / Colour / Size above)..."
-                        className="w-full rounded-lg border border-neutral-700 bg-neutral-900 p-2.5 text-xs text-white leading-relaxed focus:border-blue-500 focus:outline-none"
+                        showHighlight
+                        rows={4}
+                        ariaLabel="Slide body text"
+                        placeholder="Type slide body text..."
                       />
 
                       <input

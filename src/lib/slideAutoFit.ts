@@ -175,7 +175,8 @@ function hasRichMarkup(text: string): boolean {
     text.includes("**") ||
     text.includes("__") ||
     text.includes("[color=") ||
-    text.includes("[size=")
+    text.includes("[size=") ||
+    text.includes("[bg=")
   );
 }
 
