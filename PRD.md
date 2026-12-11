@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.27 · + Dec 11 Per-Item Theme Model)
+# Jewel City Presenter — Product Requirements Document (v1.28 · + Dec 11 WYSIWYG Rich Text Editor)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -363,3 +363,14 @@ Implemented as the EasyWorship-style **inherit-unless-overridden** model:
 - Songs: the Songs tab's **Edit** button now opens the same rich EasyWorship song editor used by the schedule's New menu (section tagging, per-section styling, live WYSIWYG preview, audio & split tracks, Theme select). The old simple "Edit Song" popup is removed; New Song in the Songs tab also opens the rich editor, blank.
 - A library song edit shows header **Edit Song (Library Master)**, preloads that song's title, author, copyright, sections, audio and its B39 theme; saving updates the library master only and never touches the schedule ("Save to Library" button).
 - Presentations already shared one interface (New Presentation and Edit Presentation Deck both open the presentation editor); B40 also fixes a B39 gap where a brand-new presentation saved its theme preset for the item but not onto the deck master itself — new decks now carry their themeId.
+
+### 13.14 B41 — WYSIWYG Rich Text Editor (Dec 11, 2026)
+
+**Rule (Benedict): formatting must show as the formatted text itself, never as markup characters in the editor, and the selection toolbar's size/colour controls belong to the slide title, not the body.**
+
+- **New `RichTextEditor` component** replaces the plain textareas for slide bodies, section lyrics and slide titles everywhere Benedict listed: new song, new presentation, edit song, edit presentation, and edit scripture wording (both the EasyWorship-style editor and the schedule item editor). Bold, Underline, Colour and a new Highlight (background) button format **only the selected words**, never the whole body. No `[size=…]`/`[color=…]`/`[bg=…]`/`**`/`__` codes are ever shown while typing.
+- **Size S/L/XL moved to the title toolbar only**, per Benedict's instruction; the body toolbar carries Bold / Underline / Colour / Highlight.
+- **Per-word colour and highlight** in bodies: select any word or portion, apply colour or a highlight background to just that span. New `[bg=#HEX]` markup renders as a rounded background on the projected slide and in previews.
+- **Serialization stays compatible:** the editor stores the same markup the projector already rendered ([color=], [size=], [bg=], **, __), so existing decks, live output, thumbnails and printouts are unchanged. SlideCanvas renders formatted headings at all three heading sites; deck titles, list labels and thumbnails strip markup for plain contexts.
+- **Tests:** 155 passed (146 existing + 9 new round-trip/highlight tests in `src/lib/__tests__/richText.test.tsx`; jsdom dev dependency added).
+
