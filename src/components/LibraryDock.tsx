@@ -440,6 +440,8 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
     author: string;
     copyright: string;
     lyricsText: string;
+    /** B39: the theme this song carries; "" = follows the Themes tab default. Saved to this song only. */
+    themeId: string;
   } | null>(null);
 
   // B38: Escape closes the song editor popup without saving.
@@ -689,6 +691,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
       author: editingSong.author.trim() || "Unknown",
       copyright: editingSong.copyright.trim() || "Jewel City Church Library",
       tags: ["worship"],
+      themeId: editingSong.themeId || undefined,
       sections,
       updatedAt: new Date().toISOString(),
     });
@@ -1544,6 +1547,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                         author: "",
                         copyright: "Jewel City Church Library",
                         lyricsText: "",
+                        themeId: "",
                       })
                     }
                     className="flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-500"
@@ -1605,6 +1609,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                               lyricsText: song.sections
                                 .map((s) => `[${s.label}]\n${s.lines}`)
                                 .join("\n\n"),
+                              themeId: song.themeId ?? "",
                             })
                           }
                           className="rounded bg-neutral-800 px-2 py-1 text-[11px] text-neutral-300 hover:bg-neutral-700"
@@ -2102,6 +2107,31 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   placeholder="Copyright / CCLI #"
                   className="rounded border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-white"
                 />
+              </div>
+              {/* B39: the theme this song carries; override here applies to this song only. */}
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2 text-[10px] text-neutral-400">
+                  Theme
+                  <select
+                    value={editingSong.themeId}
+                    onChange={(e) => setEditingSong({ ...editingSong, themeId: e.target.value })}
+                    className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-[11px] text-white"
+                  >
+                    <option value="">
+                      {`Follow Themes tab default (${
+                        themes.find((t) => t.id === themeAssignments.song)?.name ?? "first theme"
+                      })`}
+                    </option>
+                    {themes.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span className="text-[10px] text-neutral-500">
+                  Picking a theme here belongs to this song only; leave it on default to follow the Themes tab.
+                </span>
               </div>
               <textarea
                 value={editingSong.lyricsText}

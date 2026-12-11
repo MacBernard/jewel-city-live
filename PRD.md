@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.25 · + Dec 11 Web Links Beyond YouTube + Song Editor Popup)
+# Jewel City Presenter — Product Requirements Document (v1.26 · + Dec 11 Per-Item Theme Model)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -343,3 +343,15 @@ Redone: the B37 clear no longer resets selectedBook/chapter/verse state (which b
 2. **Song editor is now a true popup with the song preloaded.** Every song row's Edit button (and New Song) opens a centred modal dialog (fixed overlay with scrim, Escape or click-outside cancels) holding Title / Author / Copyright and the song's full lyrics preloaded, so any song under the Songs tab can be properly edited; blank lines between sections still split into slides on save.
 
 *Verified live (puppeteer, 1366×768): Edit on "Amazing Grace" opens the "Edit Song" popup with the song loaded (569-char lyrics), Escape closes back to the list, New Song opens empty; the Web tab shows the non-YouTube hint. 146/146 tests, `npm run build` green.*
+
+## 13.12 Dec 11 Night Round 2 (v1.26) — B39: per-item theme model
+
+**Benedict's Dec 11 ~8:40 PM WAT request: every new song / presentation / scripture / anything added should carry the default theme already set for its type, but when editing an item from the Songs or Presentation tab the popup must show the settings that item carries, and any edit must be strictly for that selected item.**
+
+Implemented as the EasyWorship-style **inherit-unless-overridden** model:
+
+1. **Songs tab popup shows and sets the theme the song carries.** The song editor popup now has a Theme row listing every theme plus the default option labelled "Follow Themes tab default (<assigned name>)". Editing a song opens it on the theme that song carries (its own override, or the default when none); picking a theme there saves it to **that song only** (`song.themeId`), and songs left on default keep following the Themes tab. Live rendering and the song preview already honour the per-song theme; a master save flows it to linked schedule copies exactly like the rest of the two-edit rule.
+2. **Presentation decks can now carry their own theme.** `PresentationDeck` gained `themeId`; the deck master editor's existing Theme Preset select now opens showing what the deck carries and persists back into the deck; adding the deck to a schedule stamps that theme onto the schedule copy at onset, and master saves keep linked (non-edited) copies in step. The per-copy item editor can still override one occurrence.
+3. **Scriptures and media** already ride the Themes tab default at onset (created without an override) and can be overridden per item from their editors; unchanged.
+
+*Verified live (puppeteer, 1366×768): Amazing Grace's popup shows the Theme row with the default option resolved to "Jewel City Royal (Factory Default)", an override pick saved and reopened correctly and was restored; the deck master editor's Theme Preset select is present with "Default Theme for Kind". 146/146 tests, `npm run build` green.*

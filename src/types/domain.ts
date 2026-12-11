@@ -189,6 +189,8 @@ export interface PresentationDeck {
   id: string;
   name: string;
   slides: DeckSlide[];
+  /** Per-deck theme override (B39): what this presentation carries; undefined = follows the Themes tab default for slides. */
+  themeId?: string;
   createdAt: string;
   updatedAt: string;
 }

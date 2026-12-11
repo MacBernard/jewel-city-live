@@ -818,6 +818,7 @@ export const OperatorDeck: React.FC = () => {
       subtitle: `Presentation (${deck.slides.length} slides)`,
       customSlides: deck.slides,
       deckId: deck.id,
+      themeId: deck.themeId,
     };
   }, []);
 
@@ -831,6 +832,7 @@ export const OperatorDeck: React.FC = () => {
         id: deckId,
         name: savedItem.title,
         slides: savedItem.customSlides ?? [],
+        themeId: savedItem.themeId ?? prev?.themeId,
         createdAt: prev?.createdAt ?? now,
         updatedAt: now,
       };
@@ -849,6 +851,7 @@ export const OperatorDeck: React.FC = () => {
                 title: deck.name,
                 subtitle: `Presentation (${deck.slides.length} slides)`,
                 customSlides: deck.slides,
+                themeId: deck.themeId,
               }
             : it
         );
@@ -4583,6 +4586,7 @@ export const OperatorDeck: React.FC = () => {
                 subtitle: `Presentation (${editingDeck.slides.length} slides)`,
                 customSlides: editingDeck.slides,
                 deckId: editingDeck.id,
+                themeId: editingDeck.themeId,
               }
             : editingScheduleIndex !== null && activeSchedule
               ? activeSchedule.items[editingScheduleIndex] ?? null
