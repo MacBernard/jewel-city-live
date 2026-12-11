@@ -28,7 +28,7 @@ function triggerFileDownload(filename: string, content: string, mimeType: string
 
 /**
  * Item 15: Daily Service Transcript History & Export Panel.
- * Reads Documents\Jewel City Live\transcripts\<yyyy-mm-dd>.json (one file per service day,
+ * Reads Documents\Jewel City Presenter\transcripts\<yyyy-mm-dd>.json (one file per service day,
  * append-only per Listen session), displays session summaries, and exports .txt, .md, and .srt.
  */
 export const TranscriptHistoryPanel: React.FC<TranscriptHistoryPanelProps> = ({

@@ -16,7 +16,7 @@ interface FirstLaunchLibraryModalProps {
 
 /**
  * PRD v1.5 First-Launch Library Picker:
- * Lets the operator immediately use the default `Documents\Jewel City Live` folder
+ * Lets the operator immediately use the default `Documents\Jewel City Presenter` folder
  * (or connect a pre-copied church library folder on a booth PC — copy-and-launch, not a migration).
  */
 export const FirstLaunchLibraryModal: React.FC<FirstLaunchLibraryModalProps> = ({
@@ -25,7 +25,7 @@ export const FirstLaunchLibraryModal: React.FC<FirstLaunchLibraryModalProps> = (
   onComplete,
 }) => {
   const [selectedPath, setSelectedPath] = useState(
-    initialInfo?.defaultLibraryPath ?? "C:\\Users\\bened\\Documents\\Jewel City Live"
+    initialInfo?.defaultLibraryPath ?? "C:\\Users\\bened\\Documents\\Jewel City Presenter"
   );
   const [probe, setProbe] = useState<LibraryFolderProbe | null>(null);
   const [allowRemovable, setAllowRemovable] = useState(false);
@@ -161,7 +161,7 @@ export const FirstLaunchLibraryModal: React.FC<FirstLaunchLibraryModalProps> = (
                 </div>
               ) : (
                 <div className="text-neutral-300">
-                  A fresh Jewel City Live library (<code className="text-blue-300">jewel_city_live.db</code>,{" "}
+                  A fresh Jewel City Presenter library (<code className="text-blue-300">jewel_city_presenter.db</code>,{" "}
                   <code className="text-blue-300">media\</code>,{" "}
                   <code className="text-blue-300">backups\</code>) will be ready in this folder.
                 </div>

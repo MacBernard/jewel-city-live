@@ -1,7 +1,7 @@
 import { BibleTranslationMeta } from "../types/domain";
 
 /**
- * Locked Jewel City Church Gombe 18-Translation Registry (PRD Section 06).
+ * Locked Jewel City Church 18-Translation Registry (PRD Section 06).
  *
  * Two paths:
  * 1. Bundled Offline (4 public-domain texts): KJV, ASV, BBE, WEB (World English Bible from getbible.net).

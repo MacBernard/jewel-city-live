@@ -44,7 +44,7 @@ export function parseSermonOutlineOffline(
       kind: "slide",
       heading: "SERMON MESSAGE",
       body: sermonTitle.trim(),
-      footer: preacher.trim() ? `${preacher.trim()} • Jewel City Church Gombe` : "",
+      footer: preacher.trim() ? `${preacher.trim()} • Jewel City Church` : "",
     });
   }
 
@@ -98,7 +98,7 @@ export function parseSermonOutlineOffline(
         kind: "slide",
         heading: first.replace(/^#+\s*/, "").replace(/^[-*]\s*/, ""),
         body: rest,
-        footer: sermonTitle.trim() || "Jewel City Church Gombe",
+        footer: sermonTitle.trim() || "Jewel City Church",
       });
     } else {
       slides.push({
@@ -106,7 +106,7 @@ export function parseSermonOutlineOffline(
         kind: "slide",
         heading: `POINT ${pointIndex++}`,
         body: first.replace(/^#+\s*/, "").replace(/^\d+[.)]\s*/, "").replace(/^[-*]\s*/, ""),
-        footer: sermonTitle.trim() || "Jewel City Church Gombe",
+        footer: sermonTitle.trim() || "Jewel City Church",
       });
     }
 
@@ -160,7 +160,7 @@ export async function generateSermonSlides(
     try {
       const fetcher = options.fetchImpl ?? fetch;
 
-      const prompt = `Convert these church sermon notes for Jewel City Church Gombe into crisp, projection-ready slides (readable from the back of the hall — max 30 words per slide).
+      const prompt = `Convert these church sermon notes for Jewel City Church into crisp, projection-ready slides (readable from the back of the hall — max 30 words per slide).
 Extract explicit Bible references as "scripture" slides with canonical book, chapter, verseStart, verseEnd.
 Return ONLY valid JSON:
 {"slides":[{"kind":"slide"|"scripture","heading":string,"body":string,"footer":string,"reference"?:string}]}
@@ -210,7 +210,7 @@ Notes:
             const out: GeneratedSermonSlide[] = parsed.slides.map((s) => {
               const headingStr = asStr(s.heading);
               const bodyStr = asStr(s.body);
-              const footerStr = asStr(s.footer) || title || "Jewel City Church Gombe";
+              const footerStr = asStr(s.footer) || title || "Jewel City Church";
               const refInput = asStr(s.reference) || headingStr || bodyStr;
               const maybeRef = parseScriptureReference(refInput, { mode: "spoken" });
               if (s.kind === "scripture" && maybeRef) {

@@ -12,9 +12,11 @@ use std::process::Command;
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 pub const CONFIG_FILENAME: &str = "config.json";
-pub const DB_FILENAME: &str = "jewel_city_live.db";
-pub const DEFAULT_LIBRARY_FOLDER_NAME: &str = "Jewel City Live";
-pub const FALLBACK_WINDOWS_LIBRARY_PATH: &str = r"C:\Users\bened\Documents\Jewel City Live";
+pub const DB_FILENAME: &str = "jewel_city_presenter.db";
+pub const LEGACY_DB_FILENAME: &str = "jewel_city_live.db";
+pub const DEFAULT_LIBRARY_FOLDER_NAME: &str = "Jewel City Presenter";
+pub const LEGACY_LIBRARY_FOLDER_NAME: &str = "Jewel City Live";
+pub const FALLBACK_WINDOWS_LIBRARY_PATH: &str = r"C:\Users\bened\Documents\Jewel City Presenter";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -117,6 +119,78 @@ pub fn default_library_dir(document_dir: Option<PathBuf>) -> PathBuf {
     PathBuf::from(FALLBACK_WINDOWS_LIBRARY_PATH)
 }
 
+/// Dec 11 rename (Jewel City Live -> Jewel City Presenter): migrates the on-disk library
+/// identity on the first launch after updating so no church data is orphaned:
+///   1. A library folder named "Jewel City Live" is renamed to "Jewel City Presenter"
+///      (only when no "Jewel City Presenter" sibling already exists at the same location).
+///   2. Inside the active library folder, `jewel_city_live.db` (+ -wal/-shm sidecars) is
+///      renamed to `jewel_city_presenter.db` when the new file is absent.
+/// Returns the (possibly renamed) library directory to use.
+pub fn migrate_legacy_library_identity(library_dir: &Path) -> PathBuf {
+    let migrated_dir = migrate_legacy_folder_name(library_dir);
+    migrate_legacy_db_file(&migrated_dir);
+    migrated_dir
+}
+
+fn migrate_legacy_folder_name(library_dir: &Path) -> PathBuf {
+    let Some(parent) = library_dir.parent() else {
+        return library_dir.to_path_buf();
+    };
+    let Some(name) = library_dir.file_name().and_then(|n| n.to_str()) else {
+        return library_dir.to_path_buf();
+    };
+    if name != LEGACY_LIBRARY_FOLDER_NAME || library_dir == parent.join(DEFAULT_LIBRARY_FOLDER_NAME) {
+        return library_dir.to_path_buf();
+    }
+    let new_dir = parent.join(DEFAULT_LIBRARY_FOLDER_NAME);
+    if new_dir.exists() {
+        return library_dir.to_path_buf();
+    }
+    match fs::rename(library_dir, &new_dir) {
+        Ok(()) => new_dir,
+        Err(_) => library_dir.to_path_buf(),
+    }
+}
+
+fn migrate_legacy_db_file(library_dir: &Path) {
+    let legacy = library_dir.join(LEGACY_DB_FILENAME);
+    let target = library_dir.join(DB_FILENAME);
+    if !legacy.is_file() || target.exists() {
+        return;
+    }
+    if fs::rename(&legacy, &target).is_ok() {
+        for suffix in ["-wal", "-shm"] {
+            let old_sidecar = library_dir.join(format!("{}{}", LEGACY_DB_FILENAME, suffix));
+            if old_sidecar.exists() {
+                let _ = fs::rename(
+                    &old_sidecar,
+                    library_dir.join(format!("{}{}", DB_FILENAME, suffix)),
+                );
+            }
+        }
+    }
+}
+
+/// If the legacy default folder (`Documents\Jewel City Live`) still exists and the new default
+/// folder does not, rename it so an updated install picks up the existing church data.
+fn migrate_legacy_default_folder(document_dir: Option<&Path>, default_dir: &Path) {
+    if default_dir.exists() {
+        return;
+    }
+    let legacy_default = match document_dir {
+        Some(docs) => Some(docs.join(LEGACY_LIBRARY_FOLDER_NAME)),
+        None => std::env::var("USERPROFILE")
+            .ok()
+            .filter(|p| !p.trim().is_empty())
+            .map(|p| PathBuf::from(p).join("Documents").join(LEGACY_LIBRARY_FOLDER_NAME)),
+    };
+    if let Some(legacy_dir) = legacy_default {
+        if legacy_dir.is_dir() {
+            let _ = fs::rename(&legacy_dir, default_dir);
+        }
+    }
+}
+
 pub fn config_file_path(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join(CONFIG_FILENAME)
 }
@@ -214,7 +288,7 @@ pub fn ensure_library_subfolders(library_dir: &Path) -> Result<(), String> {
 /// Resolves the active data library path at startup from AppData `config.json`.
 /// Returns `(library_dir, first_run_pending)`.
 /// On first run (when `config.json` does not exist yet), resolves the logged-in user's
-/// `Documents\Jewel City Live` folder without locking out the first-launch picker so the user
+/// `Documents\Jewel City Presenter` folder without locking out the first-launch picker so the user
 /// can either use an existing copied library or pick another folder.
 pub fn resolve_and_initialize_library_dir(
     app_data_dir: &Path,
@@ -225,11 +299,16 @@ pub fn resolve_and_initialize_library_dir(
         let trimmed = cfg.library_path.trim();
         if !trimmed.is_empty() {
             let configured = PathBuf::from(trimmed);
-            let _ = ensure_library_subfolders(&configured);
-            return (configured, !cfg.first_run_confirmed);
+            let migrated = migrate_legacy_library_identity(&configured);
+            if migrated != configured {
+                let _ = save_app_config_atomic(app_data_dir, &migrated, cfg.first_run_confirmed);
+            }
+            let _ = ensure_library_subfolders(&migrated);
+            return (migrated, !cfg.first_run_confirmed);
         }
     }
 
+    migrate_legacy_default_folder(document_dir.as_deref(), &default_dir);
     let _ = ensure_library_subfolders(&default_dir);
 
     // One-time safe upgrade migration from legacy AppData data files if present
@@ -464,13 +543,14 @@ pub fn get_library_info(
     }
 }
 
-/// Inspects any candidate folder to report whether an existing Jewel City Live library (`jewel_city_live.db`)
+/// Inspects any candidate folder to report whether an existing Jewel City Presenter library (`jewel_city_presenter.db`)
 /// is already present (ideal for copy-and-launch onto a church booth PC) plus removable-drive status.
 pub fn probe_library_folder(path_str: &str) -> LibraryFolderProbe {
     let trimmed = path_str.trim();
     let dir = PathBuf::from(trimmed);
     let exists = dir.is_dir();
-    let has_existing_db = dir.join(DB_FILENAME).is_file();
+    let has_existing_db =
+        dir.join(DB_FILENAME).is_file() || dir.join(LEGACY_DB_FILENAME).is_file();
     let (media_file_count, _) = dir_stats(&dir.join("media"));
     let (backup_file_count, _) = dir_stats(&dir.join("backups"));
     LibraryFolderProbe {
@@ -498,7 +578,7 @@ pub fn select_library_folder(
     }
     let target_dir = PathBuf::from(trimmed);
     if !target_dir.is_absolute() {
-        return Err("Library folder must be an absolute path (for example, C:\\Users\\bened\\Documents\\Jewel City Live).".to_string());
+        return Err("Library folder must be an absolute path (for example, C:\\Users\\bened\\Documents\\Jewel City Presenter).".to_string());
     }
     let drive = check_drive_location(trimmed);
     if drive.is_removable && !allow_removable {
@@ -635,7 +715,7 @@ fn build_path_replacements(old_dir: &Path, new_dir: &Path) -> Vec<(String, Strin
 /// Safely relocates the entire data library (SQLite DB + media + backups + models) to `destination_str`:
 /// 1. Validates destination (non-empty, absolute, non-nested, no conflicting DB, writable).
 /// 2. Checks removable drive warning (blocks unless `allow_removable == true`).
-/// 3. Performs SQLite Online Backup + `PRAGMA integrity_check` into `<dest>/jewel_city_live.db.moving`.
+/// 3. Performs SQLite Online Backup + `PRAGMA integrity_check` into `<dest>/jewel_city_presenter.db.moving`.
 /// 4. Copies `media/`, `backups/`, and `models/` recursively and verifies file/byte counts.
 /// 5. Atomically renames DB, switches live SQLite handle to new location, rewrites stored media/theme paths.
 /// 6. Atomically writes AppData `config.json`.
@@ -654,7 +734,7 @@ pub fn move_library_safely(
     }
     let dest_dir = PathBuf::from(dest_trimmed);
     if !dest_dir.is_absolute() {
-        return Err("Destination folder must be an absolute path (for example, D:\\Jewel City Live).".to_string());
+        return Err("Destination folder must be an absolute path (for example, D:\\Jewel City Presenter).".to_string());
     }
 
     if normalize_path_key(current_library_dir) == normalize_path_key(&dest_dir) {
@@ -674,11 +754,11 @@ pub fn move_library_safely(
         }));
     }
 
-    // Never overwrite an existing Jewel City Live database at destination
+    // Never overwrite an existing Jewel City Presenter database at destination
     let dest_db_final = dest_dir.join(DB_FILENAME);
     if dest_db_final.exists() {
         return Err(format!(
-            "A Jewel City Live database already exists at {}. Choose an empty folder so no existing church data is overwritten.",
+            "A Jewel City Presenter database already exists at {}. Choose an empty folder so no existing church data is overwritten.",
             dest_db_final.display()
         ));
     }
@@ -800,7 +880,7 @@ pub fn pick_folder_dialog(initial_dir: Option<&str>) -> Result<Option<String>, S
         let ps = format!(
             "Add-Type -AssemblyName System.Windows.Forms; \
              $dlg = New-Object System.Windows.Forms.FolderBrowserDialog; \
-             $dlg.Description = 'Select Jewel City Live Data Library Folder'; \
+             $dlg.Description = 'Select Jewel City Presenter Data Library Folder'; \
              $dlg.ShowNewFolderButton = $true; \
              if ('{}' -ne '' -and (Test-Path '{}')) {{ $dlg.SelectedPath = '{}' }}; \
              if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $dlg.SelectedPath }}",

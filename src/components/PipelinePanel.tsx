@@ -195,7 +195,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `jewel-city-live-audit-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `jewel-city-presenter-audit-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

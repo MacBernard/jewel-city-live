@@ -11,14 +11,14 @@ describe("parseContentSlidesJson", () => {
   it("parses a clean JSON payload into slides", () => {
     const raw = JSON.stringify({
       slides: [
-        { heading: "Harvest Sunday", body: "Bring your thanksgiving offering this Sunday.", footer: "Jewel City Church Gombe" },
+        { heading: "Harvest Sunday", body: "Bring your thanksgiving offering this Sunday.", footer: "Jewel City Church" },
         { heading: "Visitors Welcome", body: "First time with us? Stop by the welcome desk after service.", footer: "" },
       ],
     });
     const slides = parseContentSlidesJson(raw, topic);
     expect(slides).toHaveLength(2);
     expect(slides[0].kind).toBe("slide");
-    expect(slides[1].footer).toBe("Jewel City Church Gombe");
+    expect(slides[1].footer).toBe("Jewel City Church");
   });
 
   it("strips markdown fences around the JSON", () => {
@@ -45,7 +45,7 @@ describe("splitTopicOffline", () => {
   it("makes one slide per non-empty line", () => {
     const slides = splitTopicOffline("Youth Sunday is Dec 13\n\nChoir practice moves to Friday 5 PM");
     expect(slides).toHaveLength(2);
-    expect(slides[0].footer).toBe("Jewel City Church Gombe");
+    expect(slides[0].footer).toBe("Jewel City Church");
   });
 
   it("shortens long lines to a five-word heading", () => {

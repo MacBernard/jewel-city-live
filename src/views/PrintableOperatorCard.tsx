@@ -19,7 +19,7 @@ export const PrintableOperatorCard: React.FC = () => {
       <div className="mb-4 flex items-center justify-between border-b-4 border-[#4A0E1E] pb-3">
         <div>
           <div className="text-xs font-bold uppercase tracking-[0.2em] text-[#8A6610]">
-            Jewel City Church, Gombe • Media Booth Quick Reference
+            Jewel City Church • Media Booth Quick Reference
           </div>
           <h1 className="text-2xl font-extrabold text-[#4A0E1E]">
             Jewel City Presenter — Operator Card

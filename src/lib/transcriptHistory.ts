@@ -244,7 +244,7 @@ export async function persistTranscriptSession(
     totalWords: updated.sessions.reduce((acc, s) => acc + s.wordCount, 0),
     totalDurationSec: updated.sessions.reduce((acc, s) => acc + s.durationSec, 0),
     updatedAt: updated.updatedAt,
-    filePath: `Documents\\Jewel City Live\\transcripts\\${updated.date}.json`,
+    filePath: `Documents\\Jewel City Presenter\\transcripts\\${updated.date}.json`,
   };
 }
 
@@ -262,7 +262,7 @@ export async function listTranscriptDays(): Promise<TranscriptDaySummary[]> {
       totalWords: day.sessions.reduce((acc, s) => acc + s.wordCount, 0),
       totalDurationSec: day.sessions.reduce((acc, s) => acc + s.durationSec, 0),
       updatedAt: day.updatedAt,
-      filePath: `Documents\\Jewel City Live\\transcripts\\${day.date}.json`,
+      filePath: `Documents\\Jewel City Presenter\\transcripts\\${day.date}.json`,
     }))
     .sort((a, b) => b.date.localeCompare(a.date));
 }

@@ -54,7 +54,7 @@ export async function detectScripturePassBGemini(
       ? options.configuredTranslations.join(", ")
       : "KJV, ASV, BBE, TPT, AMP, MSG, NIV, NLT, ERV, Hausa, Yoruba, Igbo, Nigerian Pidgin";
 
-  const prompt = `You are a church presentation scripture detector for Jewel City Church Gombe.
+  const prompt = `You are a church presentation scripture detector for Jewel City Church.
 Analyze the live sermon transcript excerpt below. Determine if the preacher is quoting or closely paraphrasing a specific Bible verse WITHOUT citing its chapter and verse.
 The preacher may be quoting from ANY of these translations: ${translationList}.
 

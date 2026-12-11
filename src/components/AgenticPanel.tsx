@@ -80,7 +80,7 @@ export const AgenticPanel: React.FC<AgenticPanelProps> = ({
   const [sermonTitle, setSermonTitle] = useState("");
   const [sermonPreacher, setSermonPreacher] = useState("");
   const [outlineInput, setOutlineInput] = useState(
-    "Walking in Covenant Grace\n\nRomans 8:28-30\n\n1. God works all things together for our good even in Gombe's hardest seasons.\n\n2. His calling is anchored in His Word, not our circumstances.\n\nPhilippians 4:13\n\nPrayer Point: Lord, align my steps with Your eternal purpose this week."
+    "Walking in Covenant Grace\n\nRomans 8:28-30\n\n1. God works all things together for our good even in life's hardest seasons.\n\n2. His calling is anchored in His Word, not our circumstances.\n\nPhilippians 4:13\n\nPrayer Point: Lord, align my steps with Your eternal purpose this week."
   );
   const [generatedSlides, setGeneratedSlides] = useState<GeneratedSermonSlide[]>([]);
   const [slidesBusy, setSlidesBusy] = useState(false);

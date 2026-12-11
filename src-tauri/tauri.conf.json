@@ -42,7 +42,7 @@
       "nsis",
       "msi"
     ],
-    "publisher": "Jewel City Church Gombe",
+    "publisher": "Jewel City Church",
     "shortDescription": "Offline-first church presentation app with live scripture projection",
     "icon": [
       "icons/32x32.png",

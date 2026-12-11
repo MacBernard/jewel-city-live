@@ -1,12 +1,12 @@
 [package]
-name = "jewel-city-live"
+name = "jewel-city-presenter"
 version = "0.1.0"
-description = "Jewel City Presenter — Offline-first church presentation app for Jewel City Church Gombe"
-authors = ["Jewel City Church Gombe"]
+description = "Jewel City Presenter — Offline-first church presentation app for Jewel City Church"
+authors = ["Jewel City Church"]
 edition = "2021"
 
 [lib]
-name = "jewel_city_live_lib"
+name = "jewel_city_presenter_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

@@ -1,7 +1,7 @@
 import { BusEvent } from "../types/domain";
 import { isTauriRuntime, tauriGetBusPort, tauriPublishBusEvent } from "./tauriBridge";
 
-const CHANNEL_NAME = "jewel-city-live-bus";
+const CHANNEL_NAME = "jewel-city-presenter-bus";
 
 type BusListener = (event: BusEvent) => void;
 

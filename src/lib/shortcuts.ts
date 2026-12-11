@@ -30,7 +30,7 @@ export const SHORTCUT_META: ShortcutMeta[] = [
   { id: "switchTranslation", label: "Switch Bible Translation", description: "Cycle live scripture across installed translations" },
   { id: "blackScreen", label: "Black Screen", description: "Toggle Main Output black screen" },
   { id: "clearText", label: "Clear Text", description: "Hide text while keeping the theme background" },
-  { id: "logoScreen", label: "Church Logo", description: "Toggle Jewel City Church Gombe logo screen" },
+  { id: "logoScreen", label: "Church Logo", description: "Toggle Jewel City Church logo screen" },
   { id: "mainOutput", label: "Open Main Output", description: "Launch fullscreen projector output window" },
   { id: "stageOutput", label: "Open Stage Display", description: "Launch foldback stage display window" },
   { id: "approveDetection", label: "Approve AI Verse", description: "Approve and project an incoming AI scripture detection" },

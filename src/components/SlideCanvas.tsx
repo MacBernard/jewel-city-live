@@ -506,7 +506,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             className="mt-[0.8%] tracking-[0.3em] uppercase text-[#D4AF37]"
             style={{ fontSize: Math.max(7, Math.round(20 * scaleFactor)) }}
           >
-            GOMBE • WORD &amp; SPIRIT
+            WORD &amp; SPIRIT
           </div>
         </div>
       )}

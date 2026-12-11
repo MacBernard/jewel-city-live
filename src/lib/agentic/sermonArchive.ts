@@ -27,7 +27,7 @@ function buildOfflineFallbackMarkdown(
 
   if (kind === "notes") {
     return `# ${archive.title} — Sermon Study Notes
-**Church:** Jewel City Church, Gombe
+**Church:** Jewel City Church
 **Service:** ${archive.serviceType} • **Date:** ${archive.serviceDate}
 **Preacher:** ${archive.preacher || "Pastor"} ${archive.series ? `• **Series:** ${archive.series}` : ""}
 
@@ -69,7 +69,7 @@ ${snippet}
   }).join("\n\n");
 
   return `# ${archive.title} — ${days}-Day Devotional
-**Jewel City Church, Gombe** • ${archive.serviceDate}${archive.preacher ? ` • ${archive.preacher}` : ""}
+**Jewel City Church** • ${archive.serviceDate}${archive.preacher ? ` • ${archive.preacher}` : ""}
 
 ${dayBlocks}
 `;
@@ -98,11 +98,11 @@ export async function generateSermonArtifact(
           ? "Write clear, inspiring Sermon Study Notes in Markdown with: Executive Summary, 3-5 Key Points with Scripture References, Memorable Quotes, and 4 Cell Group Discussion Questions."
           : kind === "quiz"
           ? "Write a 6-question multiple-choice Comprehension Quiz (A-D options) suitable for youth and cell groups based strictly on this sermon, followed by a concise Answer Key."
-          : `Write a warm, biblically grounded ${days}-Day Devotional in Markdown for Jewel City Church Gombe based on this sermon. Each day must include: Day Title, Anchor Scripture, Short Devotional Reading (100-140 words), Declaration/Prayer, and Practical Action Step.`;
+          : `Write a warm, biblically grounded ${days}-Day Devotional in Markdown for Jewel City Church based on this sermon. Each day must include: Day Title, Anchor Scripture, Short Devotional Reading (100-140 words), Declaration/Prayer, and Practical Action Step.`;
 
       const prompt = `${instruction}
 
-Church: Jewel City Church, Gombe
+Church: Jewel City Church
 Service: ${archive.serviceType} (${archive.serviceDate})
 Sermon Title: ${archive.title}
 Preacher: ${archive.preacher || "Pastor"}

@@ -116,7 +116,7 @@ fn db_backup(
             state
                 .current_library_dir()
                 .join("backups")
-                .join(format!("jewel_city_live_backup_{}.db", stamp))
+                .join(format!("jewel_city_presenter_backup_{}.db", stamp))
         }
     };
     state.db.backup_to(dest)

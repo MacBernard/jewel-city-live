@@ -40,7 +40,7 @@ export function parseContentSlidesJson(raw: string, topic: string): GeneratedSer
   const arr = Array.isArray(parsed) ? parsed : (parsed as { slides?: unknown }).slides;
   if (!Array.isArray(arr)) return [];
 
-  const fallbackFooter = "Jewel City Church Gombe";
+  const fallbackFooter = "Jewel City Church";
   const slides: GeneratedSermonSlide[] = [];
   for (const s of arr.slice(0, MAX_SLIDES)) {
     if (typeof s !== "object" || s === null) continue;
@@ -74,7 +74,7 @@ export function splitTopicOffline(topic: string): GeneratedSermonSlide[] {
         kind: "slide" as const,
         heading,
         body: line,
-        footer: "Jewel City Church Gombe",
+        footer: "Jewel City Church",
       };
     });
 }
@@ -100,7 +100,7 @@ export async function generateContentSlides(
     const timer = globalThis.setTimeout(() => controller.abort(), 20_000);
     try {
       const fetcher = options.fetchImpl ?? fetch;
-      const prompt = `Write ${count} church content slides for Jewel City Church Gombe from this brief. Announcements and information slides only (welcome, programs, notices) - keep each slide readable from the back of the hall: heading max 6 words, body max 30 words. Footer is always "Jewel City Church Gombe".
+      const prompt = `Write ${count} church content slides for Jewel City Church from this brief. Announcements and information slides only (welcome, programs, notices) - keep each slide readable from the back of the hall: heading max 6 words, body max 30 words. Footer is always "Jewel City Church".
 Return ONLY valid JSON:
 {"slides":[{"heading":string,"body":string,"footer":string}]}
 

@@ -98,14 +98,14 @@ const THEME_PREVIEW_SAMPLES: { kind: "scripture" | "song" | "slide" | "announcem
     typeLabel: "Slide",
     heading: "Welcome to Jewel City",
     body: "We are glad you came. God bless you.",
-    footer: "Jewel City Church Gombe",
+    footer: "Jewel City Church",
   },
   {
     kind: "announcement",
     typeLabel: "Announcement",
     heading: "Midweek Service",
     body: "Wednesday 5:30 PM · Main Auditorium",
-    footer: "Jewel City Church Gombe",
+    footer: "Jewel City Church",
   },
 ];
 

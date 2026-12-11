@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    jewel_city_live_lib::run()
+    jewel_city_presenter_lib::run()
 }

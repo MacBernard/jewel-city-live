@@ -276,7 +276,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `jewel-city-live-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `jewel-city-presenter-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
     setStatusMsg("Full church backup (.json) downloaded.");
@@ -425,7 +425,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                 Booth Settings, About &amp; Church Backup
               </h2>
               <p className="truncate text-[11px] text-neutral-400">
-                Jewel City Presenter v0.1.0 • Offline-First Tauri 2 Build • Jewel City Church Gombe
+                Jewel City Presenter v0.1.0 • Offline-First Tauri 2 Build • Jewel City Church
               </p>
             </div>
           </div>
@@ -455,7 +455,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                   Jewel City Presenter <span className="font-mono text-xs font-normal text-neutral-400">v0.1.0</span>
                 </div>
                 <div className="text-[11px] text-neutral-400">
-                  Offline-first worship presentation &amp; AI scripture detection console for Jewel City Church, Gombe.
+                  Offline-first worship presentation &amp; AI scripture detection console for Jewel City Church.
                 </div>
               </div>
             </div>
@@ -552,7 +552,7 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
                     <div>
                       SQLite DB (Songs/Schedules):{" "}
                       <span className="font-mono text-neutral-200">
-                        jewel_city_live.db ({formatBytes(libraryInfo.dbBytes)})
+                        jewel_city_presenter.db ({formatBytes(libraryInfo.dbBytes)})
                       </span>
                     </div>
                     <div>

@@ -32,10 +32,10 @@ describe("Bug 8 & Media Library Upgrade", () => {
   });
 
   it("normalizes legacy absolute Windows paths and baked asset.localhost URLs to library-relative paths", () => {
-    const lib = "C:\\Users\\bened\\Documents\\Jewel City Live";
+    const lib = "C:\\Users\\bened\\Documents\\Jewel City Presenter";
     expect(
       toLibraryRelativePath(
-        "C:\\Users\\bened\\Documents\\Jewel City Live\\media\\ew_import\\images\\Degon.jpg",
+        "C:\\Users\\bened\\Documents\\Jewel City Presenter\\media\\ew_import\\images\\Degon.jpg",
         lib
       )
     ).toBe("media/ew_import/images/Degon.jpg");
@@ -53,7 +53,7 @@ describe("Bug 8 & Media Library Upgrade", () => {
         name: "Degon",
         folder: "EasyWorship Images",
         kind: "image",
-        src: "C:\\Users\\bened\\Documents\\Jewel City Live\\media\\ew_import\\images\\Degon.jpg",
+        src: "C:\\Users\\bened\\Documents\\Jewel City Presenter\\media\\ew_import\\images\\Degon.jpg",
         createdAt: "2026-12-07T00:00:00Z",
       },
       lib
@@ -61,7 +61,7 @@ describe("Bug 8 & Media Library Upgrade", () => {
     expect(normalized.relativePath).toBe("media/ew_import/images/Degon.jpg");
     expect(normalized.src).toBe("");
     expect(joinLibraryPath(lib, normalized.relativePath!)).toBe(
-      "C:\\Users\\bened\\Documents\\Jewel City Live\\media\\ew_import\\images\\Degon.jpg"
+      "C:\\Users\\bened\\Documents\\Jewel City Presenter\\media\\ew_import\\images\\Degon.jpg"
     );
   });
 

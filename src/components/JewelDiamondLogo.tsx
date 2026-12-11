@@ -17,7 +17,7 @@ export const JewelDiamondLogo: React.FC<JewelDiamondLogoProps> = ({
 }) => {
   const img = (
     <img
-      src="/jewel-city-live-logo.png"
+      src="/jewel-city-presenter-logo.png"
       alt="Jewel City Presenter logo"
       className={`object-contain ${className}`}
       draggable={false}
@@ -27,7 +27,7 @@ export const JewelDiamondLogo: React.FC<JewelDiamondLogoProps> = ({
   return (
     <span className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-transparent ${className}`}>
       <img
-        src="/jewel-city-live-logo.png"
+        src="/jewel-city-presenter-logo.png"
         alt="Jewel City Presenter logo"
         className="h-full w-full object-contain"
         draggable={false}

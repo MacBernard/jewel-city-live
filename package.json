@@ -1,5 +1,5 @@
 {
-  "name": "jewel-city-live",
+  "name": "jewel-city-presenter",
   "private": true,
   "version": "0.1.0",
   "description": "Offline-first Windows church presentation app for Jewel City Church Gombe with a live transcription-to-scripture pipeline.",

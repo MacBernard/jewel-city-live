@@ -1,4 +1,4 @@
-export const DEFAULT_LIBRARY_PATH = "C:\\Users\\bened\\Documents\\Jewel City Live";
+export const DEFAULT_LIBRARY_PATH = "C:\\Users\\bened\\Documents\\Jewel City Presenter";
 const BROWSER_PREVIEW_LIB_KEY = "jcl_v1_preview_library_path";
 
 export interface DriveCheckResult {
@@ -73,7 +73,7 @@ export function validateLibraryMoveDestination(
     return "Enter a destination folder path.";
   }
   if (!isAbsolutePathLike(trimmed)) {
-    return "Destination must be an absolute path (e.g., D:\\Jewel City Live).";
+    return "Destination must be an absolute path (e.g., D:\\Jewel City Presenter).";
   }
 
   const cur = normalizeWinPathKey(currentPath);
@@ -102,7 +102,7 @@ export function formatBytes(bytes: number): string {
 export function defaultBackupFileForLibrary(libraryPath: string): string {
   const base = libraryPath.trim().replace(/[\\/]+$/, "");
   const date = new Date().toISOString().slice(0, 10);
-  return `${base}\\backups\\jewel_city_live_backup_${date}.db`;
+  return `${base}\\backups\\jewel_city_presenter_backup_${date}.db`;
 }
 
 /**
@@ -151,7 +151,7 @@ export function loadBrowserPreviewLibraryInfo(): LibraryInfo {
     libraryPath: base,
     defaultLibraryPath: DEFAULT_LIBRARY_PATH,
     configPath: "%APPDATA%\\com.jewelcity.live\\config.json",
-    dbPath: `${base}\\jewel_city_live.db`,
+    dbPath: `${base}\\jewel_city_presenter.db`,
     mediaDir: `${base}\\media`,
     backupsDir: `${base}\\backups`,
     modelsDir: `${base}\\models`,
