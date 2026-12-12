@@ -240,7 +240,6 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
   const [selectedMediaId, setSelectedMediaId] = useState<string>("");
   const [mediaSearch, setMediaSearch] = useState("");
   // B37: when true, clicking a library asset assigns it as the active slide's object media (beside text)
-  const [objectPickMode, setObjectPickMode] = useState(false);
   // B38: set when the operator tries to leave the editor (backdrop/X) with unsaved content; shows Save/Discard instead of losing work
   const [confirmClose, setConfirmClose] = useState(false);
   const [feedName, setFeedName] = useState("");
@@ -1143,7 +1142,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
     >
       <div
         className={`flex w-full flex-col overflow-hidden rounded-2xl border border-neutral-700 bg-neutral-900 shadow-2xl ${
-          effectiveMode === "schedule" ? "max-w-lg" : "max-w-5xl max-h-[92vh]"
+          effectiveMode === "schedule" ? "max-w-lg" : "max-w-6xl max-h-[92vh]"
         }`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -1251,7 +1250,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
         ) : (
           <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-12 overflow-hidden">
             {/* LEFT COLUMN: Content + EasyWorship Formatting Controls */}
-            <div className="lg:col-span-7 overflow-y-auto border-b lg:border-b-0 lg:border-r border-neutral-800 p-4 space-y-4 text-xs">
+            <div className="lg:col-span-7 min-h-0 overflow-y-auto border-b lg:border-b-0 lg:border-r border-neutral-800 p-4 space-y-4 text-xs">
               {/* Common Title & Subtitle (except media library pick where title auto-fills) */}
               <div className="grid grid-cols-2 gap-2">
                 <label className="flex flex-col gap-1">
@@ -1723,11 +1722,10 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
 
               {/* === SLIDE & PRESENTATION EDITOR === */}
               {(effectiveMode === "slide" || effectiveMode === "presentation") && (
-                <div className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-3 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-blue-300">
-                      {effectiveMode === "presentation" ? "Presentation Slides" : "Slides"} (
-                      {customSlides.length})
+                <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/40">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 bg-neutral-900/60 px-3 py-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-300">
+                      {effectiveMode === "presentation" ? "Presentation Slides" : "Slides"} ({customSlides.length})
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {effectiveMode === "presentation" && (
@@ -1775,6 +1773,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                     </div>
                   </div>
 
+                  <div className="space-y-2.5 p-3">
                   {importNotice && (
                     <div className="rounded-lg border border-blue-500/40 bg-blue-950/30 px-2.5 py-1.5 text-[11px] text-blue-200">
                       {importNotice}
@@ -1803,8 +1802,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                   </div>
 
                   {customSlides[safePreviewIdx] && (
-                    <div className="grid grid-cols-1 items-start gap-2 pt-1 lg:grid-cols-[minmax(0,1fr)_300px]">
-                      <div className="space-y-2">
+                    <div className="space-y-2 pt-1">
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0 flex-1">
                           <RichTextEditor
@@ -1899,7 +1897,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                           )
                         }
                         showHighlight
-                        rows={4}
+                        rows={6}
                         ariaLabel="Slide body text"
                         placeholder="Type slide body text..."
                       />
@@ -1917,9 +1915,8 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                         className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-white"
                       />
                       </div>
-
-                    </div>
                   )}
+                  </div>
                 </div>
               )}
 
@@ -1976,23 +1973,6 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                                 key={asset.id}
                                 type="button"
                                 onClick={() => {
-                                  if (objectPickMode) {
-                                    setCustomSlides((prev) =>
-                                      prev.map((sl, idx) =>
-                                        idx === safePreviewIdx
-                                          ? {
-                                              ...sl,
-                                              objectMediaSrc: resolveMediaAssetUrl(asset, libraryPath),
-                                              objectMediaRelativePath: asset.relativePath,
-                                              objectMediaKind: asset.kind,
-                                              objectMediaSide: sl.objectMediaSide ?? "right",
-                                            }
-                                          : sl
-                                      )
-                                    );
-                                    setObjectPickMode(false);
-                                    return;
-                                  }
                                   setSelectedMediaId(asset.id);
                                   setTitle(asset.name);
                                 }}
@@ -2096,11 +2076,11 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
 
               {/* === EASYWORSHIP PER-ITEM / PER-SECTION APPEARANCE & TYPOGRAPHY INSPECTOR === */}
               {effectiveMode !== "media" && (
-                <div className="rounded-xl border border-neutral-800 bg-neutral-950/70 p-3 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-300">
+                <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/40">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 bg-neutral-900/60 px-3 py-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-neutral-300">
                       <Palette className="h-3.5 w-3.5" />
-                      EasyWorship Theme, Font &amp; Background Overrides
+                      Style &amp; Background
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
@@ -2160,6 +2140,8 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                       </button>
                     </div>
                   </div>
+
+                  <div className="space-y-3 p-3">
 
                   {/* Theme + Font + Size */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -2380,88 +2362,15 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                     </div>
                   </div>
 
-                  {/* B37: Object media (image/video beside the text) */}
-                  <div className="space-y-2 border-t border-neutral-800 pt-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[10px] text-neutral-400">Object Media (beside text)</span>
-                      <div className="flex gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setObjectPickMode(true);
-                            setMediaTab("library");
-                          }}
-                          className={`rounded px-2 py-0.5 text-[10px] ${
-                            objectPickMode
-                              ? "bg-amber-600 font-semibold text-white"
-                              : "border border-neutral-700 bg-neutral-900 text-neutral-300 hover:border-amber-500"
-                          }`}
-                        >
-                          {objectPickMode ? "Pick from library..." : "Pick from library"}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!customSlides[safePreviewIdx]?.objectMediaSrc}
-                          onClick={() =>
-                            setCustomSlides((prev) =>
-                              prev.map((sl, idx) =>
-                                idx === safePreviewIdx
-                                  ? {
-                                      ...sl,
-                                      objectMediaSrc: undefined,
-                                      objectMediaRelativePath: undefined,
-                                      objectMediaKind: undefined,
-                                    }
-                                  : sl
-                              )
-                            )
-                          }
-                          className="rounded border border-neutral-700 bg-neutral-900 px-2 py-0.5 text-[10px] text-neutral-300 disabled:opacity-40"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] text-neutral-400">Side:</span>
-                      {(["left", "right"] as const).map((side) => {
-                        const active = (customSlides[safePreviewIdx]?.objectMediaSide ?? "right") === side;
-                        return (
-                          <button
-                            key={side}
-                            type="button"
-                            disabled={!customSlides[safePreviewIdx]?.objectMediaSrc}
-                            onClick={() =>
-                              setCustomSlides((prev) =>
-                                prev.map((sl, idx) =>
-                                  idx === safePreviewIdx ? { ...sl, objectMediaSide: side } : sl
-                                )
-                              )
-                            }
-                            className={`rounded px-2 py-0.5 text-[10px] capitalize ${
-                              active
-                                ? "bg-blue-600 font-semibold text-white"
-                                : "border border-neutral-700 bg-neutral-900 text-neutral-300"
-                            } disabled:opacity-40`}
-                          >
-                            {side}
-                          </button>
-                        );
-                      })}
-                      {customSlides[safePreviewIdx]?.objectMediaSrc && (
-                        <span className="text-[10px] font-semibold text-emerald-400">
-                          object set on slide {safePreviewIdx + 1}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
                   {/* Background Override */}
                   <div className="space-y-2 border-t border-neutral-800 pt-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[10px] text-neutral-400">Slide Background</span>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">Background Style</span>
                       <div className="flex gap-1">
-                        {(["inherit", "solid", "gradient", "image"] as const).map((bgk) => {
+                        {((effectiveMode === "slide" || effectiveMode === "presentation")
+                            ? (["inherit", "solid", "gradient"] as const)
+                            : (["inherit", "solid", "gradient", "image"] as const)
+                          ).map((bgk) => {
                           const active = (currentStyleTarget.backgroundKind ?? "inherit") === bgk;
                           return (
                             <button
@@ -2488,6 +2397,11 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                         })}
                       </div>
                     </div>
+                    <p className="text-[10px] leading-relaxed text-neutral-500">
+                      {effectiveMode === "slide" || effectiveMode === "presentation"
+                        ? "Solid or gradient for every slide of this item. For a per-slide image or video, use Media & Background under the live preview."
+                        : "Overrides the theme background for this item."}
+                    </p>
 
                     {currentStyleTarget.backgroundKind === "solid" && (
                       <div className="flex items-center gap-2">
@@ -2586,12 +2500,13 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                       </div>
                     )}
                   </div>
+                  </div>
                 </div>
               )}
             </div>
 
             {/* RIGHT COLUMN: LIVE WYSIWYG SLIDE PREVIEW */}
-            <div className="lg:col-span-5 flex flex-col bg-neutral-950 p-4 gap-3 overflow-y-auto">
+            <div className="lg:col-span-5 flex flex-col bg-neutral-950 p-4 gap-3 min-h-0 overflow-y-auto">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-blue-300">
                   Live WYSIWYG Preview

@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.33 · + Dec 12 Media & Background Panel Redesign + Preview Anti-Squash)
+# Jewel City Presenter — Product Requirements Document (v1.34 · + Dec 12 Presentation Editor Layout Balance + Scroll Containment)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -429,6 +429,21 @@ Requested by Benedict (screenshot of booth PC: "www.bible.com refused to connect
 - Web tab already carried the non-YouTube warning; guidance stands: use direct links or YouTube links for reliable live projection.
 
 **Verification:** 161/161 vitest tests, tsc clean, vite build green; puppeteer E2E on the preview build: right-click menu renders, layout editor opens and saves {fit:"cover",posX:50,posY:50} to the asset, logo override writes jcl_v1_logo_override, menu then offers "Reset logo to built-in diamond".
+
+### 13.20 B47 — Presentation Editor Layout Balance + Scroll Containment (Dec 12, 2026)
+
+Benedict's field feedback on B46: the left-column settings (presentation header, text settings, main content) were chunked up and shifted to one side, and when inserting an image there was nowhere to select the image ("it's hidden, I cannot scroll down"). He asked for a comprehensive review of everything in the presentation editor.
+
+Root causes found and fixed:
+
+1. **Scroll containment (the "cannot scroll down" bug)** — the modal body grid bounded both columns, but the grid items lacked `min-h-0`. In CSS grid an item's default min-height is its content height, so the row grew past the modal, the grid clipped the overflow, and neither column's `overflow-y-auto` ever engaged: content below the fold (the Media & Background image pickers, the thumbnail strip) was simply unreachable. Both columns now carry `min-h-0` and each scrolls independently inside the modal.
+2. **Empty 300px phantom column (the "chunked to one side" bug)** — the slide editor's inner grid reserved `lg:grid-cols-[minmax(0,1fr)_300px]` but its second column held nothing, squeezing the heading/body/footer editors into the left ~330px of a ~630px column while the right side sat empty. The phantom column is removed; the heading, body and footer editors now use the full card width (verified 612px of a 636px card), and the body editor grew from 4 to 6 rows.
+3. **Wider modal** — `max-w-5xl` (1024px) → `max-w-6xl` (1152px); the 1366px booth window has room for it.
+4. **Dead Object Media section removed from the Style card** — the inspector still carried a B37-era "Object Media (beside text)" section whose "Pick from library" button switched to a media tab that is not rendered in presentation mode (a dead control, and a duplicate of the B46 panel). Removed, along with the now-unreachable `objectPickMode` state and branch.
+5. **Background Override → Background Style** — relabelled, and in slide/presentation modes the `image` kind is dropped there (per-slide images belong in the Media & Background panel; a whole-item image background belongs in the theme), with a hint line pointing at the panel. Song/scripture modes keep all four kinds.
+6. **Consistent card headers** — the Presentation Slides and Style & Background cards now use the same header-bar pattern as the B46 Media & Background panel (title bar with controls, body below).
+
+E2E verified (puppeteer, dev server, dark theme): editor opens; heading/body/footer editors span the full card width; the Style card shows the new header, no Object Media section, and Background Style limited to Inherit/Solid/Gradient; the left column scrolls fully to its bottom (239/239px); the right column fits with `min-h-0` in place (bottom within 16px at 1366×768). 161/161 vitest tests, production build green.
 
 ### 13.19 B46 — Media & Background Panel Redesign + Preview Anti-Squash (Dec 12, 2026)
 
