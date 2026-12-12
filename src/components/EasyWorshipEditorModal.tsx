@@ -232,6 +232,8 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
 
   // Slide & Presentation editor state
   const [customSlides, setCustomSlides] = useState<EditableCustomSlide[]>([]);
+  const [bgPathOpen, setBgPathOpen] = useState(false);
+  const [objPathOpen, setObjPathOpen] = useState(false);
 
   // Media editor state
   const [mediaTab, setMediaTab] = useState<"library" | "import" | "feed">("library");
@@ -605,6 +607,29 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
 
   const safePreviewIdx = Math.max(0, Math.min(activeSlideIdx, Math.max(0, previewSlides.length - 1)));
   const currentPreviewSlide = previewSlides[safePreviewIdx] ?? null;
+  const editorSlide = customSlides[safePreviewIdx];
+  const bgKindActive = editorSlide?.mediaKind === "image" || editorSlide?.mediaKind === "video";
+  const bgFromLibrary = bgKindActive
+    ? media.find(
+        (m) =>
+          ((editorSlide?.mediaKind ?? "image") === "image" ? m.kind === "image" : m.kind === "video") &&
+          resolveMediaAssetUrl(m, libraryPath) === editorSlide?.mediaSrc
+      )
+    : undefined;
+  const bgThumbAssets = media
+    .filter((m) => ((editorSlide?.mediaKind ?? "image") === "image" ? m.kind === "image" : m.kind === "video"))
+    .slice(0, 12);
+  const objKindActive = editorSlide?.objectMediaKind === "image" || editorSlide?.objectMediaKind === "video";
+  const objFromLibrary = objKindActive
+    ? media.find(
+        (m) =>
+          ((editorSlide?.objectMediaKind ?? "image") === "image" ? m.kind === "image" : m.kind === "video") &&
+          resolveMediaAssetUrl(m, libraryPath) === editorSlide?.objectMediaSrc
+      )
+    : undefined;
+  const objThumbAssets = media
+    .filter((m) => ((editorSlide?.objectMediaKind ?? "image") === "image" ? m.kind === "image" : m.kind === "video"))
+    .slice(0, 12);
 
   if (!open) return null;
 
@@ -2578,7 +2603,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                 </span>
               </div>
 
-              <div className="overflow-hidden rounded-xl border-2 border-blue-500/50 shadow-2xl">
+              <div className="shrink-0 overflow-hidden rounded-xl border-2 border-blue-500/50 shadow-2xl">
                 <SlideCanvas slide={currentPreviewSlide} mode="live" scale="monitor" />
               </div>
 
@@ -2587,265 +2612,355 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                 background overrides in real time.
               </div>
 
-              {/* B45: per-slide media & background panel, moved under the live preview (controls unchanged) */}
+              {/* B46: per-slide media & background panel, redesigned under the live preview */}
               {(effectiveMode === "slide" || effectiveMode === "presentation") &&
-                customSlides[safePreviewIdx] && (
-                <div className="space-y-2.5 rounded-lg border border-neutral-800 bg-neutral-950/70 p-2.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
-                    Media &amp; Background
+                editorSlide && (
+                <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/40">
+                  <div className="flex items-center justify-between border-b border-neutral-800 bg-neutral-900/60 px-3 py-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-300">
+                      Media &amp; Background
+                    </span>
+                    <span className="font-mono text-[10px] text-neutral-500">Slide {safePreviewIdx + 1}</span>
                   </div>
 
-                  {/* Slide background: theme default / image / video full-bleed */}
-                  <div>
-                    <div className="mb-1 text-[10px] font-semibold text-neutral-400">Slide background</div>
-                    <div className="mb-1.5 flex gap-0.5 rounded-md border border-neutral-800 bg-neutral-900 p-0.5">
-                      {([
-                        ["none", "None"],
-                        ["image", "Image"],
-                        ["video", "Video"],
-                      ] as const).map(([bk, lab]) => {
-                        const active =
-                          bk === "none"
-                            ? !customSlides[safePreviewIdx].mediaKind &&
-                              !customSlides[safePreviewIdx].mediaSrc
-                            : customSlides[safePreviewIdx].mediaKind === bk;
-                        return (
-                          <button
-                            key={bk}
-                            type="button"
-                            onClick={() => {
-                              setCustomSlides((prev) =>
-                                prev.map((sl, idx) =>
-                                  idx === safePreviewIdx
-                                    ? bk === "none"
-                                      ? { ...sl, mediaSrc: undefined, mediaKind: undefined, mediaRelativePath: undefined }
-                                      : { ...sl, mediaKind: bk, mediaSrc: bk === (sl.mediaKind ?? "") ? sl.mediaSrc : undefined, mediaRelativePath: bk === (sl.mediaKind ?? "") ? sl.mediaRelativePath : undefined }
-                                    : sl
-                                )
-                              );
-                            }}
-                            className={`flex-1 rounded px-1.5 py-1 text-[10px] font-bold ${
-                              active ? "bg-blue-600 text-white" : "text-neutral-400 hover:text-white"
-                            }`}
-                          >
-                            {lab}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {customSlides[safePreviewIdx].mediaKind === "image" ||
-                    customSlides[safePreviewIdx].mediaKind === "video" ? (
-                      <div className="space-y-1.5">
-                        <select
-                          value={
-                            media.find(
-                              (m) =>
-                                ((customSlides[safePreviewIdx].mediaKind ?? "image") === "image" ? m.kind === "image" : m.kind === "video") &&
-                                resolveMediaAssetUrl(m, libraryPath) === customSlides[safePreviewIdx].mediaSrc
-                            )?.id ?? ""
-                          }
-                          onChange={(e) => {
-                            const asset = media.find((m) => m.id === e.target.value);
-                            if (!asset) return;
-                            setCustomSlides((prev) =>
-                              prev.map((sl, idx) =>
-                                idx === safePreviewIdx
-                                  ? {
-                                      ...sl,
-                                      mediaSrc: resolveMediaAssetUrl(asset, libraryPath),
-                                      mediaRelativePath: asset.relativePath,
-                                      mediaKind: asset.kind === "video" ? "video" : "image",
-                                    }
-                                  : sl
-                              )
-                            );
-                          }}
-                          className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-xs text-white"
-                        >
-                          <option value="">Choose from media library…</option>
-                          {media
-                            .filter((m) =>
-                              (customSlides[safePreviewIdx].mediaKind ?? "image") === "image" ? m.kind === "image" : m.kind === "video"
-                            )
-                            .map((m) => (
-                              <option key={m.id} value={m.id}>
-                                {m.name}
-                              </option>
-                            ))}
-                        </select>
-                        <input
-                          value={customSlides[safePreviewIdx].mediaSrc ?? ""}
-                          onChange={(e) =>
-                            setCustomSlides((prev) =>
-                              prev.map((sl, idx) =>
-                                idx === safePreviewIdx ? { ...sl, mediaSrc: e.target.value, mediaRelativePath: undefined } : sl
-                              )
-                            )
-                          }
-                          placeholder="…or paste an image / video path"
-                          className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-xs text-white"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setCustomSlides((prev) =>
-                              prev.map((sl, idx) =>
-                                idx === safePreviewIdx
-                                  ? { ...sl, mediaSrc: undefined, mediaKind: undefined, mediaRelativePath: undefined }
-                                  : sl
-                              )
-                            )
-                          }
-                          className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1 text-[10px] font-semibold text-neutral-300 hover:text-red-400"
-                        >
-                          Remove background (use theme)
-                        </button>
+                  <div className="space-y-4 p-3">
+                    {/* Slide background */}
+                    <section className="space-y-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+                        Slide background
                       </div>
-                    ) : null}
-                    {!customSlides[safePreviewIdx].mediaSrc && (
-                      <p className="text-[10px] text-neutral-500">Follows the theme background.</p>
-                    )}
-                  </div>
+                      <div className="flex gap-0.5 rounded-lg border border-neutral-700/70 bg-neutral-950 p-0.5">
+                        {([
+                          ["none", "None"],
+                          ["image", "Image"],
+                          ["video", "Video"],
+                        ] as const).map(([bk, lab]) => {
+                          const active =
+                            bk === "none"
+                              ? !editorSlide.mediaKind && !editorSlide.mediaSrc
+                              : editorSlide.mediaKind === bk;
+                          return (
+                            <button
+                              key={bk}
+                              type="button"
+                              onClick={() => {
+                                setCustomSlides((prev) =>
+                                  prev.map((sl, idx) =>
+                                    idx === safePreviewIdx
+                                      ? bk === "none"
+                                        ? { ...sl, mediaSrc: undefined, mediaKind: undefined, mediaRelativePath: undefined }
+                                        : {
+                                            ...sl,
+                                            mediaKind: bk,
+                                            mediaSrc: bk === (sl.mediaKind ?? "") ? sl.mediaSrc : undefined,
+                                            mediaRelativePath: bk === (sl.mediaKind ?? "") ? sl.mediaRelativePath : undefined,
+                                          }
+                                      : sl
+                                  )
+                                );
+                              }}
+                              className={`flex-1 rounded-md px-2 py-1.5 text-[11px] font-semibold transition ${
+                                active
+                                  ? "bg-blue-600 text-white shadow-sm"
+                                  : "text-neutral-400 hover:bg-neutral-800 hover:text-white"
+                              }`}
+                            >
+                              {lab}
+                            </button>
+                          );
+                        })}
+                      </div>
 
-                  {/* Object media: PowerPoint-style image/video beside the text */}
-                  <div className="border-t border-neutral-800 pt-2">
-                    <div className="mb-1 text-[10px] font-semibold text-neutral-400">Insert media beside text</div>
-                    <div className="mb-1.5 flex gap-0.5 rounded-md border border-neutral-800 bg-neutral-900 p-0.5">
-                      {([
-                        ["image", "Image"],
-                        ["video", "Video"],
-                      ] as const).map(([bk, lab]) => {
-                        const active =
-                          customSlides[safePreviewIdx].objectMediaKind === bk;
-                        return (
-                          <button
-                            key={bk}
-                            type="button"
-                            onClick={() => {
+                      {bgKindActive && editorSlide ? (
+                        <div className="space-y-2">
+                          <select
+                            value={bgFromLibrary?.id ?? ""}
+                            onChange={(e) => {
+                              const asset = media.find((m) => m.id === e.target.value);
+                              if (!asset) return;
                               setCustomSlides((prev) =>
                                 prev.map((sl, idx) =>
                                   idx === safePreviewIdx
                                     ? {
                                         ...sl,
-                                        objectMediaKind: bk,
-                                        objectMediaSrc:
-                                          (sl.objectMediaKind ?? "image") === bk ? sl.objectMediaSrc : undefined,
-                                        objectMediaRelativePath:
-                                          (sl.objectMediaKind ?? "image") === bk ? sl.objectMediaRelativePath : undefined,
-                                        objectMediaSide: sl.objectMediaSide ?? "right",
+                                        mediaSrc: resolveMediaAssetUrl(asset, libraryPath),
+                                        mediaRelativePath: asset.relativePath,
+                                        mediaKind: asset.kind === "video" ? "video" : "image",
                                       }
                                     : sl
                                 )
                               );
                             }}
-                            className={`flex-1 rounded px-1.5 py-1 text-[10px] font-bold ${
-                              active ? "bg-blue-600 text-white" : "text-neutral-400 hover:text-white"
-                            }`}
+                            className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-2 text-xs text-white outline-none transition focus:border-blue-500"
                           >
-                            {lab}
+                            <option value="">Choose from media library…</option>
+                            {media
+                              .filter((m) =>
+                                (editorSlide.mediaKind ?? "image") === "image" ? m.kind === "image" : m.kind === "video"
+                              )
+                              .map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.name}
+                                </option>
+                              ))}
+                          </select>
+
+                          {bgThumbAssets.length > 0 && (
+                            <div className="flex gap-1.5 overflow-x-auto pb-1">
+                              {bgThumbAssets.map((img) => {
+                                const url = resolveMediaAssetUrl(img, libraryPath);
+                                const thumb = resolveMediaThumbUrl(img, libraryPath) ?? url;
+                                return (
+                                  <button
+                                    key={img.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setCustomSlides((prev) =>
+                                        prev.map((sl, idx) =>
+                                          idx === safePreviewIdx
+                                            ? {
+                                                ...sl,
+                                                mediaSrc: url,
+                                                mediaRelativePath: img.relativePath,
+                                                mediaKind: img.kind === "video" ? "video" : "image",
+                                              }
+                                            : sl
+                                        )
+                                      )
+                                    }
+                                    className={`h-10 w-16 shrink-0 overflow-hidden rounded-md border transition ${
+                                      editorSlide.mediaSrc === url
+                                        ? "border-blue-500 ring-1 ring-blue-500"
+                                        : "border-neutral-700 hover:border-neutral-500"
+                                    }`}
+                                    title={img.name}
+                                  >
+                                    <img src={thumb} alt={img.name} className="h-full w-full object-cover" />
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setBgPathOpen((v) => !v)}
+                            className="text-[10px] font-semibold text-blue-400 transition hover:text-blue-300"
+                          >
+                            {bgPathOpen ? "Hide custom path" : "Use a custom path or URL instead"}
                           </button>
-                        );
-                      })}
-                    </div>
-                    {customSlides[safePreviewIdx].objectMediaKind === "image" ||
-                    customSlides[safePreviewIdx].objectMediaKind === "video" ? (
-                      <div className="space-y-1.5">
-                        <div className="flex gap-0.5 rounded-md border border-neutral-800 bg-neutral-900 p-0.5">
-                          {([
-                            ["left", "Text right"],
-                            ["right", "Text left"],
-                          ] as const).map(([side, lab]) => (
-                            <button
-                              key={side}
-                              type="button"
-                              onClick={() =>
+                          {bgPathOpen && (
+                            <input
+                              value={bgFromLibrary ? "" : (editorSlide.mediaSrc ?? "")}
+                              onChange={(e) =>
                                 setCustomSlides((prev) =>
                                   prev.map((sl, idx) =>
-                                    idx === safePreviewIdx ? { ...sl, objectMediaSide: side } : sl
+                                    idx === safePreviewIdx
+                                      ? { ...sl, mediaSrc: e.target.value, mediaRelativePath: undefined }
+                                      : sl
                                   )
                                 )
                               }
-                              className={`flex-1 rounded px-1.5 py-1 text-[10px] font-bold ${
-                                (customSlides[safePreviewIdx].objectMediaSide ?? "right") === side
-                                  ? "bg-blue-600 text-white"
-                                  : "text-neutral-400 hover:text-white"
+                              placeholder="Paste an image / video path or URL"
+                              className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-2 text-xs text-white outline-none transition focus:border-blue-500"
+                            />
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] leading-relaxed text-neutral-500">
+                          No override yet. This slide follows the theme background.
+                        </p>
+                      )}
+                    </section>
+
+                    {/* Media beside text */}
+                    <section className="space-y-2 border-t border-neutral-800 pt-3">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+                        Media beside text
+                      </div>
+                      <div className="flex gap-0.5 rounded-lg border border-neutral-700/70 bg-neutral-950 p-0.5">
+                        {([
+                          ["none", "None"],
+                          ["image", "Image"],
+                          ["video", "Video"],
+                        ] as const).map(([bk, lab]) => {
+                          const active =
+                            bk === "none"
+                              ? !editorSlide.objectMediaKind && !editorSlide.objectMediaSrc
+                              : editorSlide.objectMediaKind === bk;
+                          return (
+                            <button
+                              key={bk}
+                              type="button"
+                              onClick={() => {
+                                setCustomSlides((prev) =>
+                                  prev.map((sl, idx) =>
+                                    idx === safePreviewIdx
+                                      ? bk === "none"
+                                        ? {
+                                            ...sl,
+                                            objectMediaSrc: undefined,
+                                            objectMediaKind: undefined,
+                                            objectMediaRelativePath: undefined,
+                                            objectMediaSide: undefined,
+                                          }
+                                        : {
+                                            ...sl,
+                                            objectMediaKind: bk,
+                                            objectMediaSrc:
+                                              (sl.objectMediaKind ?? "image") === bk ? sl.objectMediaSrc : undefined,
+                                            objectMediaRelativePath:
+                                              (sl.objectMediaKind ?? "image") === bk
+                                                ? sl.objectMediaRelativePath
+                                                : undefined,
+                                            objectMediaSide: sl.objectMediaSide ?? "right",
+                                          }
+                                      : sl
+                                  )
+                                );
+                              }}
+                              className={`flex-1 rounded-md px-2 py-1.5 text-[11px] font-semibold transition ${
+                                active
+                                  ? "bg-blue-600 text-white shadow-sm"
+                                  : "text-neutral-400 hover:bg-neutral-800 hover:text-white"
                               }`}
                             >
                               {lab}
                             </button>
-                          ))}
-                        </div>
-                        <select
-                          value={
-                            media.find(
-                              (m) =>
-                                ((customSlides[safePreviewIdx].objectMediaKind ?? "image") === "image" ? m.kind === "image" : m.kind === "video") &&
-                                resolveMediaAssetUrl(m, libraryPath) === customSlides[safePreviewIdx].objectMediaSrc
-                            )?.id ?? ""
-                          }
-                          onChange={(e) => {
-                            const asset = media.find((m) => m.id === e.target.value);
-                            if (!asset) return;
-                            setCustomSlides((prev) =>
-                              prev.map((sl, idx) =>
-                                idx === safePreviewIdx
-                                  ? {
-                                      ...sl,
-                                      objectMediaSrc: resolveMediaAssetUrl(asset, libraryPath),
-                                      objectMediaRelativePath: asset.relativePath,
-                                      objectMediaKind: asset.kind === "video" ? "video" : "image",
-                                    }
-                                  : sl
-                              )
-                            );
-                          }}
-                          className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-xs text-white"
-                        >
-                          <option value="">Choose from media library…</option>
-                          {media
-                            .filter((m) =>
-                              (customSlides[safePreviewIdx].objectMediaKind ?? "image") === "image" ? m.kind === "image" : m.kind === "video"
-                            )
-                            .map((m) => (
-                              <option key={m.id} value={m.id}>
-                                {m.name}
-                              </option>
-                            ))}
-                        </select>
-                        <input
-                          value={customSlides[safePreviewIdx].objectMediaSrc ?? ""}
-                          onChange={(e) =>
-                            setCustomSlides((prev) =>
-                              prev.map((sl, idx) =>
-                                idx === safePreviewIdx ? { ...sl, objectMediaSrc: e.target.value, objectMediaRelativePath: undefined } : sl
-                              )
-                            )
-                          }
-                          placeholder="…or paste an image / video path"
-                          className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-xs text-white"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setCustomSlides((prev) =>
-                              prev.map((sl, idx) =>
-                                idx === safePreviewIdx
-                                  ? { ...sl, objectMediaSrc: undefined, objectMediaKind: undefined, objectMediaRelativePath: undefined, objectMediaSide: undefined }
-                                  : sl
-                              )
-                            )
-                          }
-                          className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1 text-[10px] font-semibold text-neutral-300 hover:text-red-400"
-                        >
-                          Remove inserted media
-                        </button>
+                          );
+                        })}
                       </div>
-                    ) : null}
-                    {!customSlides[safePreviewIdx].objectMediaSrc && (
-                      <p className="text-[10px] text-neutral-500">
-                        Pick Image or Video above, then choose a file. Text wraps beside it.
-                      </p>
-                    )}
+
+                      {objKindActive && editorSlide ? (
+                        <div className="space-y-2">
+                          <div className="flex items-center gap-2">
+                            <span className="w-14 shrink-0 text-[10px] font-semibold text-neutral-500">Position</span>
+                            <div className="flex flex-1 gap-0.5 rounded-lg border border-neutral-700/70 bg-neutral-950 p-0.5">
+                              {([
+                                ["left", "Media left"],
+                                ["right", "Media right"],
+                              ] as const).map(([side, lab]) => (
+                                <button
+                                  key={side}
+                                  type="button"
+                                  onClick={() =>
+                                    setCustomSlides((prev) =>
+                                      prev.map((sl, idx) =>
+                                        idx === safePreviewIdx ? { ...sl, objectMediaSide: side } : sl
+                                      )
+                                    )
+                                  }
+                                  className={`flex-1 rounded-md px-2 py-1 text-[10px] font-semibold transition ${
+                                    (editorSlide.objectMediaSide ?? "right") === side
+                                      ? "bg-blue-600 text-white shadow-sm"
+                                      : "text-neutral-400 hover:bg-neutral-800 hover:text-white"
+                                  }`}
+                                >
+                                  {lab}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <select
+                            value={objFromLibrary?.id ?? ""}
+                            onChange={(e) => {
+                              const asset = media.find((m) => m.id === e.target.value);
+                              if (!asset) return;
+                              setCustomSlides((prev) =>
+                                prev.map((sl, idx) =>
+                                  idx === safePreviewIdx
+                                    ? {
+                                        ...sl,
+                                        objectMediaSrc: resolveMediaAssetUrl(asset, libraryPath),
+                                        objectMediaRelativePath: asset.relativePath,
+                                        objectMediaKind: asset.kind === "video" ? "video" : "image",
+                                      }
+                                    : sl
+                                )
+                              );
+                            }}
+                            className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-2 text-xs text-white outline-none transition focus:border-blue-500"
+                          >
+                            <option value="">Choose from media library…</option>
+                            {media
+                              .filter((m) =>
+                                (editorSlide.objectMediaKind ?? "image") === "image" ? m.kind === "image" : m.kind === "video"
+                              )
+                              .map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.name}
+                                </option>
+                              ))}
+                          </select>
+
+                          {objThumbAssets.length > 0 && (
+                            <div className="flex gap-1.5 overflow-x-auto pb-1">
+                              {objThumbAssets.map((img) => {
+                                const url = resolveMediaAssetUrl(img, libraryPath);
+                                const thumb = resolveMediaThumbUrl(img, libraryPath) ?? url;
+                                return (
+                                  <button
+                                    key={img.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setCustomSlides((prev) =>
+                                        prev.map((sl, idx) =>
+                                          idx === safePreviewIdx
+                                            ? {
+                                                ...sl,
+                                                objectMediaSrc: url,
+                                                objectMediaRelativePath: img.relativePath,
+                                                objectMediaKind: img.kind === "video" ? "video" : "image",
+                                              }
+                                            : sl
+                                        )
+                                      )
+                                    }
+                                    className={`h-10 w-16 shrink-0 overflow-hidden rounded-md border transition ${
+                                      editorSlide.objectMediaSrc === url
+                                        ? "border-blue-500 ring-1 ring-blue-500"
+                                        : "border-neutral-700 hover:border-neutral-500"
+                                    }`}
+                                    title={img.name}
+                                  >
+                                    <img src={thumb} alt={img.name} className="h-full w-full object-cover" />
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setObjPathOpen((v) => !v)}
+                            className="text-[10px] font-semibold text-blue-400 transition hover:text-blue-300"
+                          >
+                            {objPathOpen ? "Hide custom path" : "Use a custom path or URL instead"}
+                          </button>
+                          {objPathOpen && (
+                            <input
+                              value={objFromLibrary ? "" : (editorSlide.objectMediaSrc ?? "")}
+                              onChange={(e) =>
+                                setCustomSlides((prev) =>
+                                  prev.map((sl, idx) =>
+                                    idx === safePreviewIdx
+                                      ? { ...sl, objectMediaSrc: e.target.value, objectMediaRelativePath: undefined }
+                                      : sl
+                                  )
+                                )
+                              }
+                              placeholder="Paste an image / video path or URL"
+                              className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-2 text-xs text-white outline-none transition focus:border-blue-500"
+                            />
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] leading-relaxed text-neutral-500">
+                          Optional. The media sits beside the text and the text wraps around it.
+                        </p>
+                      )}
+                    </section>
                   </div>
                 </div>
               )}

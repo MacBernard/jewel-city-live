@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.32 · + Dec 12 Media & Background Panel Under Preview, None-State & Object-Media Preview Fixes)
+# Jewel City Presenter — Product Requirements Document (v1.33 · + Dec 12 Media & Background Panel Redesign + Preview Anti-Squash)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -429,6 +429,19 @@ Requested by Benedict (screenshot of booth PC: "www.bible.com refused to connect
 - Web tab already carried the non-YouTube warning; guidance stands: use direct links or YouTube links for reliable live projection.
 
 **Verification:** 161/161 vitest tests, tsc clean, vite build green; puppeteer E2E on the preview build: right-click menu renders, layout editor opens and saves {fit:"cover",posX:50,posY:50} to the asset, logo override writes jcl_v1_logo_override, menu then offers "Reset logo to built-in diamond".
+
+### 13.19 B46 — Media & Background Panel Redesign + Preview Anti-Squash (Dec 12, 2026)
+
+Benedict's field feedback on B45: the panel worked but looked unprofessional, the control order was poor, and setting a background image squashed the live preview.
+
+**1. Panel redesigned** (both New and Edit flows, still under the live preview in the right column):
+- Proper card with a header bar: "Media & Background" title plus a `Slide N` chip naming the slide being edited; sections separated by a rule.
+- **Slide background**: full-width segmented control `None / Image / Video` (taller 11px semibold buttons, blue active state with shadow). When None: a hint line "No override yet. This slide follows the theme background." When Image/Video: media-library select, a 12-asset thumbnail quick-pick strip (same pattern as the theme editor), and the custom path field now lives behind a "Use a custom path or URL instead" toggle link — it is hidden by default and, when a library asset is chosen, stays empty instead of dumping the resolved `asset.localhost` URL into the box. The old "Remove background (use theme)" button is gone: the None chip is the removal.
+- **Media beside text**: same segmented control now leads with `None` (clearing object media), so the old "Remove inserted media" button is gone too. Position control relabelled to `Media left / Media right` (previously the confusing "Text right / Text left"), labelled "Position", on one row; then the same library select + thumbnail strip + custom-path toggle.
+
+**2. Preview anti-squash**: the live-preview wrapper in the right column gained `shrink-0`. Previously the column is a flex container, and when the panel below grew (background picked → more controls), flex shrank the preview canvas below its 16:9 height. Verified: the canvas now holds 390×219 (16:9) both before and after a background image is applied.
+
+E2E verified (puppeteer, dev server): panel under preview, background Image from library applied, preview aspect stays 1.778 with and without background, custom-path hidden by default and empty when a library asset is chosen, Position toggle visible, object media renders in the preview (background cover layer + contained object image). 161/161 vitest tests, production build green.
 
 ### 13.18 B45 — Media & Background Panel Under the Preview + Preview Fixes (Dec 12, 2026)
 
