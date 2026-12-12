@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.34 · + Dec 12 Presentation Editor Layout Balance + Scroll Containment)
+# Jewel City Presenter — Product Requirements Document (v1.35 · + Dec 12 Right-Column Shrink Clamp: Media & Background Body Restored)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -429,6 +429,16 @@ Requested by Benedict (screenshot of booth PC: "www.bible.com refused to connect
 - Web tab already carried the non-YouTube warning; guidance stands: use direct links or YouTube links for reliable live projection.
 
 **Verification:** 161/161 vitest tests, tsc clean, vite build green; puppeteer E2E on the preview build: right-click menu renders, layout editor opens and saves {fit:"cover",posX:50,posY:50} to the asset, logo override writes jcl_v1_logo_override, menu then offers "Reset logo to built-in diamond".
+
+### 13.21 B48 — Right-Column Shrink Clamp: Media & Background Panel Body Restored (Dec 12, 2026)
+
+Benedict's field report on B47, with an Operator Deck screenshot from the booth PC (a two-slide presentation): the Media & Background panel header bar rendered, but its entire body (Slide background / Media beside text) was gone — "still a problem with the right column, especially the media and background".
+
+**Root cause:** B47's `min-h-0` made the right column a bounded, scrollable flex column, but its direct children still carried the default `flex-shrink: 1`. In the real booth window the titlebar makes the viewport ~30px shorter than the test browser's 768px, so the column's content overflowed and flex **shrank the children to fit instead of scrolling**. The Media & Background card has `overflow-hidden`, so its automatic minimum size is 0 and it collapsed to ~12px: header only, 220px of panel body clipped out of view, and no scrollbar anywhere to find it. The B47 verification ran at 768px without a titlebar, where the content fit and the shrink path never executed — the bug survived the E2E.
+
+**Fix:** `shrink-0` on every direct child of the right column (header row, preview wrapper, preview caption, the Media & Background card, and the Slides in this Item strip). The column now scrolls instead of squeezing its cards.
+
+E2E verified at 1366×736 with two slides (reproducing Benedict's screenshot): the panel card holds its full 255px (header 33.5px + body 220px), the column's scrollHeight is 801 vs clientHeight 559, and the scrolled view shows the complete panel (both segmented sections, hints) plus the thumbnail strip (b48_panel.png). 161/161 vitest tests, production build green.
 
 ### 13.20 B47 — Presentation Editor Layout Balance + Scroll Containment (Dec 12, 2026)
 

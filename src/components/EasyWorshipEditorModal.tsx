@@ -2507,7 +2507,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
 
             {/* RIGHT COLUMN: LIVE WYSIWYG SLIDE PREVIEW */}
             <div className="lg:col-span-5 flex flex-col bg-neutral-950 p-4 gap-3 min-h-0 overflow-y-auto">
-              <div className="flex items-center justify-between">
+              <div className="flex shrink-0 items-center justify-between">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-blue-300">
                   Live WYSIWYG Preview
                 </span>
@@ -2522,7 +2522,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                 <SlideCanvas slide={currentPreviewSlide} mode="live" scale="monitor" />
               </div>
 
-              <div className="text-[11px] text-neutral-400">
+              <div className="shrink-0 text-[11px] text-neutral-400">
                 Exact projection preview — reflects theme, font, colour, alignment, rich text, and
                 background overrides in real time.
               </div>
@@ -2530,7 +2530,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
               {/* B46: per-slide media & background panel, redesigned under the live preview */}
               {(effectiveMode === "slide" || effectiveMode === "presentation") &&
                 editorSlide && (
-                <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/40">
+                <div className="shrink-0 overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/40">
                   <div className="flex items-center justify-between border-b border-neutral-800 bg-neutral-900/60 px-3 py-2">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-300">
                       Media &amp; Background
@@ -2882,7 +2882,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
 
               {/* Thumbnail Strip when multiple slides exist */}
               {previewSlides.length > 1 && (
-                <div className="space-y-1.5">
+                <div className="shrink-0 space-y-1.5">
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
                     Slides in this Item ({previewSlides.length})
                   </div>
