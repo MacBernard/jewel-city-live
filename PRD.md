@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.31 · + Dec 12 Media Layout, Custom Logo & Web Embed Fallback)
+# Jewel City Presenter — Product Requirements Document (v1.32 · + Dec 12 Media & Background Panel Under Preview, None-State & Object-Media Preview Fixes)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -429,4 +429,15 @@ Requested by Benedict (screenshot of booth PC: "www.bible.com refused to connect
 - Web tab already carried the non-YouTube warning; guidance stands: use direct links or YouTube links for reliable live projection.
 
 **Verification:** 161/161 vitest tests, tsc clean, vite build green; puppeteer E2E on the preview build: right-click menu renders, layout editor opens and saves {fit:"cover",posX:50,posY:50} to the asset, logo override writes jcl_v1_logo_override, menu then offers "Reset logo to built-in diamond".
+
+### 13.18 B45 — Media & Background Panel Under the Preview + Preview Fixes (Dec 12, 2026)
+
+Requested by Benedict after field use of B43 (screenshots): the per-slide panel felt "chunked" squeezed into the left column, the None chip stayed highlighted when a Video/Image background was chosen, and an inserted object image showed nothing in the preview.
+
+- **Panel moved under the live preview** — the Media & Background panel (controls unchanged: background None/Image/Video, library picker + path + remove; object media Image/Video, side control, picker, remove) now renders in the right column directly beneath the LIVE WYSIWYG preview, in both New and Edit presentation flows. The left column keeps only slide text fields.
+- **None-state fix** — the active check for None is now `!mediaKind && !mediaSrc`, so once an Image or Video background is chosen the None chip de-highlights; it highlights again only when the background is removed.
+- **Object media visible in preview (root cause fix)** — the editor's draft ScheduleItem mapping dropped `objectMediaSrc/RelativePath/Kind/Side`, so the 1:1 WYSIWYG preview never received them and inserted media rendered nowhere. The draft now carries all object-media fields; the save path already did.
+- **Open crash guard** — on first open of New Presentation the slide list initializes after first render, and the moved panel read `customSlides[safePreviewIdx]` unguarded; the panel now renders only once the current slide exists (error boundary was catching the render).
+
+Verification: 161/161 vitest tests; vite build green; puppeteer E2E (verify_b45.js): editor opens without error, panel header found under the right-column preview (`lg:col-span-5`), after selecting Video background the None chip is inactive, choosing the library image for object media renders it in the preview column (b45_editor.png).
 

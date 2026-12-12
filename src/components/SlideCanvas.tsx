@@ -312,9 +312,9 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 allowFullScreen
                 className="absolute inset-0 h-full w-full border-0 bg-black"
               />
-              {scale === "fullscreen" && (
+              {embed.kind === "iframe" && scale !== "thumbnail" && (
                 <div
-                  className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-black/60 px-3 py-1.5 opacity-60 transition-opacity hover:opacity-100"
+                  className="absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-black/70 px-3 py-1.5 opacity-60 transition-opacity hover:opacity-100"
                   title="Some sites (Google Search, bible.com, Facebook...) refuse to open inside presentation apps. If this page is blank or says 'refused to connect', open it in your browser instead."
                 >
                   <span className="text-[11px] text-neutral-300">
