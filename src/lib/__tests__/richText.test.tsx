@@ -75,3 +75,44 @@ describe("htmlToMarkup round trip", () => {
     expect(htmlToMarkup(mount("one<br>two"))).toBe("one\ntwo");
   });
 });
+
+describe("legacy uppercase markup from pre-B41 decks", () => {
+  const LEGACY = "[SIZE=1.25][SIZE=0.8]OFFERING[/SIZE][/SIZE]";
+
+  it("renderRichSlideText renders no literal tokens for uppercase nested markup", () => {
+    const nodes = renderRichSlideText(LEGACY);
+    const text = JSON.stringify(nodes);
+    expect(text).not.toContain("SIZE=");
+    expect(text).not.toContain("[/SIZE]");
+  });
+
+  it("markupToHtml renders uppercase nested markup as one clean span", () => {
+    const html = markupToHtml(LEGACY);
+    expect(html).toContain("OFFERING");
+    expect(html).not.toContain("SIZE=");
+    expect(html).not.toContain("[/SIZE]");
+  });
+
+  it("markupToHtml handles uppercase colour tokens", () => {
+    const html = markupToHtml("[COLOR=#FF0000]word[/COLOR]");
+    expect(html).toContain('color:#FF0000');
+    expect(html).not.toContain("COLOR=");
+  });
+
+  it("stripRichMarkup strips uppercase tokens", () => {
+    expect(stripRichMarkup(LEGACY)).toBe("OFFERING");
+  });
+
+  it("round-trips legacy markup through the editor without residue", () => {
+    const html = markupToHtml(LEGACY);
+    const back = htmlToMarkup(mount(html));
+    expect(stripRichMarkup(back)).toBe("OFFERING");
+    expect(back).not.toContain("[/SIZE][/SIZE]");
+  });
+
+  it("drops a stray closer with no opener", () => {
+    expect(stripRichMarkup("done[/SIZE]")).toBe("done");
+    const html = markupToHtml("hello [/COLOR] world");
+    expect(html).not.toContain("[/COLOR]");
+  });
+});

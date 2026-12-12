@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.28 · + Dec 11 WYSIWYG Rich Text Editor)
+# Jewel City Presenter — Product Requirements Document (v1.29 · + Dec 12 Legacy Markup Compatibility)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -374,3 +374,19 @@ Implemented as the EasyWorship-style **inherit-unless-overridden** model:
 - **Serialization stays compatible:** the editor stores the same markup the projector already rendered ([color=], [size=], [bg=], **, __), so existing decks, live output, thumbnails and printouts are unchanged. SlideCanvas renders formatted headings at all three heading sites; deck titles, list labels and thumbnails strip markup for plain contexts.
 - **Tests:** 155 passed (146 existing + 9 new round-trip/highlight tests in `src/lib/__tests__/richText.test.tsx`; jsdom dev dependency added).
 
+
+### 13.15 B42 — Legacy Markup Compatibility (Dec 12, 2026)
+**Rule (Benedict): a deck saved by any earlier version must project correctly, codes never visible.**
+
+Found after the booth install of B41: decks saved by the pre-B41 editor store title markup in uppercase
+(e.g. `[SIZE=1.25][SIZE=0.8]OFFERING[/SIZE][/SIZE]`), and the projector preview's plain-text fast path only
+recognised lowercase tokens, so the preview printed the raw codes while the editor showed clean text.
+
+Shipped (src/lib/richText.tsx, src/lib/slideAutoFit.ts):
+- `normalizeRichMarkup`: collapses adjacent same-kind nested tags (innermost wins) and doubled closers,
+  case-insensitively, at the entry of `renderRichSlideText` and `markupToHtml`.
+- Fast path and `hasRichMarkup` (auto-fit measurer) are now case-insensitive.
+- `scrubStrayTokens` strips unmatched opener/closer fragments from plain text segments, so malformed
+  legacy markup can never render literally in the preview or editor.
+- No deck needs re-saving: old uppercase markup projects clean immediately.
+- 6 new tests (uppercase nested, uppercase colour, stray closer, round-trip); 161 tests pass; build green.

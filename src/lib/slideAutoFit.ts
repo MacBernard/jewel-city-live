@@ -171,13 +171,7 @@ export function attachVerseNumbers(text: string): string {
 }
 
 function hasRichMarkup(text: string): boolean {
-  return (
-    text.includes("**") ||
-    text.includes("__") ||
-    text.includes("[color=") ||
-    text.includes("[size=") ||
-    text.includes("[bg=")
-  );
+  return /\*\*|__|\[(?:color|size|bg)=/i.test(text);
 }
 
 /**

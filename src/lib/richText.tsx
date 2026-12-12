@@ -42,6 +42,36 @@ export function stripRichMarkup(text: string): string {
 }
 
 /**
+ * Normalizes legacy markup written by older editors: collapses adjacent
+ * same-kind nested tags (keeping the innermost value) and doubled closers, so
+ * input like "[SIZE=1.25][SIZE=0.8]X[/SIZE][/SIZE]" parses as one clean pair.
+ * Case-insensitive: decks saved before B41 store tokens in any case.
+ */
+export function normalizeRichMarkup(input: string): string {
+  let out = input;
+  for (;;) {
+    const next = out
+      .replace(/\[size=([0-9.]+)\]\s*\[size=([0-9.]+)\]/gi, "[size=$2]")
+      .replace(/\[color=([^\]]+)\]\s*\[color=([^\]]+)\]/gi, "[color=$2]")
+      .replace(/\[bg=([^\]]+)\]\s*\[bg=([^\]]+)\]/gi, "[bg=$2]")
+      .replace(/\[\/size\]\s*\[\/size\]/gi, "[/size]")
+      .replace(/\[\/color\]\s*\[\/color\]/gi, "[/color]")
+      .replace(/\[\/bg\]\s*\[\/bg\]/gi, "[/bg]");
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+/**
+ * Removes leftover markup-token fragments (unmatched openers/closers) from
+ * plain text segments, so malformed legacy markup can never render literally.
+ */
+function scrubStrayTokens(text: string): string {
+  return text.replace(/\[\/?(?:size|color|bg)[^\]]*\]/gi, "");
+}
+
+/**
  * XSS-safe recursive rich-text parser for projected slide bodies.
  * Renders **bold**, __underline__, [color=#HEX]...[/color], and [size=1.35]...[/size]
  * on selected words without ever using innerHTML.
@@ -50,15 +80,11 @@ export function renderRichSlideText(input: string, keyPrefix = "rt"): React.Reac
   if (!input) return [];
 
   // Fast path: plain text with no markup tokens
-  if (
-    !input.includes("**") &&
-    !input.includes("__") &&
-    !input.includes("[color=") &&
-    !input.includes("[size=") &&
-    !input.includes("[bg=")
-  ) {
-    return [input];
+  const normalized = normalizeRichMarkup(input);
+  if (!/\*\*|__|\[(?:color|size|bg)=/i.test(normalized)) {
+    return [normalized];
   }
+  input = normalized;
 
   const out: React.ReactNode[] = [];
   let cursor = 0;
@@ -91,12 +117,12 @@ export function renderRichSlideText(input: string, keyPrefix = "rt"): React.Reac
     }
 
     if (!earliestMatch || earliestKind === null) {
-      out.push(rest);
+      out.push(scrubStrayTokens(rest));
       break;
     }
 
     if (earliestIdx > 0) {
-      out.push(rest.slice(0, earliestIdx));
+      out.push(scrubStrayTokens(rest.slice(0, earliestIdx)));
     }
 
     const k = `${keyPrefix}-${tokenIdx++}`;
@@ -168,6 +194,7 @@ export function markupToHtml(input: string): string {
   ];
 
   const walk = (text: string): string => {
+    text = normalizeRichMarkup(text);
     if (!text) return "";
     let cursor = 0;
     let out = "";
@@ -185,10 +212,10 @@ export function markupToHtml(input: string): string {
         }
       }
       if (!earliestMatch || earliestKind === null) {
-        out += escapeHtmlText(rest).replace(/\n/g, "<br>");
+        out += escapeHtmlText(scrubStrayTokens(rest)).replace(/\n/g, "<br>");
         break;
       }
-      if (earliestIdx > 0) out += escapeHtmlText(rest.slice(0, earliestIdx)).replace(/\n/g, "<br>");
+      if (earliestIdx > 0) out += escapeHtmlText(scrubStrayTokens(rest.slice(0, earliestIdx))).replace(/\n/g, "<br>");
       const inner = walk(earliestMatch[2] ?? earliestMatch[1]);
       if (earliestKind === "color") {
         const c = earliestMatch[1].trim();
