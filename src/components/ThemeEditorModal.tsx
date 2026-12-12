@@ -36,6 +36,21 @@ interface ThemeEditorModalProps {
   onSave: (theme: ThemeConfig) => void;
 }
 
+/** B43: one grouped settings card inside the Edit Theme modal. */
+const SectionCard: React.FC<{ title: string; hint?: string; children: React.ReactNode }> = ({
+  title,
+  hint,
+  children,
+}) => (
+  <section className="space-y-2.5 rounded-xl border border-neutral-800 bg-neutral-950/70 p-3">
+    <div>
+      <h3 className="text-[11px] font-bold uppercase tracking-wider text-neutral-200">{title}</h3>
+      {hint && <p className="text-[10px] text-neutral-500">{hint}</p>}
+    </div>
+    {children}
+  </section>
+);
+
 /**
  * EasyWorship-style "Edit Theme" popup (B30): every formatting option per item
  * type with a live preview of a sample slide.
@@ -85,65 +100,99 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
   return (
     <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4" onClick={onClose}>
       <div
-        className="flex max-h-[88vh] w-full max-w-[880px] overflow-hidden rounded-xl border border-neutral-700 bg-neutral-900 shadow-2xl"
+        className="flex max-h-[88vh] w-full max-w-[1020px] overflow-hidden rounded-xl border border-neutral-700 bg-neutral-900 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Controls */}
-        <div className="min-w-0 flex-1 space-y-3 overflow-y-auto p-4 text-xs">
-          <div className="flex items-center justify-between">
+        {/* Left rail: theme identity + item type */}
+        <div className="flex w-[215px] shrink-0 flex-col gap-3 border-r border-neutral-800 bg-neutral-950 p-4">
+          <div>
             <h2 className="text-sm font-bold text-neutral-100">Edit Theme</h2>
             <button
               type="button"
               onClick={onClose}
-              className="rounded border border-neutral-800 px-2 py-1 text-[11px] text-neutral-400 hover:text-neutral-200"
+              className="mt-1 text-[11px] text-neutral-400 hover:text-neutral-200"
             >
               Close
             </button>
           </div>
 
-          <input
-            value={theme.name}
-            onChange={(e) => onChangeTheme({ ...theme, name: e.target.value })}
-            placeholder="Theme name"
-            className={inputCls}
-          />
+          <label className="flex flex-col gap-0.5">
+            <span className="text-[10px] text-neutral-400">Theme name</span>
+            <input
+              value={theme.name}
+              onChange={(e) => onChangeTheme({ ...theme, name: e.target.value })}
+              placeholder="Theme name"
+              className="w-full rounded border border-neutral-800 bg-neutral-950 px-2 py-1 text-[11px] text-neutral-200"
+            />
+          </label>
 
-          <div className="flex items-center gap-0.5 rounded-md border border-neutral-800 bg-neutral-950 p-0.5">
-            {(["scripture", "song", "slide", "announcement"] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => onChangeKind(k)}
-                className={`flex-1 rounded px-2 py-1 text-[10px] font-bold capitalize ${
-                  kind === k ? "bg-blue-600 text-white" : "text-neutral-400 hover:text-white"
-                }`}
-              >
-                {k}
-              </button>
-            ))}
+          <div className="space-y-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+              Styles for
+            </span>
+            {(["scripture", "song", "slide", "announcement"] as const).map((k) => {
+              const desc: Record<ThemeEditorKind, string> = {
+                scripture: "Bible & scripture readings",
+                song: "Worship song lyrics",
+                slide: "Presentations & custom slides",
+                announcement: "Announcement loops",
+              };
+              const active = kind === k;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => onChangeKind(k)}
+                  className={`block w-full rounded-lg border px-2.5 py-2 text-left transition ${
+                    active
+                      ? "border-blue-500 bg-blue-600/20"
+                      : "border-neutral-800 bg-neutral-900 hover:border-neutral-600"
+                  }`}
+                >
+                  <div className={`text-[11px] font-bold capitalize ${active ? "text-white" : "text-neutral-300"}`}>
+                    {k}
+                  </div>
+                  <div className="text-[10px] text-neutral-500">{desc[k]}</div>
+                </button>
+              );
+            })}
           </div>
 
-          <div className="flex items-center gap-0.5 rounded-md border border-neutral-800 bg-neutral-950 p-0.5">
-            {([
-              ["solid", "Solid"],
-              ["gradient", "Gradient"],
-              ["image", "Image"],
-              ["video", "Video"],
-            ] as const).map(([bk, bkLabel]) => (
-              <button
-                key={bk}
-                type="button"
-                onClick={() => updateBackground({ kind: bk })}
-                className={`flex-1 rounded px-2 py-1 text-[10px] font-bold ${
-                  bg.kind === bk
-                    ? "bg-blue-600 text-white"
-                    : "text-neutral-400 hover:text-white"
-                }`}
-              >
-                {bkLabel}
-              </button>
-            ))}
-          </div>
+          <p className="mt-auto rounded-lg border border-neutral-800 bg-neutral-900/60 p-2 text-[10px] leading-relaxed text-neutral-500">
+            The background is shared by every item type in this theme. Text, layout, footer and
+            transition settings apply only to the selected item type.
+          </p>
+        </div>
+
+        {/* Middle: grouped settings */}
+        <div className="min-w-0 flex-1 space-y-3 overflow-y-auto p-4 text-xs">
+            <SectionCard title="Background" hint="Shared by every item type in this theme">
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {([
+                  ["solid", "Solid", "One flat colour"],
+                  ["gradient", "Gradient", "Two colours, angled"],
+                  ["image", "Image", "Picture behind the text"],
+                  ["video", "Video", "Looping muted clip"],
+                ] as const).map(([bk, lab, desc]) => (
+                  <button
+                    key={bk}
+                    type="button"
+                    onClick={() => updateBackground({ kind: bk })}
+                    className={`rounded-lg border p-2 text-left transition ${
+                      bg.kind === bk
+                        ? "border-blue-500 bg-blue-600/20"
+                        : "border-neutral-800 bg-neutral-900 hover:border-neutral-600"
+                    }`}
+                  >
+                    <div className={`text-[11px] font-bold ${bg.kind === bk ? "text-white" : "text-neutral-300"}`}>
+                      {lab}
+                    </div>
+                    <div className="text-[10px] text-neutral-500">{desc}</div>
+                  </button>
+                ))}
+              </div>
+
 
           {bgIsMedia && (
             <div className="space-y-1.5 rounded-md border border-neutral-800 bg-neutral-950/60 p-2">
@@ -246,6 +295,9 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
               />
             </label>
           </div>
+            </SectionCard>
+
+            <SectionCard title="Text">
 
           <div className="grid grid-cols-2 gap-2">
             <label className="flex flex-col gap-0.5">
@@ -273,6 +325,47 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
               />
             </label>
           </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => updateRule({ fontWeight: rule.fontWeight >= 700 ? 400 : 700 })}
+              className={toggle(rule.fontWeight >= 700)}
+            >
+              Bold
+            </button>
+            <button
+              type="button"
+              onClick={() => updateRule({ italic: !rule.italic })}
+              className={toggle(Boolean(rule.italic))}
+            >
+              Italic
+            </button>
+            <button
+              type="button"
+              onClick={() => updateRule({ underline: !rule.underline })}
+              className={toggle(Boolean(rule.underline))}
+            >
+              Underline
+            </button>
+            <button
+              type="button"
+              onClick={() => updateRule({ textShadow: !rule.textShadow })}
+              className={toggle(rule.textShadow)}
+            >
+              Text Shadow
+            </button>
+            <button
+              type="button"
+              onClick={() => updateRule({ uppercaseTitle: !rule.uppercaseTitle })}
+              className={toggle(Boolean(rule.uppercaseTitle))}
+            >
+              UPPERCASE Title
+            </button>
+          </div>
+            </SectionCard>
+
+            <SectionCard title="Layout & Footer">
 
           <div className="grid grid-cols-2 gap-2">
             <label className="flex flex-col gap-0.5">
@@ -328,44 +421,6 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
                 <option value="top">Above body</option>
               </select>
             </label>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => updateRule({ fontWeight: rule.fontWeight >= 700 ? 400 : 700 })}
-              className={toggle(rule.fontWeight >= 700)}
-            >
-              Bold
-            </button>
-            <button
-              type="button"
-              onClick={() => updateRule({ italic: !rule.italic })}
-              className={toggle(Boolean(rule.italic))}
-            >
-              Italic
-            </button>
-            <button
-              type="button"
-              onClick={() => updateRule({ underline: !rule.underline })}
-              className={toggle(Boolean(rule.underline))}
-            >
-              Underline
-            </button>
-            <button
-              type="button"
-              onClick={() => updateRule({ textShadow: !rule.textShadow })}
-              className={toggle(rule.textShadow)}
-            >
-              Text Shadow
-            </button>
-            <button
-              type="button"
-              onClick={() => updateRule({ uppercaseTitle: !rule.uppercaseTitle })}
-              className={toggle(Boolean(rule.uppercaseTitle))}
-            >
-              UPPERCASE Title
-            </button>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -437,6 +492,22 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
             </label>
           </div>
 
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => updateRule({ autoFit: rule.autoFit === false })}
+              className={toggle(rule.autoFit !== false)}
+            >
+              Auto-Resize to Fit
+            </button>
+            <span className="text-[10px] leading-tight text-neutral-500">
+              On: long slides shrink to fit, short ones grow to fill. Off: fixed font size.
+            </span>
+          </div>
+            </SectionCard>
+
+            <SectionCard title="Transition">
+
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex flex-col gap-0.5">
               <span className={label}>Slide Transition</span>
@@ -466,19 +537,7 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
               />
             </label>
           </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => updateRule({ autoFit: rule.autoFit === false })}
-              className={toggle(rule.autoFit !== false)}
-            >
-              Auto-Resize to Fit
-            </button>
-            <span className="text-[10px] leading-tight text-neutral-500">
-              On: long slides shrink to fit, short ones grow to fill. Off: fixed font size.
-            </span>
-          </div>
+            </SectionCard>
 
           <div className="flex items-center justify-end gap-2 pt-1">
             <button

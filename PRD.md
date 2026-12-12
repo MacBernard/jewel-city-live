@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.29 · + Dec 12 Legacy Markup Compatibility)
+# Jewel City Presenter — Product Requirements Document (v1.30 · + Dec 12 Theme Editor Redesign & Per-Slide Media)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -390,3 +390,21 @@ Shipped (src/lib/richText.tsx, src/lib/slideAutoFit.ts):
   legacy markup can never render literally in the preview or editor.
 - No deck needs re-saving: old uppercase markup projects clean immediately.
 - 6 new tests (uppercase nested, uppercase colour, stray closer, round-trip); 161 tests pass; build green.
+
+### 13.16 B43 — Theme Editor Redesign + Per-Slide Media & Background (Dec 12, 2026)
+**Rule (Benedict): every theme function already works, but the arrangement is ordinary and unprofessional — everything is horizontal; and the presentation editor has no function to add an image or video to a slide or change the slide's background.**
+
+Shipped (src/components/ThemeEditorModal.tsx, src/components/EasyWorshipEditorModal.tsx):
+
+Theme editor redesigned into a three-pane console layout (was one flat horizontal column):
+- **Left rail** — theme name, Close, and a vertical "Styles for" item-type navigator (Scripture / Song / Slide / Announcement), each as a labelled card with a description of what it styles, replacing the horizontal tabs.
+- **Middle column** — grouped section cards instead of a flat stack: **Background** (2×2 background-kind option cards with descriptions, media picker, dim, colours), **Text** (font, size, bold/italic/underline/shadow/uppercase), **Layout & Footer** (alignment, position, title/footer placement, footer mode and text, margins, auto-fit), **Transition** (fade + duration). Every control from the old layout is preserved, handlers unchanged.
+- **Right column** — the live preview pane, unchanged.
+- The rail notes what is theme-wide (background) versus per-item-type (text, layout, footer, transition).
+
+Presentation editor (New / Edit Presentation) gained a **per-slide Media & Background panel**, as a right-hand column beside each slide's text fields:
+- **Slide background** — None (follows theme) / Image / Video segmented control; Image or Video reveals a media-library picker (filtered by kind, resolved via `resolveMediaAssetUrl` + library path, `mediaRelativePath` saved for booth-PC portability) plus a custom path field, and a "Remove background (use theme)" reset. Data model and renderer were already in place since B37 (`DeckSlide.mediaSrc`/`mediaKind`); B43 wires the editor UI to them. Text keeps PowerPoint semantics: projected over the background media.
+- **Insert media beside text** — PowerPoint-style object media (image or video) placed left or right of the text with a Side control (Text right / Text left), same library picker + custom path + remove. Uses `DeckSlide.objectMediaSrc`/`objectMediaKind`/`objectMediaSide`; SlideCanvas renders it at 40% width with the text wrapping beside it.
+- Slide chips already showed a media icon; the active slide's media is now set and cleared from one visible panel.
+
+Verification: 161 tests pass; `npm run build` green; live puppeteer check — theme editor renders the rail + section cards with the Song card selectable, presentation editor shows the panel and a pasted image path renders in the slide preview (b43_theme.png, b43_slide.png).
