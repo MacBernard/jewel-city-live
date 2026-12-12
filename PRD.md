@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.30 · + Dec 12 Theme Editor Redesign & Per-Slide Media)
+# Jewel City Presenter — Product Requirements Document (v1.31 · + Dec 12 Media Layout, Custom Logo & Web Embed Fallback)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -408,3 +408,25 @@ Presentation editor (New / Edit Presentation) gained a **per-slide Media & Backg
 - Slide chips already showed a media icon; the active slide's media is now set and cleared from one visible panel.
 
 Verification: 161 tests pass; `npm run build` green; live puppeteer check — theme editor renders the rail + section cards with the Song card selectable, presentation editor shows the panel and a pasted image path renders in the slide preview (b43_theme.png, b43_slide.png).
+
+### 13.17 B44 — Media Layout Editor, Custom Standby Logo & Web Embed Fallback (Dec 12, 2026)
+
+Requested by Benedict (screenshot of booth PC: "www.bible.com refused to connect" on a Web-tab slide).
+
+**Media layout editing (right-click any image or video in the Media tab):**
+- New context menu on media cards: "Edit layout (stretch, zoom, position)" opens MediaLayoutModal; "Set as default logo (F3 screen)" and, when active, "Reset logo to built-in diamond".
+- MediaLayout saved on the MediaAsset itself (domain.ts): fit ("contain" | "stretch" | "cover"), zoom (0.5x-3x), posX/posY focal point (0-100%). Every schedule the asset is dropped into presents it that way.
+- MediaLayoutModal shows a live 16:9 preview, Fill mode buttons (Fit / Stretch / Crop fill with plain-language hints), Zoom slider 50-300%, Horizontal/Vertical position sliders, Reset to default, Cancel, Save layout.
+- slideRenderer threads asset.layout into RenderedSlide.mediaLayout; SlideCanvas applies objectFit (stretch -> CSS fill), objectPosition and transform scale to the live image/video (feeds and documents unaffected).
+
+**Custom standby logo (F3):**
+- The built-in blue diamond artwork is untouched and remains the default; the override only swaps what the standby screen shows.
+- lib/logoOverride.ts stores the chosen media (image or looping muted video) under jcl_v1_logo_override; SlideCanvas logo mode renders it in place of the diamond mark, keeping the "JEWEL CITY PRESENTER / WORD & SPIRIT" text; reset restores the diamond.
+
+**Web links refusing to load (root cause: site-side, not a bug):**
+- Sites send X-Frame-Options/CSP frame-ancestors and refuse to be embedded in ANY app: Google Search results and www.bible.com will never load inside the Web tab; YouTube works because watch URLs are auto-converted to clean embeds.
+- SlideCanvas feed slides now show a subtle bottom strip on fullscreen embeds: "Blank or 'refused to connect'? That site blocks embedding." with an Open in browser button (opens the real URL in the operator's browser).
+- Web tab already carried the non-YouTube warning; guidance stands: use direct links or YouTube links for reliable live projection.
+
+**Verification:** 161/161 vitest tests, tsc clean, vite build green; puppeteer E2E on the preview build: right-click menu renders, layout editor opens and saves {fit:"cover",posX:50,posY:50} to the asset, logo override writes jcl_v1_logo_override, menu then offers "Reset logo to built-in diamond".
+

@@ -15,7 +15,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { DragItemPayload, MediaAsset, MediaCategory } from "../types/domain";
+import { DragItemPayload, MediaAsset, MediaCategory, MediaLayout } from "../types/domain";
 import {
   classifyMediaKind,
   CustomFoldersByCategory,
@@ -25,10 +25,13 @@ import {
   MEDIA_CATEGORY_LIST,
   MediaCategoryFilter,
   OperatorMediaFilterState,
+  resolveMediaAssetUrl,
   resolveMediaThumbUrl,
   saveCustomFolders,
   saveMediaFilterState,
 } from "../lib/mediaLibrary";
+import { clearLogoOverride, getLogoOverride, setLogoOverride } from "../lib/logoOverride";
+import { MediaLayoutModal } from "./MediaLayoutModal";
 import {
   isTauriRuntime,
   tauriMediaImportFiles,
@@ -135,6 +138,10 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
   const [filter, setFilter] = useState<OperatorMediaFilterState>(() => loadMediaFilterState());
   // B36: two-step inline delete confirmation (first click arms, second click deletes, 4s auto-reset)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  // B44: right-click menu on media cards (layout editor + set as default logo)
+  const [ctxMenu, setCtxMenu] = useState<{ asset: MediaAsset; x: number; y: number } | null>(null);
+  const [layoutAsset, setLayoutAsset] = useState<MediaAsset | null>(null);
+  const [logoAssetId, setLogoAssetId] = useState<string | null>(() => getLogoOverride()?.assetId ?? null);
   const confirmDeleteTimerRef = useRef<number | null>(null);
   const armOrConfirmDelete = (id: string, doDelete: () => void) => {
     if (confirmDeleteId === id) {
@@ -426,6 +433,37 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
       tags: Array.from(new Set(cleanTags)),
     });
     setEditingMetaId(null);
+  };
+
+  const saveLayoutEditor = (asset: MediaAsset, layout: MediaLayout | undefined) => {
+    const next = { ...asset };
+    if (layout) {
+      next.layout = layout;
+    } else {
+      delete next.layout;
+    }
+    onUpdateMediaAsset(next);
+    setLayoutAsset(null);
+  };
+
+  const handleSetLogo = (asset: MediaAsset) => {
+    if (asset.kind !== "image" && asset.kind !== "video") {
+      setNotice("Only images and videos can be set as the logo.");
+      setCtxMenu(null);
+      return;
+    }
+    const src = resolveMediaAssetUrl(asset, libraryPath);
+    setLogoOverride(asset, src);
+    setLogoAssetId(asset.id);
+    setNotice(`"${asset.name}" is now the standby logo. Press F3 (Logo) to see it.`);
+    setCtxMenu(null);
+  };
+
+  const handleClearLogo = () => {
+    clearLogoOverride();
+    setLogoAssetId(null);
+    setNotice("Logo reset to the built-in diamond.");
+    setCtxMenu(null);
   };
 
   const editingAsset = editingMetaId ? media.find((m) => m.id === editingMetaId) ?? null : null;
@@ -739,6 +777,11 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
                     draggable
                     onClick={() => onPreviewMedia(asset)}
                     onDoubleClick={() => onGoLiveMedia(asset)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setCtxMenu({ asset, x: e.clientX, y: e.clientY });
+                    }}
                     onDragStart={(e) =>
                       startLibraryDrag(e, { source: "library", kind: "media", mediaId: asset.id })
                     }
@@ -809,6 +852,68 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {layoutAsset && (
+        <MediaLayoutModal
+          asset={layoutAsset}
+          libraryPath={libraryPath}
+          onSave={(layout) => saveLayoutEditor(layoutAsset, layout)}
+          onClose={() => setLayoutAsset(null)}
+        />
+      )}
+
+      {ctxMenu && (
+        <>
+          <div
+            className="fixed inset-0 z-[90]"
+            onClick={() => setCtxMenu(null)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setCtxMenu(null);
+            }}
+          />
+          <div
+            className="fixed z-[91] min-w-[190px] overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900 py-1 shadow-2xl"
+            style={{ left: Math.min(ctxMenu.x, window.innerWidth - 210), top: Math.min(ctxMenu.y, window.innerHeight - 140) }}
+          >
+            <div className="truncate px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+              {ctxMenu.asset.name}
+            </div>
+            {ctxMenu.asset.kind === "image" || ctxMenu.asset.kind === "video" ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setLayoutAsset(ctxMenu.asset);
+                  setCtxMenu(null);
+                }}
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12px] text-neutral-200 hover:bg-neutral-800"
+              >
+                Edit layout (stretch, zoom, position)
+              </button>
+            ) : (
+              <div className="px-3 py-1.5 text-[11px] text-neutral-600">Layout editing: images and videos only</div>
+            )}
+            {ctxMenu.asset.kind === "image" || ctxMenu.asset.kind === "video" ? (
+              logoAssetId === ctxMenu.asset.id ? (
+                <button
+                  type="button"
+                  onClick={handleClearLogo}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12px] text-amber-300 hover:bg-neutral-800"
+                >
+                  Reset logo to built-in diamond
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleSetLogo(ctxMenu.asset)}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12px] text-neutral-200 hover:bg-neutral-800"
+                >
+                  Set as default logo (F3 screen)
+                </button>
+              )
+            ) : null}
+          </div>
+        </>
       )}
     </div>
   );

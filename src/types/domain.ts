@@ -52,6 +52,18 @@ export interface Song {
 
 export type MediaCategory = "image" | "video" | "audio" | "document" | "feed";
 
+/**
+ * B44: per-asset presentation layout for images and videos gone live.
+ * fit: contain (letterbox), stretch (fill, may distort), cover (crop to fill).
+ * zoom: 1 = natural, up to 3x. posX/posY: focal point as percent (0-100).
+ */
+export interface MediaLayout {
+  fit: "contain" | "stretch" | "cover";
+  zoom?: number;
+  posX?: number;
+  posY?: number;
+}
+
 export interface MediaAsset {
   id: string;
   name: string;
@@ -66,6 +78,8 @@ export interface MediaAsset {
   src: string;
   mimeType?: string;
   legacyWmv?: boolean;
+  /** B44: how this asset fills the screen when presented live. */
+  layout?: MediaLayout;
   createdAt: string;
 }
 
@@ -258,6 +272,8 @@ export interface RenderedSlide {
   objectMediaSrc?: string;
   objectMediaKind?: MediaCategory;
   objectMediaSide?: "left" | "right";
+  /** B44: presentation layout for image/video slides (fit, zoom, position). */
+  mediaLayout?: MediaLayout;
 }
 
 export interface TranscriptHistorySegment {

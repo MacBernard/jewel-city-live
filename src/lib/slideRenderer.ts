@@ -476,6 +476,7 @@ export function renderScheduleItemSlides(
         body: "",
         mediaSrc: asset ? resolveMediaAssetUrl(asset, libraryPath) : undefined,
         mediaKind: asset?.kind ?? "image",
+        mediaLayout: asset?.layout,
         mediaPosterSrc: asset ? resolveMediaThumbUrl(asset, libraryPath) ?? undefined : undefined,
         theme,
         isPresentationSlide: asset?.kind === "document",

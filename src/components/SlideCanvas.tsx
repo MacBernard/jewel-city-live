@@ -6,6 +6,7 @@ import { resolveSlideTransition } from "../lib/slideAutoFit";
 import { renderRichSlideText, stripRichMarkup } from "../lib/richText";
 import { MediaTransport } from "./MediaTransport";
 import { MediaTransportState } from "../types/domain";
+import { getLogoOverride } from "../lib/logoOverride";
 import { JewelDiamondLogo } from "./JewelDiamondLogo";
 
 interface SlideCanvasProps {
@@ -68,6 +69,19 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   };
 
   const rule = getRule();
+
+  // B44: optional media override for the standby (F3) logo screen, set by right-click > Set as default logo
+  const logoOverride = mode === "logo" ? getLogoOverride() : null;
+  // B44: media layout (fit / zoom / position) chosen by right-click > Edit layout
+  const mediaLayoutStyle = (): React.CSSProperties => {
+    const lo = slide?.mediaLayout;
+    if (!lo) return {};
+    const objectFit = lo.fit === "stretch" ? "fill" : lo.fit;
+    const style: React.CSSProperties = { objectFit, objectPosition: `${lo.posX ?? 50}% ${lo.posY ?? 50}%` };
+    if (lo.zoom && lo.zoom !== 1) style.transform = `scale(${lo.zoom})`;
+    return style;
+  };
+
 
   const backgroundStyle = (): React.CSSProperties => {
     if (mode === "black") {
@@ -241,7 +255,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               loop
               muted={scale !== "fullscreen"}
               playsInline
-              className="absolute inset-0 h-full w-full object-contain bg-black"
+              className="absolute inset-0 h-full w-full bg-black"
+              style={mediaLayoutStyle()}
             />
           );
         }
@@ -283,16 +298,38 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               </div>
             );
           }
+          // B44: many sites (Google Search, bible.com, ...) send X-Frame-Options/CSP
+          // and refuse to be embedded in ANY app; the browser shows "refused to connect".
+          // Keep the embed attempt, but give the operator an escape hatch.
           return (
-            <iframe
-              src={embed.url}
-              title={slide.label}
-              sandbox="allow-scripts allow-same-origin allow-presentation"
-              referrerPolicy="strict-origin-when-cross-origin"
-              allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-              allowFullScreen
-              className="absolute inset-0 h-full w-full border-0 bg-black"
-            />
+            <>
+              <iframe
+                src={embed.url}
+                title={slide.label}
+                sandbox="allow-scripts allow-same-origin allow-presentation"
+                referrerPolicy="strict-origin-when-cross-origin"
+                allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                allowFullScreen
+                className="absolute inset-0 h-full w-full border-0 bg-black"
+              />
+              {scale === "fullscreen" && (
+                <div
+                  className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-black/60 px-3 py-1.5 opacity-60 transition-opacity hover:opacity-100"
+                  title="Some sites (Google Search, bible.com, Facebook...) refuse to open inside presentation apps. If this page is blank or says 'refused to connect', open it in your browser instead."
+                >
+                  <span className="text-[11px] text-neutral-300">
+                    Blank or "refused to connect"? That site blocks embedding.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => embed.url && window.open(embed.url, "_blank", "noopener")}
+                    className="rounded-full bg-blue-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-blue-500"
+                  >
+                    Open in browser
+                  </button>
+                </div>
+              )}
+            </>
           );
         }
         if (slide.mediaKind === "audio") {
@@ -352,9 +389,10 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           <img
             src={slide.mediaSrc}
             alt={slide.label}
-            className={`absolute inset-0 h-full w-full object-contain ${
+            className={`absolute inset-0 h-full w-full ${
               slide.isPresentationSlide ? "" : "bg-black"
             }`}
+            style={mediaLayoutStyle()}
           />
         );
       })()}
@@ -484,15 +522,44 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       {/* Logo Screen Mode (F3) */}
       {mode === "logo" && (
         <div className="absolute inset-0 flex flex-col items-center justify-center p-[6%] text-center">
-          <div
-            className="flex items-center justify-center drop-shadow-2xl"
-            style={{
-              width: scale === "fullscreen" ? 148 : scale === "monitor" ? 52 : 28,
-              height: scale === "fullscreen" ? 148 : scale === "monitor" ? 52 : 28,
-            }}
-          >
-            <JewelDiamondLogo className="h-full w-full" />
-          </div>
+          {logoOverride ? (
+            logoOverride.kind === "video" ? (
+              <video
+                src={logoOverride.mediaSrc}
+                autoPlay
+                loop
+                muted
+                playsInline
+                className="drop-shadow-2xl"
+                style={{
+                  width: scale === "fullscreen" ? 148 : scale === "monitor" ? 52 : 28,
+                  height: scale === "fullscreen" ? 148 : scale === "monitor" ? 52 : 28,
+                  objectFit: "contain",
+                }}
+              />
+            ) : (
+              <img
+                src={logoOverride.mediaSrc}
+                alt="Standby logo"
+                className="drop-shadow-2xl"
+                style={{
+                  width: scale === "fullscreen" ? 148 : scale === "monitor" ? 52 : 28,
+                  height: scale === "fullscreen" ? 148 : scale === "monitor" ? 52 : 28,
+                  objectFit: "contain",
+                }}
+              />
+            )
+          ) : (
+            <div
+              className="flex items-center justify-center drop-shadow-2xl"
+              style={{
+                width: scale === "fullscreen" ? 148 : scale === "monitor" ? 52 : 28,
+                height: scale === "fullscreen" ? 148 : scale === "monitor" ? 52 : 28,
+              }}
+            >
+              <JewelDiamondLogo className="h-full w-full" />
+            </div>
+          )}
           <div
             className="mt-[2.5%] font-bold tracking-[0.22em] text-[#FBF7F0]"
             style={{

@@ -13,7 +13,7 @@ import {
   tauriDbUpsert,
 } from "./tauriBridge";
 
-const LS_PREFIX = "jcl_v1_";
+export const LS_PREFIX = "jcl_v1_";
 
 export const JEWEL_CITY_ROYAL_THEME: ThemeConfig = {
   id: "theme-jewel-city-royal",
