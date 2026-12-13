@@ -4589,7 +4589,10 @@ export const OperatorDeck: React.FC = () => {
         editingItem={
           editingSongMaster
             ? {
-                id: `item-${crypto.randomUUID()}`,
+                // B49 fix: a fresh random id on every OperatorDeck render refired the editor
+                // modal's init effect and wiped unsaved work (+Verse/+Chorus adds vanished).
+                // Stable id per song master instead.
+                id: `item-song-master-${editingSongMaster.id}`,
                 kind: "song" as const,
                 title: editingSongMaster.title,
                 subtitle: editingSongMaster.author || undefined,
