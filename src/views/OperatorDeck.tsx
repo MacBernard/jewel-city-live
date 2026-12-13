@@ -1070,6 +1070,48 @@ export const OperatorDeck: React.FC = () => {
     ]
   );
 
+  // B52: presentations preview or go live straight from the Presentation Library,
+  // no schedule detour needed.
+  const handlePreviewDeck = useCallback((item: ScheduleItem) => {
+    setPreviewOverrideItem(item);
+    setPreviewSlideIndex(0);
+  }, []);
+
+  const handleGoLiveDeck = useCallback(
+    (item: ScheduleItem) => {
+      const matchesPreview = previewOverrideItem?.id === item.id;
+      if (previewOverrideItem && matchesPreview && previewSlides.length > 0) {
+        const idx = Math.max(0, Math.min(previewSlideIndex, previewSlides.length - 1));
+        pushLive(previewSlides, idx, previewOverrideItem.title, previewOverrideItem.id);
+        return;
+      }
+      setPreviewOverrideItem(item);
+      setPreviewSlideIndex(0);
+      const slides = renderScheduleItemSlides(
+        item,
+        songs,
+        media,
+        themes,
+        themeAssignments,
+        libraryPath,
+        outputResolution
+      );
+      pushLive(slides, 0, item.title, item.id);
+    },
+    [
+      previewOverrideItem,
+      previewSlides,
+      previewSlideIndex,
+      songs,
+      media,
+      themes,
+      themeAssignments,
+      libraryPath,
+      outputResolution,
+      pushLive,
+    ]
+  );
+
   const handlePreviewMedia = useCallback((asset: MediaAsset) => {
     setPreviewOverrideItem({
       id: `preview-media-${asset.id}`,
@@ -3580,6 +3622,8 @@ export const OperatorDeck: React.FC = () => {
                     setEditorMode("presentation");
                     setEditingDeck(deck);
                   }}
+                  onPreviewDeck={handlePreviewDeck}
+                  onGoLiveDeck={handleGoLiveDeck}
                   onDeleteCustomDeck={(id) => {
                     setCustomPresentations((prev) => {
                       const next = prev.filter((d) => d.id !== id);
@@ -4629,7 +4673,7 @@ export const OperatorDeck: React.FC = () => {
           setEditingDeck(null);
           setEditingSongMaster(null);
         }}
-        onSaveScheduleItem={(savedItem, isEditingExisting, libraryOnly) => {
+        onSaveScheduleItem={(savedItem, isEditingExisting, libraryOnly, syncToLibrary) => {
           // B40: a song edit launched from the Songs tab saves only its library master
           // (onSaveSongToLibrary); the schedule is never touched from here.
           if (editingSongMaster) {
@@ -4642,6 +4686,11 @@ export const OperatorDeck: React.FC = () => {
             handleSaveDeckMaster(savedItem, editingDeck.id);
             setEditingDeck(null);
             return;
+          }
+          // B52: a schedule presentation edit with the library-sync checkbox checked publishes
+          // to the deck master (and its other unedited schedule copies).
+          if (editingScheduleIndex !== null && syncToLibrary && savedItem.deckId) {
+            handleSaveDeckMaster(savedItem, savedItem.deckId);
           }
           // B37: a brand-new presentation lands in BOTH the Presentation Library (master) and the schedule
           if (

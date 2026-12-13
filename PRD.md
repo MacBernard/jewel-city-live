@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.37 · + Dec 13 UI/UX Professional Polish Wave B51)
+# Jewel City Presenter — Product Requirements Document (v1.38 · + Dec 13 UX Behaviour Wave B52: Save-to-Library Defaults & Library Go-Live)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -515,3 +515,13 @@ Full visual audit of every screen and modal in a live browser session (all 10 li
 - **AI Pipeline wording** — idle status "Pipeline idle (manual & Pass A simulator ready)" now reads "Pipeline idle — click Listen to start live monitoring"; the Pass B2 stats readout says "translations" instead of the cryptic "tr"; the Whisper Model label row gained spacing so the size no longer collides with the label.
 - **Lexicon legend stays on one line** (Amber = Hebrew (OT) · Blue = Greek (NT) no longer wrap mid-phrase).
 - **Edit Theme Close is a real button** (bordered pill instead of bare text).
+
+### 13.25 B52 — UX Behaviour Wave: Save-to-Library Defaults & Library Go-Live (Dec 13, 2026)
+
+From Benedict's UX review of how controls should behave per entry point:
+
+- **Save-to-library checkbox now defaults by where the edit came from.** A brand-new song starts checked (as before), an edit opened from the main library starts checked (label: "Save changes to Song Library"), and an edit opened on the schedule starts unchecked (non-destructive, label unchanged). Previously library edits also started unchecked, so a Save from the library silently discarded the operator's changes unless the box was re-ticked by hand.
+- **Presentations gained the missing library-sync checkbox.** The editor footer had promised "changes save only to this schedule item unless library sync is checked", but presentation edits had no such control. Schedule edits to a deck that belongs to a library master now offer "Also update master Presentation Library" (default off); when checked, the save publishes to the deck master and its other unedited schedule copies, matching the song behaviour.
+- **Presentations go live straight from the Presentation Library.** Every library card (custom decks and sermon-to-slides decks) now carries **Go Live** and **Preview** buttons placed ahead of Add to schedule; Go Live pushes the deck to the live output immediately with no schedule detour, and Preview loads it into the Preview panel — the same preview-override path songs, scripture and media already use.
+- **Icon/function audit.** A live sweep of every tab enumerated every icon-only button in the console: all carry descriptive tooltips (guided tour, lower thirds, panel layout, dark mode, booth settings, preview/live view modes, audio and transcript refresh). Zero unnamed icon buttons found; the deck card action order is now Go Live → Preview → Add to schedule → Edit → Delete, primary action first.
+- **Tests:** 5 new jsdom tests lock the defaults (new song checked / schedule edit unchecked / library edit checked / deck schedule edit unchecked with box shown / deck library edit shows no box). 241 total across 32 files, all green; tsc clean.

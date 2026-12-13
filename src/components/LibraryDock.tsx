@@ -214,6 +214,9 @@ interface LibraryDockProps {
   customPresentations: PresentationDeck[];
   onAddDeckToSchedule: (deck: PresentationDeck) => void;
   onEditDeckMaster: (deck: PresentationDeck) => void;
+  /** B52: preview or go live a library deck straight from the Presentation tab, no schedule detour. */
+  onPreviewDeck: (item: ScheduleItem) => void;
+  onGoLiveDeck: (item: ScheduleItem) => void;
   onDeleteCustomDeck: (id: string) => void;
   transcriptHistoryVersion?: number;
 }
@@ -291,6 +294,8 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
   customPresentations,
   onAddDeckToSchedule,
   onEditDeckMaster,
+  onPreviewDeck,
+  onGoLiveDeck,
   onDeleteCustomDeck,
   transcriptHistoryVersion,
 }) => {
@@ -1974,6 +1979,8 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
             customPresentations={customPresentations}
             onAddDeckToSchedule={onAddDeckToSchedule}
             onEditDeckMaster={onEditDeckMaster}
+            onPreviewDeck={onPreviewDeck}
+            onGoLiveDeck={onGoLiveDeck}
             onDeleteCustomDeck={onDeleteCustomDeck}
           />
         )}

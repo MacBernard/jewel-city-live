@@ -80,7 +80,7 @@ export interface EasyWorshipEditorModalProps {
   defaultTranslation: string;
   activeSchedule: Schedule | null;
   onClose: () => void;
-  onSaveScheduleItem: (item: ScheduleItem, isEditingExisting: boolean, libraryOnly?: boolean) => void;
+  onSaveScheduleItem: (item: ScheduleItem, isEditingExisting: boolean, libraryOnly?: boolean, syncToLibrary?: boolean) => void;
   onSaveSongToLibrary: (song: Song) => void;
   /** B37: where this edit lands. "schedule" = this schedule copy only (library master untouched); "library" = the Presentation Library master. */
   editScope?: "schedule" | "library";
@@ -215,6 +215,8 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
   const [songCopyright, setSongCopyright] = useState("");
   const [songSections, setSongSections] = useState<SongSection[]>([]);
   const [saveSongToLibraryFlag, setSaveSongToLibraryFlag] = useState(true);
+  // B52: presentation library sync for schedule edits (default local, like the song checkbox)
+  const [saveDeckToLibraryFlag, setSaveDeckToLibraryFlag] = useState(false);
   // Roadmap P1: song audio & split tracks
   const [songAudioIds, setSongAudioIds] = useState<string[]>([]);
   const [songAudioBalance, setSongAudioBalance] = useState(0);
@@ -293,7 +295,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
         setSongSections(initialSections);
         setSongAudioIds(master?.audio?.map((t) => t.src) ?? []);
         setSongAudioBalance(typeof master?.audioBalance === "number" ? master.audioBalance : 0);
-        setSaveSongToLibraryFlag(false); // Non-destructive by default when editing schedule item!
+        setSaveSongToLibraryFlag(editScope === "library"); // B52: a library edit updates the master by default; a schedule edit stays non-destructive
       } else if (editingItem.kind === "scripture" && editingItem.scriptureRef) {
         const r = editingItem.scriptureRef;
         setBook(r.book);
@@ -342,6 +344,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                 },
               ];
         setCustomSlides(slides);
+        setSaveDeckToLibraryFlag(false); // B52: schedule edits stay local unless the operator opts into a library sync
       }
       return;
     }
@@ -1083,7 +1086,7 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
       accentColorOverride: cleanedItemStyle?.accentColor,
       customSlides: validSlides,
     };
-    onSaveScheduleItem(nextItem, isEditingExisting, libraryOnly);
+    onSaveScheduleItem(nextItem, isEditingExisting, libraryOnly, saveDeckToLibraryFlag);
     onClose();
   };
 
@@ -1308,9 +1311,11 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                         className="accent-blue-500"
                       />
                       <span>
-                        {isEditingExisting
-                          ? "Also update master Song Library"
-                          : "Save to master Song Library"}
+                        {!isEditingExisting
+                          ? "Save to master Song Library"
+                          : editScope === "library"
+                          ? "Save changes to Song Library"
+                          : "Also update master Song Library"}
                       </span>
                     </label>
                   </div>
@@ -1728,6 +1733,17 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                       {effectiveMode === "presentation" ? "Presentation Slides" : "Slides"} ({customSlides.length})
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {isEditingExisting && editingItem?.deckId && editScope !== "library" && (
+                        <label className="flex items-center gap-1.5 text-[10px] font-semibold text-neutral-300">
+                          <input
+                            type="checkbox"
+                            checked={saveDeckToLibraryFlag}
+                            onChange={(e) => setSaveDeckToLibraryFlag(e.target.checked)}
+                            className="accent-blue-500"
+                          />
+                          <span>Also update master Presentation Library</span>
+                        </label>
+                      )}
                       {effectiveMode === "presentation" && (
                         isTauriRuntime() ? (
                           <button

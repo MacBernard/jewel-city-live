@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Archive, ChevronDown, ChevronUp, Loader2, Pencil, Presentation, Plus, Trash2 } from "lucide-react";
+import { Archive, ChevronDown, ChevronUp, Eye, Loader2, MonitorPlay, Pencil, Presentation, Plus, Trash2 } from "lucide-react";
 import {
   MediaAsset,
   PresentationDeck,
@@ -26,6 +26,9 @@ interface PresentationPanelProps {
   customPresentations: PresentationDeck[];
   onAddDeckToSchedule: (deck: PresentationDeck) => void;
   onEditDeckMaster: (deck: PresentationDeck) => void;
+  /** B52: preview or go live a library deck straight from the Presentation tab, no schedule detour. */
+  onPreviewDeck: (item: ScheduleItem) => void;
+  onGoLiveDeck: (item: ScheduleItem) => void;
   onDeleteCustomDeck: (id: string) => void;
 }
 
@@ -45,6 +48,8 @@ export const PresentationPanel: React.FC<PresentationPanelProps> = ({
   customPresentations,
   onAddDeckToSchedule,
   onEditDeckMaster,
+  onPreviewDeck,
+  onGoLiveDeck,
   onDeleteCustomDeck,
 }) => {
   const [sermonTitle, setSermonTitle] = useState("");
@@ -178,6 +183,38 @@ export const PresentationPanel: React.FC<PresentationPanelProps> = ({
     setSlidesStatus(`"${deck.name}" added to the schedule.`);
   };
 
+  // B52: build a preview/live ScheduleItem from any library deck so it can be sent
+  // straight to the Preview panel or the live output without a schedule detour.
+  const deckToLiveItem = (entry: {
+    kind: "custom" | "sermon";
+    deck: PresentationDeck | SavedDeck;
+  }): ScheduleItem => {
+    if (entry.kind === "custom") {
+      const deck = entry.deck as PresentationDeck;
+      return {
+        id: `preview-deck-${deck.id}`,
+        kind: "slide",
+        title: deck.name,
+        subtitle: `Presentation (${deck.slides.length} slides)`,
+        customSlides: deck.slides,
+        themeId: deck.themeId,
+      };
+    }
+    const deck = entry.deck as SavedDeck;
+    return {
+      id: `preview-deck-${deck.id}`,
+      kind: "slide",
+      title: deck.name,
+      subtitle: `Presentation (${deck.slides.length} slides)`,
+      customSlides: deck.slides.map((s) => ({
+        id: s.id,
+        heading: s.heading,
+        body: s.body,
+        footer: s.footer,
+      })),
+    };
+  };
+
   const handleAddDeck = (deck: { name: string; slides: MediaAsset[] }) => {
     const item: ScheduleItem = {
       id: `item-${crypto.randomUUID()}`,
@@ -271,6 +308,24 @@ export const PresentationPanel: React.FC<PresentationPanelProps> = ({
                         <>
                           <button
                             type="button"
+                            onClick={() => onGoLiveDeck(deckToLiveItem(entry))}
+                            title="Send this presentation straight to the live output"
+                            className="flex items-center gap-1 rounded border border-emerald-600 bg-emerald-950/50 px-2 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-600 hover:text-white"
+                          >
+                            <MonitorPlay className="h-3 w-3" />
+                            Go Live
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onPreviewDeck(deckToLiveItem(entry))}
+                            title="Load this presentation into the Preview panel"
+                            className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-[11px] text-neutral-200 hover:bg-neutral-900"
+                          >
+                            <Eye className="h-3 w-3" />
+                            Preview
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => onAddDeckToSchedule(entry.deck)}
                             className={btnCls}
                           >
@@ -288,10 +343,30 @@ export const PresentationPanel: React.FC<PresentationPanelProps> = ({
                           </button>
                         </>
                       ) : (
-                        <button type="button" onClick={() => handleAddSavedDeck(entry.deck)} className={btnCls}>
-                          <Plus className="h-3 w-3" />
-                          Add to schedule
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onGoLiveDeck(deckToLiveItem(entry))}
+                            title="Send this presentation straight to the live output"
+                            className="flex items-center gap-1 rounded border border-emerald-600 bg-emerald-950/50 px-2 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-600 hover:text-white"
+                          >
+                            <MonitorPlay className="h-3 w-3" />
+                            Go Live
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onPreviewDeck(deckToLiveItem(entry))}
+                            title="Load this presentation into the Preview panel"
+                            className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-[11px] text-neutral-200 hover:bg-neutral-900"
+                          >
+                            <Eye className="h-3 w-3" />
+                            Preview
+                          </button>
+                          <button type="button" onClick={() => handleAddSavedDeck(entry.deck)} className={btnCls}>
+                            <Plus className="h-3 w-3" />
+                            Add to schedule
+                          </button>
+                        </>
                       )}
                       <button
                         type="button"
