@@ -145,7 +145,7 @@ export const QuickJumpModal: React.FC<QuickJumpModalProps> = ({
               translation={translation}
               kjvReady={kjvReady}
               autoFocus
-              placeholder='EasyWorship Quick-Find: "gen" ␣ "1" ␣ "26" ↵  •  or song title / keyword'
+              placeholder='EasyWorship Quick-Find: gen 1 26 then Enter · or song title / keyword'
               onGoLive={commitScripture}
               onEscapeWhenEmpty={onClose}
               onFreeTextEnter={handleFreeTextEnter}

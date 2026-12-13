@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.36 · + Dec 13 Full Functional Audit B50: Every Logic Module Tested to the Smallest Unit)
+# Jewel City Presenter — Product Requirements Document (v1.37 · + Dec 13 UI/UX Professional Polish Wave B51)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -501,3 +501,17 @@ Benedict asked for a thorough review of every logic function, tested to the smal
 **Also audited by read with no defects found:** operator deck schedule mutations (append selects last, remove clamps selection, reorder bounds-checked), go-live handlers (preview/live sync, translation switch re-projection, projected-refs dedupe), pipeline settings load/save merge, Gemini API-key validators (timeout, offline fallback, `isPassBArmed` strict gate requiring checkedKey match), dynamic Flash model discovery/caching and 404/400 transparent retries, sermon artifact generator (Gemini path with 25s abort + offline markdown fallbacks for notes/quiz/3-5-7-day devotionals), Rust module surface (db kv/audit/backup, library dir resolution + legacy migration, displays, event bus, EW importer, audio capture gate/resample, whisper bridge, transcripts, remote server).
 
 E2E verified: 236/236 vitest tests (161 prior + 75 new across waves 1–3), production build clean, `tsc --noEmit` clean.
+
+### 13.24 B51 — UI/UX Professional Polish Wave (Dec 13, 2026)
+
+Full visual audit of every screen and modal in a live browser session (all 10 library tabs, Settings modal scrolled end to end, Quick Jump, Edit Theme, tour) at the booth resolution. Every defect found was a professional-polish issue, not a functional one:
+
+- **Onboarding tour no longer traps the console.** The welcome copy said "or Skip at any time" but the only skip control was a 16px X icon. There is now a visible **Skip tour** button in the footer, **Escape** closes the tour, and clicking the dark backdrop closes it too. All three paths mark the tour done so it does not reappear.
+- **Settings modal closes on Escape** (previously only the X worked).
+- **Quick-Find placeholders de-jargoned.** `"gen" ␣ "1" ␣ "26" ↵` (typographic space/enter glyphs) replaced with plain wording — "Quick-Find: gen 1 26 then Enter" — in the Scripture tab bar, Quick Jump modal and compact bar; the alias-match pill now reads "→ Book" instead of the ␣ glyph.
+- **Verse pane header no longer clips its buttons.** The hint line was shortened ("Click verse · Shift+Click range · ↑↓ move") so **+ Schedule** and **Go Live** stay fully visible at booth width.
+- **Presentation tab no longer advertises unfinished work** — the "native slide rendering … is coming" line is replaced with what actually happens: import from the Media tab and the slides appear here ready to add.
+- **Transcripts empty state speaks human** — the dev path `transcripts\<yyyy-mm-dd>.json` is replaced with "Every Listen session is saved automatically by service day, ready to view, copy or export."
+- **AI Pipeline wording** — idle status "Pipeline idle (manual & Pass A simulator ready)" now reads "Pipeline idle — click Listen to start live monitoring"; the Pass B2 stats readout says "translations" instead of the cryptic "tr"; the Whisper Model label row gained spacing so the size no longer collides with the label.
+- **Lexicon legend stays on one line** (Amber = Hebrew (OT) · Blue = Greek (NT) no longer wrap mid-phrase).
+- **Edit Theme Close is a real button** (bordered pill instead of bare text).

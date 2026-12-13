@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Compass, X } from "lucide-react";
 
 export const ONBOARDING_STORAGE_KEY = "jcl_v1_onboarding_done";
@@ -67,12 +67,32 @@ export const OnboardingTour: React.FC<{ open: boolean; onClose: () => void }> = 
   onClose,
 }) => {
   const [step, setStep] = useState(0);
+  const finish = React.useCallback(() => {
+    markOnboardingDone();
+    onClose();
+  }, [onClose]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        finish();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, finish]);
   if (!open) return null;
   const current = STEPS[step];
   const last = step === STEPS.length - 1;
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-4">
+    <div
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) finish();
+      }}
+    >
       <div className="w-full max-w-md rounded-2xl border border-neutral-700 bg-neutral-900 p-5 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -99,6 +119,13 @@ export const OnboardingTour: React.FC<{ open: boolean; onClose: () => void }> = 
             ))}
           </div>
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={finish}
+              className="rounded-lg px-2.5 py-1 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-white"
+            >
+              Skip tour
+            </button>
             <button
               type="button"
               disabled={step === 0}

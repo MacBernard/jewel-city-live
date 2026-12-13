@@ -110,7 +110,7 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="mt-1 text-[11px] text-neutral-400 hover:text-neutral-200"
+              className="mt-1 rounded-md border border-neutral-800 px-2.5 py-1 text-[11px] text-neutral-300 hover:border-neutral-600 hover:bg-neutral-900 hover:text-white"
             >
               Close
             </button>

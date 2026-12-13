@@ -328,7 +328,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
           </label>
 
           <label className="flex flex-col gap-0.5">
-            <span className="flex items-center justify-between text-[10px] text-neutral-400">
+            <span className="flex items-center justify-between gap-1 text-[10px] text-neutral-400">
               <span>Whisper Model</span>
               {selectedModelInfo && (
                 <span
@@ -440,7 +440,7 @@ export const PipelinePanel: React.FC<PipelinePanelProps> = ({
               {!settings.passB2Enabled
                 ? "OFF"
                 : b2Stats.status === "ready"
-                ? `READY • ${b2Stats.totalVersesIndexed.toLocaleString()} verses (${b2Stats.indexedTranslations.length} tr)`
+                ? `READY • ${b2Stats.totalVersesIndexed.toLocaleString()} verses (${b2Stats.indexedTranslations.length} translations)`
                 : b2Stats.status === "indexing"
                 ? "INDEXING..."
                 : "LOADING..."}

@@ -689,7 +689,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                   kjvReady={kjvReady}
                   focusTrigger={quickFindFocusTrigger}
                   compact
-                  placeholder='Quick-Find: "gen" ␣ "1" ␣ "26" ↵  •  or keyword'
+                  placeholder='Quick-Find: gen 1 26 then Enter · or keyword'
                   onClear={() => {
                     // Clearing the search (X or Escape) removes the blue selection
                     // highlights only; the book/chapter/verse lists stay as they are.
@@ -1312,7 +1312,7 @@ export const LibraryDock: React.FC<LibraryDockProps> = ({
                     </span>
                     <div className="flex shrink-0 items-center gap-1.5">
                       <span className="hidden xl:inline text-[10px] text-neutral-400">
-                        Click verse · Shift+Click range · ↑↓ move · Shift+↑↓ extend
+                        Click verse · Shift+Click range · ↑↓ move
                       </span>
                       <button
                         type="button"

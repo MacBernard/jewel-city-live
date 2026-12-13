@@ -221,8 +221,8 @@ export function LexiconView() {
             )}
           </div>
           <div className="mt-1.5 flex items-center gap-3 text-[9.5px] text-neutral-500">
-            <span className="text-amber-300">Amber = Hebrew (OT)</span>
-            <span className="text-sky-300">Blue = Greek (NT)</span>
+            <span className="whitespace-nowrap text-amber-300">Amber = Hebrew (OT)</span>
+            <span className="whitespace-nowrap text-sky-300">Blue = Greek (NT)</span>
             <span>Tap any underlined word for its Strong's entry.</span>
           </div>
         </div>

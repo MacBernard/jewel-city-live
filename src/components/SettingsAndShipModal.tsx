@@ -243,6 +243,15 @@ export const SettingsAndShipModal: React.FC<SettingsAndShipModalProps> = ({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [capturingAction, shortcutMap, onUpdateShortcutMap]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const browserRemoteUrl = `${window.location.origin}${window.location.pathname}?view=remote`;

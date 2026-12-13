@@ -419,8 +419,8 @@ export const PresentationPanel: React.FC<PresentationPanelProps> = ({
           <span className="text-[11px] font-bold text-neutral-200">PowerPoint files (.pptx / .ppt)</span>
           {powerPointFiles.length === 0 ? (
             <p className="text-[11px] text-neutral-500">
-              No .pptx or .ppt files in the library yet. Import them from the Media tab; native
-              slide rendering for standalone PowerPoint files is coming.
+              No .pptx or .ppt files in the library yet. Import them from the Media tab and
+              their slides appear here, ready to add to the schedule.
             </p>
           ) : (
             <div className="space-y-1">

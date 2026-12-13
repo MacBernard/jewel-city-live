@@ -130,8 +130,8 @@ export const TranscriptHistoryPanel: React.FC<TranscriptHistoryPanelProps> = ({
         <div className="flex-1 overflow-y-auto space-y-1 pr-0.5">
           {days.length === 0 ? (
             <div className="rounded-lg border border-dashed border-neutral-800 p-3 text-[11px] text-neutral-500">
-              No saved Listen transcripts yet. Every Listen session automatically persists timestamped segments to{" "}
-              <code className="font-mono text-neutral-400">transcripts\&lt;yyyy-mm-dd&gt;.json</code>.
+              No saved Listen transcripts yet. Every Listen session is saved automatically by service
+              day, ready to view, copy or export.
             </div>
           ) : (
             days.map((day) => {

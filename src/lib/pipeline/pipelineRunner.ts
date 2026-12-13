@@ -282,7 +282,7 @@ export class PipelineRunner {
     }
     await this.capture.stop().catch(() => {});
     this.callbacks.onTelemetry(IDLE_TELEMETRY);
-    this.callbacks.onStatus("Pipeline idle (manual & Pass A simulator ready)", false, "Idle");
+    this.callbacks.onStatus("Pipeline idle — click Listen to start live monitoring", false, "Idle");
   }
 
   /**

@@ -43,7 +43,7 @@ export const QuickFindBar: React.FC<QuickFindBarProps> = ({
   kjvReady,
   autoFocus = false,
   focusTrigger = 0,
-  placeholder = 'Quick-Find: type "gen" ␣ "1" ␣ "26" ↵ (or keyword)',
+  placeholder = 'Quick-Find: type gen 1 26 then Enter (or keyword)',
   onGoLive,
   onSelectionSync,
   onEscapeWhenEmpty,
@@ -210,7 +210,7 @@ export const QuickFindBar: React.FC<QuickFindBarProps> = ({
       {/* Autocomplete hint pill when alias matched (e.g. "1 co" -> "1 Corinthians") */}
       {state.stage === "book" && matchedBook && !ghostSuffix && (
         <span className="hidden sm:inline shrink-0 rounded bg-blue-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-300">
-          ␣ {matchedBook}
+          → {matchedBook}
         </span>
       )}
 
