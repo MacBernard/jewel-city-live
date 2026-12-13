@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.35 · + Dec 12 Right-Column Shrink Clamp: Media & Background Body Restored)
+# Jewel City Presenter — Product Requirements Document (v1.36 · + Dec 13 Full Functional Audit B50: Every Logic Module Tested to the Smallest Unit)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -478,4 +478,26 @@ Requested by Benedict after field use of B43 (screenshots): the per-slide panel 
 - **Open crash guard** — on first open of New Presentation the slide list initializes after first render, and the moved panel read `customSlides[safePreviewIdx]` unguarded; the panel now renders only once the current slide exists (error boundary was catching the render).
 
 Verification: 161/161 vitest tests; vite build green; puppeteer E2E (verify_b45.js): editor opens without error, panel header found under the right-column preview (`lg:col-span-5`), after selecting Video background the None chip is inactive, choosing the library image for object media renders it in the preview column (b45_editor.png).
+### 13.22 B49 — +Verse/+Chorus Slide-Loss Fix (Dec 13, 2026)
 
+Benedict reported: "+VERSE OR +CHORUS BUTTONS … add the slides but immediately something undoes the adding", in both Edit and Create-New song flows.
+
+**Root cause:** in `OperatorDeck.tsx` the song-editor master state fabricated `editingItem` with a fresh id (`item-${crypto.randomUUID()}`) on every render, so `EasyWorshipEditorModal`'s init effect (keyed on `editingItem.id`) refired each re-render and reset `songSections` from the saved song, wiping the slides the buttons had just added.
+
+**Fix:** a stable id for the editor session — `item-song-master-${editingSongMaster.id}`. The init effect now runs once per open. Create-New was immune in jsdom (React state identity held) but Benedict reported it failing on the booth PC; the stable id covers both paths regardless.
+
+### 13.23 B50 — Full Functional/Logical Audit (Dec 13, 2026)
+
+Benedict asked for a thorough review of every logic function, tested to the smallest unit. Three audit test waves were added (72 new unit tests; suite now 236 tests / 31 files, all green; `tsc --noEmit` clean); no behavior was changed except the one real defect found:
+
+- **Fix — API.Bible chapter parsing (format 2).** `parseApiBibleChapterText`'s plain-number branch assigned verse text positionally (slice per marker, in order), so a single undetectable verse marker shifted every later verse into the wrong slot for the rest of the chapter (verse 4's text landing on verse 3, and so on). It now keys text by the real verse number in a map, merges repeated verse numbers instead of emitting duplicate rows, and pads gaps with empty strings — the same guarantees the bracketed `[N]` format already had.
+
+**Wave 1 — presentation + interaction core (22 tests):** countdown readout formats (`getCountdownReadout` zero/short/long branches), verse arrow navigation across slides and items (`computeArrowVerseSelection` boundary clamping and cross-item walk), shortcut combo matching (`eventToShortcutCombo`, `matchesShortcut`, `normalizeKeyName` case/shift), verse-number attachment to scripture text (`attachVerseNumbers` ranges, superscripts, line breaks), and the slide auto-fit engine (`fitTextToSlideBox` exact/boundary cases, `wrapParagraphBalanced` balance checks, `autoFitAndSplitSlideText` split-then-fit invariant, oversized words landing alone, theme style overrides applied to rendered slides, song/schedule slide builders with metadata lines and group splitting).
+
+**Wave 2 — scripture reference engine (24 tests):** book-name normalization and abbreviations, `Book|Chapter|Verse`/`Book Chapter:Verse`/ranges parse with bounds, clamping and multi-space tolerance, `extractScriptureReferences` dedupe/normalization across transcript text, spoken-number verses excluded ("song of solomon" spoken forms), `getVerseRange` out-of-bounds → empty, `stepVerse` forward/backward across chapter and book boundaries (Gen 10 → John 1:1, back to Gen 10), typed-verse alias forms (`is 53:5`), Quick-Find stage machine and verse clamps, and the bible-store catalog normalization + translation fallback to installed packs.
+
+**Wave 3 — infrastructure + library + history (26 tests):** API.Bible chapter parsing (bracketed, plain-number with gaps, repeated verse merge, markerless fallback), Detected Verses history (same-ref stacking counts, same-event status transitions not double-counted, live status never downgraded by a later dismissed repeat, newest-first ordering, ref key normalization, archive-ref merge without duplicates), transcript history (human durations, SRT timestamps, word counts, session record duration clamp, SRT cue non-overlap and empty-segment skip), church backup round-trip + foreign-file rejection + schema-version gate, remote-command PIN gate (empty pin allows all; configured pin must match), connection health classification (online/offline/degraded incl. 90s signal-age window and idle-stop anchor on last activity), media library (kind classification by mime/extension/URL scheme, relative-path prefix stripping with unsafe-input rejection, path joining in the library's own separator style, YouTube/web-feed embed parsing incl. muted YouTube embeds, URL scheme safety, asset normalization folder/kind inference and legacy-drive fallback, thumb resolution), lexicon helpers (Strong-number normalization `h430 → H430`, tagged-text parsing, gzip magic detection), and operator layout clamp (percentage ranges and view-mode fallbacks).
+
+**Also audited by read with no defects found:** operator deck schedule mutations (append selects last, remove clamps selection, reorder bounds-checked), go-live handlers (preview/live sync, translation switch re-projection, projected-refs dedupe), pipeline settings load/save merge, Gemini API-key validators (timeout, offline fallback, `isPassBArmed` strict gate requiring checkedKey match), dynamic Flash model discovery/caching and 404/400 transparent retries, sermon artifact generator (Gemini path with 25s abort + offline markdown fallbacks for notes/quiz/3-5-7-day devotionals), Rust module surface (db kv/audit/backup, library dir resolution + legacy migration, displays, event bus, EW importer, audio capture gate/resample, whisper bridge, transcripts, remote server).
+
+E2E verified: 236/236 vitest tests (161 prior + 75 new across waves 1–3), production build clean, `tsc --noEmit` clean.

@@ -286,13 +286,24 @@ export function parseApiBibleChapterText(rawText: string): string[] {
   }
 
   if (markers.length > 0) {
-    const out: string[] = [];
+    // Key verses by their real number (mirroring the bracketed format above) so a skipped or
+    // repeated marker never shifts every later verse into the wrong position.
+    const versesMap = new Map<number, string>();
     for (let i = 0; i < markers.length; i++) {
       const end = i + 1 < markers.length ? markers[i + 1].start : normalized.length;
       const text = normalized.slice(markers[i].textStart, end).replace(/\s+/g, " ").trim();
-      out.push(text);
+      if (!text) continue;
+      const existing = versesMap.get(markers[i].vNum);
+      versesMap.set(markers[i].vNum, existing ? `${existing} ${text}` : text);
     }
-    return out;
+    if (versesMap.size > 0) {
+      const maxV = Math.max(...versesMap.keys());
+      const out: string[] = [];
+      for (let v = 1; v <= maxV; v++) {
+        out.push(versesMap.get(v) ?? "");
+      }
+      return out;
+    }
   }
 
   // Fallback: single block
