@@ -757,6 +757,15 @@ class PassB2SemanticIndex {
   private lastUpdatedAt: string | null = null;
   private buildPromise: Promise<PassB2IndexStats> | null = null;
   private autoIndexTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // B53c: boot deferral. Automatic index builds wait until this moment so first paint is
+  // not interrupted by a full-translation tokenize pass on a slow or low-disk machine.
+  private holdUntil = 0;
+
+  /** Hold automatic index builds for `ms` (boot deferral). Explicit builds still run. */
+  deferIndexing(ms: number): void {
+    this.holdUntil = Math.max(this.holdUntil, Date.now() + ms);
+  }
   private listeners = new Set<(stats: PassB2IndexStats) => void>();
   private subscribedToStore = false;
 
@@ -773,6 +782,14 @@ class PassB2SemanticIndex {
       if (this.autoIndexTimer) clearTimeout(this.autoIndexTimer);
       this.autoIndexTimer = setTimeout(() => {
         this.autoIndexTimer = null;
+        const waitMs = this.holdUntil - Date.now();
+        if (waitMs > 0) {
+          this.autoIndexTimer = setTimeout(() => {
+            this.autoIndexTimer = null;
+            void this.ensureIndexed();
+          }, waitMs);
+          return;
+        }
         void this.ensureIndexed();
       }, 60);
     });

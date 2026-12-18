@@ -223,6 +223,8 @@ import {
 
 export const OperatorDeck: React.FC = () => {
   const [kjvReady, setKjvReady] = useState(false);
+  // B53c: bump whenever a Bible translation finishes loading so background loads refresh the UI
+  const [bibleStoreVersion, setBibleStoreVersion] = useState(0);
   const [translation, setTranslation] = useState("KJV");
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   // Connection health & idle-timeout protection (PRD P1 roadmap)
@@ -409,9 +411,16 @@ export const OperatorDeck: React.FC = () => {
   useEffect(() => {
     void (async () => {
       try {
-        await bibleStore.ensureBundledLoaded();
+        // B53c: KJV loads first so the Scripture tab is usable right after launch even on a
+        // slow or low-disk machine; the other bundled translations and cached packs fill in
+        // in the background, and the semantic index build waits out the launch burst
+        passB2SemanticIndex.deferIndexing(15000);
+        await bibleStore.loadBundledTranslation("KJV");
         setKjvReady(true);
-        void passB2SemanticIndex.ensureIndexed();
+        void bibleStore.loadBundledTranslation("ASV");
+        void bibleStore.loadBundledTranslation("BBE");
+        void bibleStore.loadBundledTranslation("WEB");
+        void bibleStore.loadCachedTranslations();
       } catch (err) {
         console.error("Failed to load bundled Bibles:", err);
       }
@@ -574,10 +583,16 @@ export const OperatorDeck: React.FC = () => {
   const liveSlideIndexRef = useRef(liveSlideIndex);
   liveSlideIndexRef.current = liveSlideIndex;
 
+  useEffect(
+    () => bibleStore.onTranslationLoaded(() => setBibleStoreVersion((v) => v + 1)),
+    []
+  );
+
   const previewSlides = useMemo(() => {
     if (!selectedItem) return [];
-    // Re-evaluate once KJV finishes loading
+    // Re-evaluate once KJV finishes loading and again as background translations land
     void kjvReady;
+    void bibleStoreVersion;
     return renderScheduleItemSlides(
       selectedItem,
       songs,
@@ -587,7 +602,7 @@ export const OperatorDeck: React.FC = () => {
       libraryPath,
       outputResolution
     );
-  }, [selectedItem, songs, media, themes, themeAssignments, kjvReady, libraryPath, outputResolution]);
+  }, [selectedItem, songs, media, themes, themeAssignments, kjvReady, bibleStoreVersion, libraryPath, outputResolution]);
 
   // B32: a saved theme (or default-per-type change) must restyle the live output immediately,
   // not only after the operator re-presses Go Live. Rebuild the live item's slides in place,

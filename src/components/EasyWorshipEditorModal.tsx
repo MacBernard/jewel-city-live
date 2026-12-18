@@ -38,6 +38,7 @@ import {
   ThemeConfig,
 } from "../types/domain";
 import { CANONICAL_BOOKS, formatReferenceLabel } from "../lib/bibleParser";
+import { detectSongSections } from "../lib/songSections";
 import { bibleStore } from "../lib/bibleStore";
 import { renderScheduleItemSlides, resolveThemeForKind } from "../lib/slideRenderer";
 import { stripRichMarkup } from "../lib/richText";
@@ -223,6 +224,9 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
   const [songAuthor, setSongAuthor] = useState("");
   const [songCopyright, setSongCopyright] = useState("");
   const [songSections, setSongSections] = useState<SongSection[]>([]);
+  // B53c: paste full lyrics and let the editor auto-detect verse/chorus sections
+  const [showPasteLyrics, setShowPasteLyrics] = useState(false);
+  const [pasteLyricsText, setPasteLyricsText] = useState("");
   const [saveSongToLibraryFlag, setSaveSongToLibraryFlag] = useState(true);
   // B52: presentation library sync for schedule edits (default local, like the song checkbox)
   const [saveDeckToLibraryFlag, setSaveDeckToLibraryFlag] = useState(false);
@@ -1387,8 +1391,70 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                             + {tag}
                           </button>
                         ))}
+                        <button
+                          type="button"
+                          onClick={() => setShowPasteLyrics((v) => !v)}
+                          className={`rounded border px-1.5 py-0.5 text-[10px] ${
+                            showPasteLyrics
+                              ? "border-blue-500 bg-blue-600/20 text-blue-200"
+                              : "border-neutral-700 bg-neutral-900 text-neutral-200 hover:border-blue-500"
+                          }`}
+                        >
+                          Paste lyrics
+                        </button>
                       </div>
                     </div>
+
+                    {showPasteLyrics && (
+                      <div className="space-y-1.5 rounded-lg border border-blue-900/60 bg-neutral-900/60 p-2">
+                        <textarea
+                          value={pasteLyricsText}
+                          onChange={(e) => setPasteLyricsText(e.target.value)}
+                          rows={6}
+                          placeholder={
+                            "Paste the full song lyrics here...\n\nSeparate sections with a blank line. Marked sections (Verse 1, Chorus:, Bridge, Pre-Chorus) keep their names; repeated blocks are detected as the chorus."
+                          }
+                          className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-white"
+                        />
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] text-neutral-500">
+                            Replaces the sections below; the + tags above still add sections manually.
+                          </span>
+                          <div className="flex gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowPasteLyrics(false);
+                                setPasteLyricsText("");
+                              }}
+                              className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-[10px] text-neutral-200 hover:border-neutral-500"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const detected = detectSongSections(pasteLyricsText);
+                                if (detected.length === 0) return;
+                                setSongSections(
+                                  detected.map((s) => ({
+                                    id: `sec-${crypto.randomUUID()}`,
+                                    label: s.label,
+                                    lines: s.lines,
+                                  }))
+                                );
+                                setActiveSlideIdx(0);
+                                setShowPasteLyrics(false);
+                                setPasteLyricsText("");
+                              }}
+                              className="rounded border border-blue-600 bg-blue-600/20 px-2 py-1 text-[10px] font-medium text-blue-200 hover:bg-blue-600/40"
+                            >
+                              Detect sections
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Section Tabs */}
                     <div className="flex flex-wrap gap-1">
