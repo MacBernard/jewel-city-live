@@ -1,6 +1,7 @@
 import React from "react";
 import { MediaAsset, ThemeConfig, ThemeStyleRule } from "../types/domain";
 import { resolveMediaAssetUrl } from "../lib/mediaLibrary";
+import { JEWEL_CITY_ROYAL_THEME } from "../lib/storage";
 
 export type ThemeEditorKind = "scripture" | "song" | "slide" | "announcement";
 
@@ -69,6 +70,13 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
 
   const updateRule = (patch: Partial<ThemeStyleRule>) =>
     onChangeTheme({ ...theme, [kind]: { ...theme[kind], ...patch } });
+
+  const kindLabel = {
+    scripture: "Scriptures",
+    song: "Songs",
+    slide: "Slides",
+    announcement: "Announcements",
+  }[kind];
 
   const updateBackground = (patch: Partial<ThemeConfig["background"]>) =>
     onChangeTheme({ ...theme, background: { ...theme.background, ...patch } });
@@ -539,21 +547,33 @@ export const ThemeEditorModal: React.FC<ThemeEditorModalProps> = ({
           </div>
             </SectionCard>
 
-          <div className="flex items-center justify-end gap-2 pt-1">
+          <div className="flex items-center justify-between gap-2 pt-1">
             <button
               type="button"
-              onClick={onClose}
-              className="rounded-lg border border-neutral-800 px-3 py-1.5 text-[11px] text-neutral-300 hover:bg-neutral-800"
+              onClick={() =>
+                onChangeTheme({ ...theme, [kind]: { ...JEWEL_CITY_ROYAL_THEME[kind] } })
+              }
+              title={`Restore the built-in default ${kindLabel} settings (saved when you press Save Theme)`}
+              className="rounded-lg border border-neutral-700 px-3 py-1.5 text-[11px] text-neutral-200 hover:bg-neutral-800"
             >
-              Cancel
+              Reset to Defaults
             </button>
-            <button
-              type="button"
-              onClick={() => onSave(theme)}
-              className="rounded-lg border border-blue-500/60 bg-blue-600 px-4 py-1.5 text-[11px] font-bold text-white hover:bg-blue-500"
-            >
-              Save Theme
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg border border-neutral-800 px-3 py-1.5 text-[11px] text-neutral-300 hover:bg-neutral-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => onSave(theme)}
+                className="rounded-lg border border-blue-500/60 bg-blue-600 px-4 py-1.5 text-[11px] font-bold text-white hover:bg-blue-500"
+              >
+                Save Theme
+              </button>
+            </div>
           </div>
         </div>
 

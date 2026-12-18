@@ -430,7 +430,11 @@ export function renderScheduleItemSlides(
           sections: effectiveSections,
           updatedAt: "",
         };
-    const theme = pickTheme("song", item.themeId ?? masterSong?.themeId);
+    // B53b fix-list item 6: a song follows the SONGS theme assignment unless THIS
+    // schedule item explicitly picked a theme in the editor. The master's stored
+    // themeId no longer pins the projection, so theme-editor margin changes reach
+    // every projected song.
+    const theme = pickTheme("song", item.themeId);
     return buildSongSlides(effectiveSong, theme, {
       textColorOverride: item.textColorOverride,
       accentColorOverride: item.accentColorOverride,

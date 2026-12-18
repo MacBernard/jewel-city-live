@@ -1055,7 +1055,7 @@ export const OperatorDeck: React.FC = () => {
       setPreviewOverrideItem(nextPreviewItem);
       setPreviewSlideIndex(0);
 
-      const theme = resolveThemeForKind("song", themes, themeAssignments, song.themeId);
+      const theme = resolveThemeForKind("song", themes, themeAssignments);
       const slides = buildSongSlides(song, theme, { resolution: outputResolution });
       pushLive(slides, 0, song.title, nextPreviewItem.id);
     },
@@ -4641,7 +4641,9 @@ export const OperatorDeck: React.FC = () => {
                 title: editingSongMaster.title,
                 subtitle: editingSongMaster.author || undefined,
                 songId: editingSongMaster.id,
-                themeId: editingSongMaster.themeId,
+                // B53b fix-list item 6: the master's themeId no longer rides along. The
+                // SONGS theme assignment governs projection unless the operator picks a
+                // theme here, so theme-editor margin changes reach every projected song.
                 // B53: the master's auto-fit and style override ride along so the editor
                 // shows exactly what is saved on the library master.
                 autoFit: editingSongMaster.autoFit,
