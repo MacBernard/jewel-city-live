@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { describe, expect, it, vi } from "vitest";
-import React, { act, useState } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeEditorModal } from "../ThemeEditorModal";
 import { JEWEL_CITY_ROYAL_THEME } from "../../lib/storage";
