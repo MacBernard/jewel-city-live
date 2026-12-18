@@ -10,6 +10,11 @@ export interface SlideStyleOverride {
   align?: "left" | "center" | "right";
   verticalAlign?: "top" | "center" | "bottom";
   backgroundKind?: "inherit" | "solid" | "gradient" | "image";
+  /** B53: per-item slide margins as a percentage of the slide box (undefined = inherit the theme rule). */
+  marginTopPct?: number;
+  marginBottomPct?: number;
+  marginLeftPct?: number;
+  marginRightPct?: number;
   backgroundColorStart?: string;
   backgroundColorEnd?: string;
   backgroundAngleDeg?: number;
@@ -42,6 +47,9 @@ export interface Song {
   ccliNumber?: string;
   tags: string[];
   themeId?: string;
+  /** B53: the master Song persists its own auto-fit and per-item style override so library edits survive reopening. */
+  autoFit?: boolean;
+  styleOverride?: SlideStyleOverride;
   sections: SongSection[];
   /** Roadmap P1: attached audio tracks (1 = plain backing, 2 = split tracks). */
   audio?: SongAudioTrack[];
@@ -102,6 +110,9 @@ export interface ThemeStyleRule {
   marginTopPct?: number;
   marginBottomPct?: number;
   marginXPct?: number;
+  /** B53: optional per-side margins; rendering and auto-fit fall back to marginXPct when unset. */
+  marginLeftPct?: number;
+  marginRightPct?: number;
   /** B28: footer control — "default" keeps each item's own footer line, "none" hides it, "custom" replaces it. */
   footerMode?: "default" | "none" | "custom";
   footerText?: string;

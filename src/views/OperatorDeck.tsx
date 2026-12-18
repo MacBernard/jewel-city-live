@@ -4642,6 +4642,10 @@ export const OperatorDeck: React.FC = () => {
                 subtitle: editingSongMaster.author || undefined,
                 songId: editingSongMaster.id,
                 themeId: editingSongMaster.themeId,
+                // B53: the master's auto-fit and style override ride along so the editor
+                // shows exactly what is saved on the library master.
+                autoFit: editingSongMaster.autoFit,
+                styleOverride: editingSongMaster.styleOverride,
               }
             : editingDeck
             ? {

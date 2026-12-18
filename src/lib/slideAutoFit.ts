@@ -146,10 +146,12 @@ export function computeUsableSlideArea(
   const resScale = resolution.height / 1080;
   // B33: measure against the theme's own margins (SlideCanvas pads with the same
   // percentages; CSS resolves padding % against the box width, so mirror that here).
-  const marginX = (rule.marginXPct ?? MARGIN_X_PCT * 100) / 100;
+  // B53: per-side margin overrides fall back to the theme's shared side margin
+  const marginLeft = (rule.marginLeftPct ?? rule.marginXPct ?? MARGIN_X_PCT * 100) / 100;
+  const marginRight = (rule.marginRightPct ?? rule.marginXPct ?? MARGIN_X_PCT * 100) / 100;
   const marginTop = (rule.marginTopPct ?? MARGIN_Y_PCT * 100) / 100;
   const marginBottom = (rule.marginBottomPct ?? MARGIN_Y_PCT * 100) / 100;
-  const usableWidthPx = Math.max(160, resolution.width * (1 - marginX * 2));
+  const usableWidthPx = Math.max(160, resolution.width * (1 - marginLeft - marginRight));
   const headingPx = hasHeading
     ? Math.round(rule.fontSizePx * 0.62 * resScale * 1.45 + resolution.height * 0.025)
     : 0;

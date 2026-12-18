@@ -34,6 +34,11 @@ function mergeStyleRule(
     accentColor: override.accentColor ?? base.accentColor,
     align: override.align ?? base.align,
     verticalAlign: override.verticalAlign ?? base.verticalAlign,
+    // B53: per-item slide margins (undefined falls back to the base rule's margins)
+    marginTopPct: override.marginTopPct ?? base.marginTopPct,
+    marginBottomPct: override.marginBottomPct ?? base.marginBottomPct,
+    marginLeftPct: override.marginLeftPct ?? base.marginLeftPct,
+    marginRightPct: override.marginRightPct ?? base.marginRightPct,
   };
 }
 

@@ -592,8 +592,11 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             color: slide.textColorOverride || rule.textColor,
             paddingTop: `${rule.marginTopPct ?? 6.5}%`,
             paddingBottom: `${rule.marginBottomPct ?? 6.5}%`,
-            paddingLeft: slide?.objectMediaSide === "left" ? "44%" : `${rule.marginXPct ?? 8}%`,
-            paddingRight: slide?.objectMediaSide === "right" ? "44%" : `${rule.marginXPct ?? 8}%`,
+            // B53: per-side margin overrides fall back to the theme's shared side margin
+            paddingLeft:
+              slide?.objectMediaSide === "left" ? "44%" : `${rule.marginLeftPct ?? rule.marginXPct ?? 8}%`,
+            paddingRight:
+              slide?.objectMediaSide === "right" ? "44%" : `${rule.marginRightPct ?? rule.marginXPct ?? 8}%`,
           }}
         >
           {(() => {

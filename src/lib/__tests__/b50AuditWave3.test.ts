@@ -171,7 +171,9 @@ describe("B50 audit wave 3 — library settings", () => {
     expect(formatBytes(1023)).toBe("1023 B");
     expect(formatBytes(1536)).toBe("1.5 KB");
     expect(formatBytes(2 * 1024 ** 3)).toBe("2.0 GB");
-    expect(defaultBackupFileForLibrary("C:\\Lib\\")).toBe("C:\\Lib\\backups\\jewel_city_presenter_backup_2026-12-13.db");
+    // B53: the backup filename carries today's date, so the expectation is computed, not pinned to the day the test was written
+    const expectedBackup = `C:\\Lib\\backups\\jewel_city_presenter_backup_${new Date().toISOString().slice(0, 10)}.db`;
+    expect(defaultBackupFileForLibrary("C:\\Lib\\")).toBe(expectedBackup);
   });
 });
 

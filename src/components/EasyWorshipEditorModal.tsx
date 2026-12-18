@@ -39,7 +39,7 @@ import {
 } from "../types/domain";
 import { CANONICAL_BOOKS, formatReferenceLabel } from "../lib/bibleParser";
 import { bibleStore } from "../lib/bibleStore";
-import { renderScheduleItemSlides } from "../lib/slideRenderer";
+import { renderScheduleItemSlides, resolveThemeForKind } from "../lib/slideRenderer";
 import { stripRichMarkup } from "../lib/richText";
 import { loadApiBibleKey } from "../lib/apiBibleClient";
 import {
@@ -157,6 +157,15 @@ function cleanStyleOverride(ov?: SlideStyleOverride): SlideStyleOverride | undef
   if (ov.accentColor) cleaned.accentColor = ov.accentColor;
   if (ov.align) cleaned.align = ov.align;
   if (ov.verticalAlign) cleaned.verticalAlign = ov.verticalAlign;
+  // B53: per-item slide margins (0-40% of the slide box)
+  if (typeof ov.marginTopPct === "number" && Number.isFinite(ov.marginTopPct))
+    cleaned.marginTopPct = Math.max(0, Math.min(40, ov.marginTopPct));
+  if (typeof ov.marginBottomPct === "number" && Number.isFinite(ov.marginBottomPct))
+    cleaned.marginBottomPct = Math.max(0, Math.min(40, ov.marginBottomPct));
+  if (typeof ov.marginLeftPct === "number" && Number.isFinite(ov.marginLeftPct))
+    cleaned.marginLeftPct = Math.max(0, Math.min(40, ov.marginLeftPct));
+  if (typeof ov.marginRightPct === "number" && Number.isFinite(ov.marginRightPct))
+    cleaned.marginRightPct = Math.max(0, Math.min(40, ov.marginRightPct));
   if (ov.backgroundKind && ov.backgroundKind !== "inherit") {
     cleaned.backgroundKind = ov.backgroundKind;
     if (ov.backgroundColorStart) cleaned.backgroundColorStart = ov.backgroundColorStart;
@@ -267,13 +276,28 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
       setTitle(editingItem.title);
       setSubtitle(editingItem.subtitle ?? "");
       setThemeId(editingItem.themeId ?? "");
-      setAutoFit(
-        editingItem.autoFit !== false && !editingItem.styleOverride?.fontSizePx
-      );
+      // B53: a song edit opened from the library falls back to the master Song's own
+      // auto-fit and style override, so a saved Auto-fit OFF (or margins) survives reopening.
+      const masterSongForLoad =
+        editingItem.kind === "song" && editingItem.songId
+          ? songs.find((s) => s.id === editingItem.songId)
+          : undefined;
+      const loadAutoFit = editingItem.autoFit ?? masterSongForLoad?.autoFit ?? true;
+      const loadManualFontPx =
+        editingItem.styleOverride?.fontSizePx ?? masterSongForLoad?.styleOverride?.fontSizePx;
+      setAutoFit(loadAutoFit !== false && loadManualFontPx === undefined);
+      const baseOverride: SlideStyleOverride =
+        editingItem.styleOverride ?? masterSongForLoad?.styleOverride ?? {};
       setItemStyleOverride({
-        ...(editingItem.styleOverride ?? {}),
-        textColor: editingItem.styleOverride?.textColor ?? editingItem.textColorOverride,
-        accentColor: editingItem.styleOverride?.accentColor ?? editingItem.accentColorOverride,
+        ...baseOverride,
+        textColor:
+          editingItem.styleOverride?.textColor ??
+          editingItem.textColorOverride ??
+          baseOverride.textColor,
+        accentColor:
+          editingItem.styleOverride?.accentColor ??
+          editingItem.accentColorOverride ??
+          baseOverride.accentColor,
       });
 
       if (editingItem.kind === "song") {
@@ -697,6 +721,15 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
     return itemStyleOverride;
   })();
 
+  // B53: resolved theme rule for the current kind, so the margin sliders show the theme's
+  // own values as their defaults and a "Theme" click clears the per-item override.
+  const editorRuleDefaults = (() => {
+    const kindKey: "song" | "scripture" | "slide" =
+      effectiveMode === "song" ? "song" : effectiveMode === "scripture" ? "scripture" : "slide";
+    const resolved = resolveThemeForKind(kindKey, themes, themeAssignments, themeId || undefined);
+    return resolved[kindKey];
+  })();
+
   const patchStyleOverride = (patch: Partial<SlideStyleOverride>) => {
     if (styleScope === "section") {
       if (effectiveMode === "song") {
@@ -929,6 +962,9 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                 }))
               : undefined,
           audioBalance: songAudioIds.length === 2 ? songAudioBalance : undefined,
+          // B53: the master Song persists auto-fit and the item style override so library edits survive reopening
+          autoFit,
+          styleOverride: cleanedItemStyle,
           updatedAt: new Date().toISOString(),
         });
         onClose();
@@ -954,6 +990,9 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                 }))
               : undefined,
           audioBalance: songAudioIds.length === 2 ? songAudioBalance : undefined,
+          // B53: the master Song persists auto-fit and the item style override so library edits survive reopening
+          autoFit,
+          styleOverride: cleanedItemStyle,
           updatedAt: new Date().toISOString(),
         };
         onSaveSongToLibrary(songObj);
@@ -2237,6 +2276,56 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                       </div>
                     </label>
                   </div>
+
+                  {/* B53: per-item slide margins (EasyWorship-style padding around the slide content) */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {(
+                        [
+                          ["Top", "marginTopPct", 6.5],
+                          ["Bottom", "marginBottomPct", 6.5],
+                          ["Left", "marginLeftPct", 8],
+                          ["Right", "marginRightPct", 8],
+                        ] as const
+                      ).map(([sideLabel, marginKey, fallback]) => {
+                        const themeDefault =
+                          (editorRuleDefaults as unknown as Record<string, number | undefined>)[marginKey] ?? fallback;
+                        const active = (currentStyleTarget as unknown as Record<string, number | undefined>)[marginKey];
+                        return (
+                          <label key={marginKey} className="flex flex-col gap-1">
+                            <span className="flex items-center justify-between text-[10px] text-neutral-400">
+                              <span>
+                                Margin {sideLabel} (
+                                {typeof active === "number" ? active : Number(themeDefault.toFixed(1))}%)
+                              </span>
+                              {typeof active === "number" && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    patchStyleOverride({ [marginKey]: undefined } as Partial<SlideStyleOverride>)
+                                  }
+                                  className="text-neutral-400 hover:text-white"
+                                >
+                                  Theme
+                                </button>
+                              )}
+                            </span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={30}
+                              step={0.5}
+                              value={typeof active === "number" ? active : themeDefault}
+                              onChange={(e) =>
+                                patchStyleOverride({
+                                  [marginKey]: Number(e.target.value),
+                                } as Partial<SlideStyleOverride>)
+                              }
+                              className="accent-blue-500"
+                            />
+                          </label>
+                        );
+                      })}
+                    </div>
 
                   {/* Text & Accent Colours */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
