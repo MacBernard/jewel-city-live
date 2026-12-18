@@ -1,4 +1,4 @@
-# Jewel City Presenter — Product Requirements Document (v1.41 · + Dec 18 Fix List Stage C B53c: Faster Scripture Startup + Auto Verse/Chorus Detection)
+# Jewel City Presenter — Product Requirements Document (v1.42 · + Dec 18 Fix List Stage D B53d: Shift+Enter Starts a New Slide)
 
 **Target Church:** Jewel City Church, Gombe
 **Platform:** Windows 10/11 64-bit desktop application (`.exe` / `.msi`)
@@ -543,6 +543,17 @@ Stage B of Benedict's Dec 18 fix list (his "please let's proceed with the fix", 
 - **Item 6 — theme margins on songs:** the end-to-end live repro proved the theme editor's margins DO reach projected songs, but only while a song follows the SONGS theme assignment. The pin was the master Song's stored `themeId`, which outranked the assignment everywhere: `slideRenderer.ts` resolved the song theme as `item.themeId ?? masterSong?.themeId`, and the Songs Library preview passed `song.themeId` as the same pin. Any song edited before Dec 14 therefore stayed locked to its legacy theme no matter what the operator saved on the Songs assignment, which read as "theme margins don't apply to songs". Fixes: (1) `slideRenderer.ts` now resolves `pickTheme("song", item.themeId)` — a song follows the SONGS theme assignment unless THIS schedule item explicitly picked a theme in the editor; (2) the Songs Library live preview does the same (`resolveThemeForKind("song", themes, themeAssignments)`, the master pin argument dropped); (3) the library song editor no longer seeds `themeId` from the master, so its theme dropdown starts at "Default Theme for Kind" and a plain re-save of an old song self-heals the legacy pin. New test `b53bSongTheme.test.ts` pins both directions: the SONGS assignment wins over a master song's stored themeId, and a schedule item's explicit theme override still wins over the assignment.
 - **Item 7 — theme editor Reset:** the dead footer Reset button is now **Reset to Defaults** at the left of the footer (Cancel and Save Theme stay on the right). It restores the SELECTED item type's style rule — text, layout/footer and transition settings, everything except the shared background — to `JEWEL_CITY_ROYAL_THEME`'s factory values inside the draft, and nothing commits until **Save Theme** is pressed, so trying Reset is safe. New test `b53bThemeReset.test.tsx` verifies a Song rule edited to Margin Top 15% + custom text colour snaps back to the factory 6.5% margin and default colour on Reset, with the other item types and the shared background untouched.
 - Suite: 253 tests green across 36 files (3 new), tsc clean.
+
+## 13.29 Dec 18 B53d (v1.42) — Fix-List Stage D: Shift+Enter Cuts Text and Starts a New Slide (Item 5)
+
+**Fix-list item 5.** Pressing Shift+Enter inside song lyrics (or a custom slide's body) cuts the text at the caret and starts a new slide immediately after; the caret lands at the start of the new slide. Plain Enter still inserts a line break.
+
+- New `splitEditableAtCaret(el, providedRange?)` in `richText.tsx`: splits the contentEditable's DOM at the caret. Both halves are serialized through `htmlToMarkup`, so bold, underline, colour and size markup survive on both sides. The before-half is trimmed of trailing whitespace, the after-half starts clean, and the live caret is re-anchored to the end of the remaining content.
+- `RichTextEditor` gains two optional props: `onShiftEnterSplit(before, after)` (intercepts Shift+Enter) and `focusOnMount` (the freshly split editor takes focus with the caret at its first character).
+- Song editor: a cut inside a section creates the new section right after it, carrying the current section's tag, so a cut inside Verse 1 continues Verse 1. The editor jumps to and focuses the new section.
+- Custom slides: a cut inside the body creates a new slide carrying the heading, footer and style override; media stays on the first slide.
+- Switching the trigger to Ctrl+Enter later is a one-line change in `RichTextEditor`'s keydown handler.
+- Tests: `b53dSplitCaret.test.tsx` (4) cover mid-text split, formatting preservation on both halves, caret-at-start, and no-selection null. Suite 266/266 across 38 files, tsc clean.
 
 ## 13.28 Dec 18 B53 (v1.41) — Fix-List Stage C: Startup Speed + Automatic Song Section Detection
 

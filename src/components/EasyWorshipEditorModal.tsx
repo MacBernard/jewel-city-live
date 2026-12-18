@@ -227,6 +227,9 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
   // B53c: paste full lyrics and let the editor auto-detect verse/chorus sections
   const [showPasteLyrics, setShowPasteLyrics] = useState(false);
   const [pasteLyricsText, setPasteLyricsText] = useState("");
+  // B53c item 5: the section/slide created by Shift+Enter grabs focus on mount
+  const [focusSectionId, setFocusSectionId] = useState<string | null>(null);
+  const [focusSlideId, setFocusSlideId] = useState<string | null>(null);
   const [saveSongToLibraryFlag, setSaveSongToLibraryFlag] = useState(true);
   // B52: presentation library sync for schedule edits (default local, like the song checkbox)
   const [saveDeckToLibraryFlag, setSaveDeckToLibraryFlag] = useState(false);
@@ -733,6 +736,52 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
     const resolved = resolveThemeForKind(kindKey, themes, themeAssignments, themeId || undefined);
     return resolved[kindKey];
   })();
+
+  // B53c item 5: Shift+Enter cuts the lyrics at the caret and starts a new section (new slide).
+  // The new section keeps the current section's tag, so a cut inside Verse 1 continues Verse 1.
+  const splitSongSectionAtCaret = (before: string, after: string) => {
+    const sec = songSections[safePreviewIdx];
+    if (!sec) return;
+    const newId = `sec-${crypto.randomUUID()}`;
+    setSongSections((prev) => {
+      const current = prev[safePreviewIdx];
+      if (!current) return prev;
+      const next = [...prev];
+      next[safePreviewIdx] = { ...current, lines: before };
+      next.splice(safePreviewIdx + 1, 0, {
+        id: newId,
+        label: current.label,
+        lines: after,
+      });
+      return next;
+    });
+    setFocusSectionId(newId);
+    setActiveSlideIdx(safePreviewIdx + 1);
+  };
+
+  // B53c item 5: Shift+Enter cuts the slide body at the caret and starts a new slide; the new
+  // slide carries the heading, footer and style over, media stays on the first slide
+  const splitSlideBodyAtCaret = (before: string, after: string) => {
+    const slide = customSlides[safePreviewIdx];
+    if (!slide) return;
+    const newId = `s-${crypto.randomUUID()}`;
+    setCustomSlides((prev) => {
+      const current = prev[safePreviewIdx];
+      if (!current) return prev;
+      const next = [...prev];
+      next[safePreviewIdx] = { ...current, body: before };
+      next.splice(safePreviewIdx + 1, 0, {
+        id: newId,
+        heading: current.heading,
+        body: after,
+        footer: current.footer ?? "",
+        styleOverride: current.styleOverride ? { ...current.styleOverride } : undefined,
+      });
+      return next;
+    });
+    setFocusSlideId(newId);
+    setActiveSlideIdx(safePreviewIdx + 1);
+  };
 
   const patchStyleOverride = (patch: Partial<SlideStyleOverride>) => {
     if (styleScope === "section") {
@@ -1617,6 +1666,8 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                           rows={5}
                           ariaLabel="Lyrics for this section"
                           placeholder="Type lyrics for this section..."
+                          onShiftEnterSplit={splitSongSectionAtCaret}
+                          focusOnMount={songSections[safePreviewIdx].id === focusSectionId}
                         />
                       </div>
                     )}
@@ -2021,6 +2072,8 @@ export const EasyWorshipEditorModal: React.FC<EasyWorshipEditorModalProps> = ({
                         rows={6}
                         ariaLabel="Slide body text"
                         placeholder="Type slide body text..."
+                        onShiftEnterSplit={splitSlideBodyAtCaret}
+                        focusOnMount={customSlides[safePreviewIdx].id === focusSlideId}
                       />
 
                       <input

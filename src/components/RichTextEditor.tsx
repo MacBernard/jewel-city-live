@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Bold, Highlighter, Palette, Underline } from "lucide-react";
-import { htmlToMarkup, markupToHtml } from "../lib/richText";
+import { htmlToMarkup, markupToHtml, splitEditableAtCaret } from "../lib/richText";
 
 const SIZE_PRESETS = [
   { label: "S", mult: "0.8" },
@@ -19,6 +19,10 @@ export interface RichTextEditorProps {
   showSize?: boolean;
   /** Block Enter/line breaks (used for slide titles). */
   singleLine?: boolean;
+  /** B53c item 5: on Shift+Enter, split the content at the caret and hand back both halves. */
+  onShiftEnterSplit?: (before: string, after: string) => void;
+  /** B53c item 5: focus this editor with the caret at the start when it mounts. */
+  focusOnMount?: boolean;
   placeholder?: string;
   /** Approximate textarea rows for sizing. */
   rows?: number;
@@ -40,6 +44,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   showHighlight = false,
   showSize = false,
   singleLine = false,
+  onShiftEnterSplit,
+  focusOnMount = false,
   placeholder,
   rows,
   ariaLabel,
@@ -152,7 +158,32 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     emit();
   };
 
+  // B53c item 5: a freshly split editor (new section/slide) starts focused at its first character
+  useEffect(() => {
+    if (!focusOnMount) return;
+    const el = editorRef.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    const sel = window.getSelection();
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    r.collapse(true);
+    sel?.removeAllRanges();
+    sel?.addRange(r);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (onShiftEnterSplit && e.key === "Enter" && e.shiftKey) {
+      e.preventDefault();
+      const el = editorRef.current;
+      const parts = el ? splitEditableAtCaret(el) : null;
+      if (parts) {
+        setIsEmpty(parts.before.length === 0);
+        onShiftEnterSplit(parts.before, parts.after);
+      }
+      return;
+    }
     if (singleLine && e.key === "Enter") {
       e.preventDefault();
     }

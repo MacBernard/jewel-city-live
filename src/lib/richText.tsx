@@ -183,6 +183,44 @@ function escapeHtmlText(text: string): string {
  * HTML shown inside the WYSIWYG editor (contentEditable). Text is always escaped; only
  * tags this function generates can appear, so the editor never interprets foreign markup.
  */
+/**
+ * B53c item 5: split a contentEditable surface at the caret. The text before the caret stays
+ * in the current slide/section; everything from the caret on moves to the new one. Formatting
+ * survives on both sides because both halves are serialized through htmlToMarkup.
+ */
+export function splitEditableAtCaret(
+  el: HTMLElement,
+  providedRange?: Range | null
+): { before: string; after: string } | null {
+  let range: Range | null = providedRange ?? null;
+  const sel = window.getSelection();
+  if (!range) {
+    if (!el || !sel || sel.rangeCount === 0) return null;
+    range = sel.getRangeAt(0);
+  }
+  if (!el.contains(range.commonAncestorContainer)) return null;
+
+  const afterRange = range.cloneRange();
+  afterRange.selectNodeContents(el);
+  afterRange.setStart(range.endContainer, range.endOffset);
+  const afterFrag = afterRange.extractContents();
+  const holder = document.createElement("div");
+  holder.appendChild(afterFrag);
+  const after = htmlToMarkup(holder).replace(/^\s+/, "").replace(/\s+$/, "");
+  const before = htmlToMarkup(el).replace(/\s+$/, "");
+
+  // Re-render the remaining content cleanly and leave the caret at its end
+  el.innerHTML = markupToHtml(before);
+  if (!providedRange && sel) {
+    const endRange = document.createRange();
+    endRange.selectNodeContents(el);
+    endRange.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(endRange);
+  }
+  return { before, after };
+}
+
 export function markupToHtml(input: string): string {
   if (!input) return "";
   const patterns: Array<{ kind: "color" | "bg" | "size" | "bold" | "underline"; regex: RegExp }> = [
